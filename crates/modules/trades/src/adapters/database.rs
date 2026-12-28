@@ -164,7 +164,7 @@ pub async fn store(db: &PgPool, batch: Batch<'_>) -> Result<StoredFile, StoreErr
     let standings = decide(&mut tx, file, batch.day, &new, &gone, &mut numbers).await?;
     insert(&mut tx, file, batch.day, &new, &standings, &mut numbers).await?;
     store_left_out(&mut tx, file, &batch).await?;
-    if batch.how == How::Again || batch.left_out.iter().any(|l| l.2.waits_as.is_some()) {
+    if batch.how != How::More || batch.left_out.iter().any(|l| l.2.waits_as.is_some()) {
         // which lines wait for their contract is news too, also when no trade is
         numbers.next();
     }

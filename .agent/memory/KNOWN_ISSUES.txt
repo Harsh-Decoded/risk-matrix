@@ -24,7 +24,7 @@ K-31 | A contract that a company action changed (another strike or name) is not 
 K-32 | An opening file that is replaced after the load is not picked up by itself | the earlier one stays in use | run load-day
       again | agent, with the automatic day of phase 7
 K-33 | One trade ID cannot belong to two clients, not even in different segments: the client list is refused | such a client
-      cannot be entered with that ID | give the ID to one of the two | agent, P-3.7
+      cannot be entered with that ID | give the ID to one of the two | Q-31
 K-40 | MCX's SPAN file has credits for positions in related commodities. They are not given | the margin of a client with
       such positions is higher than the exchange's | none; the reader and rule can be added once a margin statement of the
       exchange shows how it gives them | agent, needs Q-40
