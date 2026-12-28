@@ -1,5 +1,7 @@
 //! What an exchange says about a contract, in one form for all segments.
 
+use std::fmt;
+
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
@@ -67,6 +69,25 @@ impl Identity {
         match self {
             Self::Cash { .. } => None,
             Self::Future { expiry, .. } | Self::Option { expiry, .. } => Some(*expiry),
+        }
+    }
+}
+
+/// `ONE BE`, `INDEX 29 Dec 2026 future`, `INDEX 29 Dec 2026 25000 call`
+impl fmt::Display for Identity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let day = |expiry: &Date| expiry.strftime("%d %b %Y");
+        match self {
+            Self::Cash { symbol, series: None } => write!(f, "{symbol}"),
+            Self::Cash { symbol, series: Some(series) } => write!(f, "{symbol} {series}"),
+            Self::Future { symbol, expiry } => write!(f, "{symbol} {} future", day(expiry)),
+            Self::Option { symbol, expiry, strike, side } => {
+                let side = match side {
+                    Side::Call => "call",
+                    Side::Put => "put",
+                };
+                write!(f, "{symbol} {} {} {side}", day(expiry), strike.normalize())
+            }
         }
     }
 }
