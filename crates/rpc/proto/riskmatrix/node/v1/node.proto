@@ -1,0 +1,30 @@
+syntax = "proto3";
+package riskmatrix.node.v1;
+
+// Every program answers this, so that the others, Docker and the status page can ask how it is.
+service Node {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  string role = 1;
+  string version = 2;
+  int64 started_at_unix = 3;
+  repeated Check checks = 4;
+}
+
+message Check {
+  string name = 1;
+  State state = 2;
+  string detail = 3;
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_OK = 1;
+  STATE_WAITING = 2;
+  STATE_WARNING = 3;
+  STATE_FAILED = 4;
+}

@@ -1,0 +1,3 @@
+disallowed-types = [
+    { path = "chrono::Local", reason = "containers run on UTC; use rmx_kernel::ist", allow-invalid = true },
+]

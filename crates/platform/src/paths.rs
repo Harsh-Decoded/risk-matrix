@@ -1,0 +1,46 @@
+//! Fixed folders. Only their common root can move, so that a developer can run the programs without a container.
+
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct Paths {
+    root: PathBuf,
+}
+
+impl Paths {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// Local sockets on which the containers talk to each other.
+    pub fn socket(&self, role: &str) -> PathBuf {
+        self.root.join("run/riskmatrix").join(format!("{role}.sock"))
+    }
+
+    pub fn database_socket_folder(&self) -> PathBuf {
+        self.root.join("run/postgresql")
+    }
+
+    pub fn secret(&self, name: &str) -> PathBuf {
+        self.root.join("run/secrets").join(name)
+    }
+
+    /// Core's own small files.
+    pub fn state(&self) -> PathBuf {
+        self.root.join("state")
+    }
+
+    /// Exchange files, uploads and reports: written by intake, read by core.
+    pub fn files(&self) -> PathBuf {
+        self.root.join("files")
+    }
+
+    /// Folders of other machines, one below this for each.
+    pub fn share(&self, name: &str) -> PathBuf {
+        self.root.join("shares").join(name)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+}

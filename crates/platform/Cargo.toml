@@ -1,0 +1,20 @@
+[package]
+name = "rmx-platform"
+description = "What every program needs to run in a container: settings, logs, clean stop, database, folders, watchdog"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rmx-kernel.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "riskmatrix"
+description = "The one program: core, intake, web, migrate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rmx-kernel.workspace = true
+rmx-platform.workspace = true
+rmx-rpc.workspace = true
+rmx-market-data.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tonic.workspace = true
+tracing.workspace = true

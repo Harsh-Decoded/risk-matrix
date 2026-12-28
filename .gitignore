@@ -1,0 +1,14 @@
+target/
+**/node_modules/
+**/dist/
+
+# Passwords, keys and this site's addresses never enter the repository, which is public.
+.env
+.env.*
+!.env.example
+deploy/secrets/
+deploy/shares/
+
+.vscode/
+.idea/
+.DS_Store

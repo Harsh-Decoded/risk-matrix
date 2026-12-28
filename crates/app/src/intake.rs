@@ -1,0 +1,36 @@
+//! Intake: watches its folders now; trades, exchange files, BOD and EOD as their phases are built.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use rmx_platform::board::Board;
+use rmx_platform::folders::{Watched, check_writable};
+use rmx_platform::stop::Stop;
+
+use crate::node::{self, Role};
+use crate::settings::Installation;
+
+const EVERY: Duration = Duration::from_secs(5);
+
+pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
+    let board = Arc::new(Board::default());
+    let answers = node::start(site, Role::Intake, Arc::clone(&board), stop)?;
+    let watched = site
+        .folders
+        .0
+        .iter()
+        .map(|f| Watched::start(f, site.paths.share(&f.name)))
+        .collect::<std::io::Result<Vec<_>>>()
+        .context("watching the folders")?;
+    let files = site.paths.files();
+    tokio::spawn(async move {
+        loop {
+            let mut checks = vec![check_writable("Folder files", &files)];
+            checks.extend(watched.iter().map(Watched::check));
+            board.post("Folders", EVERY * 4, checks);
+            tokio::time::sleep(EVERY).await;
+        }
+    });
+    answers.await.context("intake")
+}

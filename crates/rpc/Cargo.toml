@@ -1,0 +1,25 @@
+[package]
+name = "rmx-rpc"
+description = "gRPC between the containers, over local sockets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rmx-kernel.workspace = true
+chrono.workspace = true
+hyper-util.workspace = true
+prost.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+tower.workspace = true
+
+[build-dependencies]
+protox.workspace = true
+tonic-prost-build.workspace = true
