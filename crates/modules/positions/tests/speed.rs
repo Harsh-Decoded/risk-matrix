@@ -62,7 +62,7 @@ fn a4_one_price_in_twenty_reaches_every_total_of_50_000_positions_within_50_mill
         quantity: 75,
         cost: Decimal::new(712_345, 2),
     });
-    let opening = Opening { day, load: 1, lines: lines.collect(), booked: vec![], unrecognised: vec![] };
+    let opening = Opening { day, lines: lines.collect(), booked: vec![], unrecognised: vec![] };
     let started = Instant::now();
     let mut live = Live::new(Arc::clone(&snapshot), &opening, &[], &[], None);
     println!("{} positions built in {:?}", live.len(), started.elapsed());

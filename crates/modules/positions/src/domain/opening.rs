@@ -29,8 +29,6 @@ pub struct Booked {
 pub struct Opening {
     /// The day it opens. Trades from this day on come on top.
     pub day: Date,
-    /// Rises when the file is loaded again.
-    pub load: u64,
     pub lines: Vec<OpeningLine>,
     pub booked: Vec<Booked>,
     /// The client of every line whose contract nobody recognised.
