@@ -342,7 +342,7 @@ impl Bans {
                 let detail = format!("{count}; the list of {} is in use, because the day has none yet", in_words(of));
                 Check::new(NAME, State::Warning, detail)
             }
-            None => Check::new(NAME, State::Warning, "no list of the exchange is loaded"),
+            None => Check::new(NAME, State::Warning, format!("{count}; no list of the exchange is loaded")),
         }];
         if !self.unknown.is_empty() {
             let detail = format!("nothing trades in {}", self.unknown.join(", "));
@@ -578,7 +578,7 @@ mod tests {
             let check = bans(Lists { newest, ..banned_today(&[]) }).look(&live(&[])).checks.remove(0);
             (check.state, check.detail)
         };
-        assert_eq!(state(None), (State::Warning, "no list of the exchange is loaded".into()));
+        assert_eq!(state(None), (State::Warning, "0 banned, 0 near a ban; no list of the exchange is loaded".into()));
         let old = state(Some((BEFORE, symbols(&["ALPHA"]))));
         assert_eq!((old.0, old.1.contains("the list of 29 Dec 2026 is in use")), (State::Warning, true));
     }

@@ -402,7 +402,7 @@ async fn r16_r22_a_banned_stock_is_watched_from_day_to_day(db: PgPool) {
     let names = |standing: &BanStanding| standing.banned.iter().map(|b| b.symbol.to_string()).collect::<Vec<_>>();
     let checks = desk.until_bans(|_| true).await;
     let line = checks.iter().find(|c| c.name == "Banned stocks").unwrap();
-    assert_eq!((line.state, line.detail.as_str()), (State::Warning, "no list of the exchange is loaded"));
+    assert_eq!((line.state, line.detail.ends_with("no list of the exchange is loaded")), (State::Warning, true));
 
     // the list comes while the program runs
     let banned = ["INDEX".to_string()];
