@@ -433,6 +433,7 @@ dependencies = [
  "flate2",
  "jiff",
  "kernel",
+ "margin",
  "reference",
  "rust_decimal",
  "sha2",
@@ -1170,11 +1171,13 @@ dependencies = [
 name = "margin"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "jiff",
  "kernel",
  "quick-xml",
  "reference",
  "rust_decimal",
+ "sqlx",
  "thiserror",
 ]
 

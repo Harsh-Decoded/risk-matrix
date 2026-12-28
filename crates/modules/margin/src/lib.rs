@@ -1,11 +1,14 @@
 //! Margin module: what the exchanges ask a client to hold against their positions.
 
 mod adapters;
+mod application;
 mod domain;
 
-pub use adapters::{rate_files, span_file};
+pub use adapters::{day_files, rate_files, span_file};
+pub use application::bases::{Bases, Choices};
 pub use domain::basis::{Basis, FileInUse, On};
 pub use domain::commodity::{BySide, CommodityRate};
+pub use domain::day_file::{DayFile, FileKind, StoredFile, Which, choose, recognise};
 pub use domain::exposure::ExposureRate;
 pub use domain::margin::{Gap, Margin, Missing, Parts, Prices, SegmentMargin, UnderlyingMargin, margin};
 pub use domain::rates::{CashRate, CashRates, Rates, share_rates};

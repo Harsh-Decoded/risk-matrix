@@ -1,0 +1,161 @@
+//! The margin files of the days as the calculations read them: packed in a folder, with an entry each in the database.
+//!
+//! One program loads a day and another one calculates. A SPAN file has far more in it than the contracts we have, and is
+//! only ever read as a whole, so it stays a file.
+
+use std::fs::{self, File};
+use std::io::{self, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use jiff::civil::Date;
+use reference::files::{FileProblem, Lines, Refusal};
+use reference::in_words;
+use sqlx::PgConnection;
+
+use crate::adapters::{rate_files, span_file};
+use crate::domain::day_file::{DayFile, FileKind, StoredFile};
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("the database did not accept it: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("it cannot be stored in {folder}: {problem}")]
+    Folder { folder: String, problem: io::Error },
+}
+
+/// Reads the whole file and says how much of it can be used.
+pub fn check(kind: FileKind, made_on: Date, bytes: &[u8]) -> Result<Lines<()>, FileProblem> {
+    Ok(match kind {
+        FileKind::Span(_) => {
+            let read = span_file::read(bytes)?;
+            if let Some(date) = read.file.date.filter(|d| *d != made_on) {
+                let (is, name) = (in_words(date), in_words(made_on));
+                return Err(FileProblem::Unreadable(format!("it is of {is}, and its name says {name}")));
+            }
+            let mut lines = Lines::default();
+            lines.bad = read.bad;
+            (0..read.file.contracts.len()).for_each(|_| lines.add(0, Ok(())));
+            lines
+        }
+        FileKind::ShareExposure => counted(rate_files::share_exposure(bytes)?),
+        FileKind::OptionExposure => counted(rate_files::option_exposure(bytes)?),
+        FileKind::CurrencyExposure => counted(rate_files::currency_exposure(bytes)?),
+        FileKind::CashRates => counted(rate_files::cash(bytes)?),
+        FileKind::CommodityRates => {
+            let mut lines = rate_files::commodity(bytes)?;
+            lines.check(|line| {
+                let reason =
+                    || format!("the line is of {}, and the name says {}", in_words(line.date), in_words(made_on));
+                (line.date != made_on).then(|| Refusal::Bad(reason()))
+            });
+            counted(lines)
+        }
+    })
+}
+
+fn counted<T>(lines: Lines<T>) -> Lines<()> {
+    let mut out = Lines::default();
+    (out.left_out, out.bad) = (lines.left_out, lines.bad);
+    lines.good.iter().for_each(|_| out.add(0, Ok(())));
+    out
+}
+
+/// Each content has a file of its own, so a program that is reading the old one is not disturbed.
+fn path(folder: &Path, made_on: Date, hash: &str) -> PathBuf {
+    folder.join(made_on.to_string()).join(format!("{hash}.gz"))
+}
+
+/// Puts a file where the calculations find it. The entry counts once the caller's transaction ends.
+pub async fn store(db: &mut PgConnection, folder: &Path, file: &StoredFile, bytes: &[u8]) -> Result<(), StoreError> {
+    let path = path(folder, file.made_on, &file.hash);
+    write(&path, bytes).map_err(|problem| StoreError::Folder { folder: folder.display().to_string(), problem })?;
+    sqlx::query(
+        "INSERT INTO margin.day_file (kind, made_on, edition, file_name, content_hash) VALUES ($1, $2::date, $3, $4, $5)
+         ON CONFLICT (kind, made_on, edition)
+         DO UPDATE SET file_name = excluded.file_name, content_hash = excluded.content_hash, updated_at = now()",
+    )
+    .bind(file.file.kind.code())
+    .bind(file.made_on.to_string())
+    .bind(i16::from(file.file.edition))
+    .bind(&file.name)
+    .bind(&file.hash)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Under its name there is either the whole file or none.
+fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    fs::create_dir_all(path.parent().expect("a folder of the day"))?;
+    let unfinished = path.with_extension("unfinished");
+    let mut packed = GzEncoder::new(File::create(&unfinished)?, Compression::fast());
+    packed.write_all(bytes)?;
+    packed.finish()?.sync_all()?;
+    fs::rename(&unfinished, path)
+}
+
+pub fn read(folder: &Path, file: &StoredFile) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let packed = File::open(path(folder, file.made_on, &file.hash))?;
+    GzDecoder::new(BufReader::new(packed)).read_to_end(&mut out)?;
+    Ok(out)
+}
+
+/// Every stored file made from `first` to `last`.
+pub async fn stored(db: &mut PgConnection, first: Date, last: Date) -> Result<Vec<StoredFile>, sqlx::Error> {
+    let rows: Vec<(String, String, i16, String, String)> = sqlx::query_as(
+        "SELECT kind, made_on::text, edition, file_name, content_hash FROM margin.day_file
+         WHERE made_on BETWEEN $1::date AND $2::date",
+    )
+    .bind(first.to_string())
+    .bind(last.to_string())
+    .fetch_all(db)
+    .await?;
+    let unexpected = |what: &str| sqlx::Error::Decode(format!("the database has {what:?} for a margin file").into());
+    let to_file = |(kind, made_on, edition, name, hash): (String, String, i16, String, String)| {
+        let kind = FileKind::ALL.into_iter().find(|k| k.code() == kind).ok_or_else(|| unexpected(&kind))?;
+        let edition = u8::try_from(edition).map_err(|_| unexpected(&edition.to_string()))?;
+        let made_on = made_on.parse().map_err(|_| unexpected(&made_on))?;
+        Ok(StoredFile { file: DayFile { kind, edition }, made_on, name, hash })
+    };
+    rows.into_iter().map(to_file).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+    use kernel::Segment;
+
+    use super::*;
+
+    const DAY: Date = date(2027, 1, 4);
+
+    #[test]
+    fn e2_a_file_for_another_date_is_refused() {
+        let span = b"<spanFile><date>20270101</date></spanFile>";
+        assert!(check(FileKind::Span(Segment::NseFo), DAY, span).is_err());
+        let line = |date: &str| format!("{date},1,FUTCOM,OIL,19-JAN-2027,1,5,20,2,2,0,0,1,1,20\n");
+        let text = format!("a,b,c,d,e,f,g,h,i,j,k,l,m,n,o\n{}{}", line("04-01-2027"), line("01-01-2027"));
+        let lines = check(FileKind::CommodityRates, DAY, text.as_bytes()).unwrap();
+        assert_eq!((lines.good.len(), lines.bad.total()), (1, 1), "{lines:?}");
+    }
+
+    #[test]
+    fn a_stored_file_is_read_back_whole() {
+        let folder = std::env::temp_dir().join(format!("margin-files-{}", std::process::id()));
+        let kind = FileKind::CashRates;
+        let file = StoredFile {
+            file: DayFile { kind, edition: 1 },
+            made_on: DAY,
+            name: "C_VAR1_04012027_1.DAT".into(),
+            hash: "abc".into(),
+        };
+        write(&path(&folder, DAY, "abc"), b"content").unwrap();
+        assert_eq!(read(&folder, &file).unwrap(), b"content");
+        assert!(read(&folder, &StoredFile { hash: "other".into(), ..file }).is_err());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+}

@@ -124,6 +124,42 @@ impl Files {
         self.put(day, &name, &format!("{text}{},25000\n", of.strftime("%d-%m-%Y")));
         let text = "Index Name,Index Date,Closing Value\nMCXBULLDEX,";
         self.put(day, &format!("DailyIndexFile{}.csv", dmy(of)), &format!("{text}{},30000\n", dmy(of)));
+        self.margin_files(day, day);
+    }
+
+    /// Every margin file made on `made_on`, in the folder of `day`.
+    fn margin_files(&self, day: Date, made_on: Date) {
+        let (ymd, dmy) = (made_on.strftime("%Y%m%d"), made_on.strftime("%d%m%Y"));
+        self.span(day, made_on, &format!("nsccl.{ymd}.i01.spn"), "NIFTY");
+        self.span(day, made_on, &format!("nsccl_x.{ymd}.i01.spn"), "USDINR");
+        self.span(day, made_on, &format!("BSERISK{ymd}-00.spn"), "SENSEX");
+        self.span(day, made_on, &format!("MCXRPF-{ymd}-01.spn"), "GOLD");
+        let line =
+            "Sr No.,Symbol,Instrument Type,Normal ELM Margin%,Additional,Total applicable ELM%\n1,ACME,OTH,3.5,0,3.5\n";
+        self.put(day, &format!("ael_{dmy}.csv"), line);
+        self.put(day, &format!("F_AEL_OPT_CONTRACTS_{dmy}.csv"), "OPTIDX,NIFTY,29-DEC-2026,25000.00,CE,0,4\n");
+        self.put(
+            day,
+            &format!("CDSael_{dmy}.csv"),
+            "Sr No.,Pair,Futures,Spread,Short options\n1,USDINR,1.5,0.9,1.25\n",
+        );
+        let line = "20,ACME,EQ,INE002A01018,6.51,0.00,12.50,3.50,0.00,16.00\n";
+        self.put(day, &format!("C_VAR1_{dmy}_1.DAT"), &format!("10,{dmy},0.00,0000001\n{line}"));
+        let line = format!("{},1,FUTCOM,GOLD,31-DEC-2026,1,5,20,2,2,0,0,1,1,20\n", made_on.strftime("%d-%m-%Y"));
+        let name = format!("Margin Detail Report {ymd}.csv");
+        self.put(day, &name, &format!("a,b,c,d,e,f,g,h,i,j,k,l,m,n,o\n{line}"));
+    }
+
+    /// A SPAN file with one future.
+    fn span(&self, day: Date, made_on: Date, name: &str, symbol: &str) {
+        let losses = "<a>100</a>".repeat(16);
+        let text = format!(
+            "<spanFile><date>{}</date><futPf><pfId>1</pfId><pfCode>{symbol}</pfCode><fut><cId>4</cId><pe>20261229</pe>\
+             <p>1000</p><cvf>1</cvf><ra>{losses}<d>1</d></ra></fut></futPf><ccDef><cc>{symbol}</cc><pfLink>\
+             <pfCode>{symbol}</pfCode><pfType>FUT</pfType></pfLink></ccDef></spanFile>",
+            made_on.strftime("%Y%m%d")
+        );
+        self.put(day, name, &text);
     }
 }
 
@@ -142,7 +178,7 @@ async fn load(pool: &PgPool, files: &Files, day: Date) -> Report {
 }
 
 async fn try_load(pool: &PgPool, files: &Files, day: Date, accept_doubtful: bool) -> Result<Report, LoadError> {
-    load_day(&mut pool.acquire().await.unwrap(), &files.0, day, accept_doubtful).await
+    load_day(&mut pool.acquire().await.unwrap(), &files.0, &files.0.join("kept"), day, accept_doubtful).await
 }
 
 async fn read(pool: &PgPool, today: Date) -> Snapshot {
@@ -166,7 +202,7 @@ fn about(report: &Report, label: &str) -> String {
 async fn everything(pool: &PgPool) -> Vec<String> {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT format('SELECT %L || t::text FROM %I.%I t', tablename, schemaname, tablename) FROM pg_tables
-         WHERE schemaname IN ('reference', 'day_cycle') AND tablename <> 'data_version'",
+         WHERE schemaname IN ('reference', 'day_cycle', 'margin') AND tablename <> 'data_version'",
     )
     .fetch_all(pool)
     .await
@@ -365,7 +401,8 @@ async fn a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
     let mut stopped = 0;
     for after in (0..).map(|n| Duration::from_millis(4 * n)) {
         let mut own = pool.acquire().await.unwrap().detach();
-        let result = tokio::time::timeout(after, load_day(&mut own, &files.0, TUESDAY, false)).await;
+        let result =
+            tokio::time::timeout(after, load_day(&mut own, &files.0, &files.0.join("kept"), TUESDAY, false)).await;
         match result {
             // the server learns a moment later that the connection is gone, and with it the lock
             Ok(Err(LoadError::Busy)) => continue,
@@ -451,4 +488,55 @@ async fn two_loads_do_not_run_at_the_same_time(pool: PgPool) {
     assert!(matches!(try_load(&pool, &files, TUESDAY, false).await, Err(LoadError::Busy)));
     sqlx::query("SELECT pg_advisory_unlock(1)").execute(&mut *other).await.unwrap();
     assert!(try_load(&pool, &files, TUESDAY, false).await.is_ok());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e1_margin_files_of_the_day_before_are_used_until_the_day_has_its_own(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    std::fs::remove_file(files.0.join("2026-12-29/nsccl.20261229.i01.spn")).unwrap();
+    files.span(TUESDAY, MONDAY, "nsccl.20261228.s.spn", "NIFTY");
+    load(&pool, &files, TUESDAY).await;
+    let kept = files.0.join("kept");
+    let state = async || {
+        let day = read(&pool, TUESDAY).await;
+        let choices = margin::Choices::read(&mut pool.acquire().await.unwrap(), &day).await.unwrap();
+        let bases = choices.load(&kept, &day);
+        let check = bases.checks().into_iter().find(|c| c.name == "NSE F&O margin files").unwrap();
+        (bases.newest.segments[&NseFo].file.clone().unwrap(), check)
+    };
+    let (file, check) = state().await;
+    assert!(file.is_old && check.state == kernel::State::Warning, "{check:?}");
+
+    files.span(TUESDAY, TUESDAY, "nsccl.20261229.i01.spn", "NIFTY");
+    files.span(TUESDAY, TUESDAY, "nsccl.20261229.i02.spn", "NIFTY");
+    let report = load(&pool, &files, TUESDAY).await;
+    let loaded = report.files.iter().filter(|f| f.outcome != Outcome::Unchanged).count();
+    assert_eq!(loaded, 2, "{report}");
+    let (file, check) = state().await;
+    assert!(!file.is_old && check.state == kernel::State::Ok, "{check:?}");
+    assert!(check.detail.starts_with("nsccl.20261229.i02.spn, for the peak nsccl.20261229.i01.spn"), "{check:?}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_damaged_margin_file_is_refused_and_the_one_in_use_stays(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    load(&pool, &files, TUESDAY).await;
+    files.put(TUESDAY, "nsccl.20261229.i02.spn", "<spanFile><date>20261229</date><futPf>");
+    files.span(TUESDAY, MONDAY, "nsccl.20261229.i03.spn", "NIFTY");
+    files.span(TUESDAY, date(2026, 12, 24), "nsccl.20261224.s.spn", "NIFTY");
+    let report = load(&pool, &files, TUESDAY).await;
+    let text = report.to_string();
+    for reason in
+        ["it ends in the middle", "it is of 28 Dec 2026, and its name says 29 Dec 2026", "it is for 24 Dec 2026"]
+    {
+        assert!(text.contains(reason), "no {reason:?} in\n{text}");
+    }
+    let mut db = pool.acquire().await.unwrap();
+    let stored = margin::day_files::stored(&mut db, date(2026, 12, 1), TUESDAY).await.unwrap();
+    let nse: Vec<_> = stored.iter().filter(|f| f.name.starts_with("nsccl.")).map(|f| f.name.as_str()).collect();
+    assert_eq!(nse, ["nsccl.20261229.i01.spn"]);
 }

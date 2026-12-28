@@ -20,6 +20,7 @@ platform = { path = "crates/platform" }
 rpc = { path = "crates/rpc" }
 market-data = { path = "crates/modules/market-data" }
 reference = { path = "crates/modules/reference" }
+margin = { path = "crates/modules/margin" }
 day-cycle = { path = "crates/modules/day-cycle" }
 
 anyhow = "1.0.104"

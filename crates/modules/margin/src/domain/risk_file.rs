@@ -67,7 +67,7 @@ pub struct Commodity {
 }
 
 /// A whole SPAN file.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct RiskFile {
     /// The trading day it was made on.
     pub date: Option<Date>,

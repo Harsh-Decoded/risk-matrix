@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
 use kernel::{Exchange, Segment};
+use margin::day_files;
+use margin::{DayFile, FileKind, StoredFile};
 use reference::files::{self, FileProblem, Lines, Refusal, Refused};
 use reference::{BrokerAccount, Calendar, Client, DayState, StoreError, in_words};
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
@@ -23,16 +25,19 @@ pub enum LoadError {
     Folder { folder: String, problem: std::io::Error },
     #[error("the database: {0}")]
     Database(#[from] sqlx::Error),
+    #[error("a margin file: {0}")]
+    Margin(#[from] day_files::StoreError),
 }
 
 /// Only loads take this lock, so the number only has to differ from other locks of ours.
 const LOCK: i64 = 1;
 
 /// Loads what is in `folder` for `day`: the standing lists in it, and the files of the day in its folder of that name.
-/// `accept_doubtful` loads files that look too short or have too many bad lines.
+/// Margin files are kept in `margin_files`. `accept_doubtful` loads files that look too short or have too many bad lines.
 pub async fn load_day(
     db: &mut PgConnection,
     folder: &Path,
+    margin_files: &Path,
     day: Date,
     accept_doubtful: bool,
 ) -> Result<Report, LoadError> {
@@ -40,13 +45,19 @@ pub async fn load_day(
     if !mine {
         return Err(LoadError::Busy);
     }
-    let result = load(db, folder, day, accept_doubtful).await;
+    let result = load(db, folder, margin_files, day, accept_doubtful).await;
     // a connection that is lost has given the lock back by itself
     let _ = sqlx::query("SELECT pg_advisory_unlock($1)").bind(LOCK).execute(&mut *db).await;
     result
 }
 
-async fn load(db: &mut PgConnection, folder: &Path, day: Date, accept_doubtful: bool) -> Result<Report, LoadError> {
+async fn load(
+    db: &mut PgConnection,
+    folder: &Path,
+    margin_files: &Path,
+    day: Date,
+    accept_doubtful: bool,
+) -> Result<Report, LoadError> {
     let list = |path: PathBuf| {
         folder::list(&path).map_err(|problem| LoadError::Folder { folder: path.display().to_string(), problem })
     };
@@ -58,6 +69,7 @@ async fn load(db: &mut PgConnection, folder: &Path, day: Date, accept_doubtful: 
     let mut run = Run {
         db,
         day,
+        margin_files,
         accept_doubtful,
         report: Report { day, segments: vec![], files: vec![], unused: vec![], warnings: vec![] },
     };
@@ -87,6 +99,7 @@ struct Prepared<T> {
     file_name: String,
     hash: String,
     size: Size,
+    bytes: Vec<u8>,
     items: Vec<T>,
     notes: Vec<String>,
 }
@@ -97,6 +110,7 @@ type Stored = (usize, Vec<String>);
 struct Run<'a> {
     db: &'a mut PgConnection,
     day: Date,
+    margin_files: &'a Path,
     accept_doubtful: bool,
     report: Report,
 }
@@ -241,6 +255,7 @@ impl Run<'_> {
         if let Some(exchange) = indices {
             self.index_closes(exchange, previous, files, used).await?;
         }
+        self.margin_files(segment, previous, files, used).await?;
         let present = Present {
             contracts: has_contracts,
             closing_prices: reference::has_closing_prices(self.db, segment, previous).await?,
@@ -277,6 +292,54 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// Unlike the other files, all of a day are kept: the live margin and the peak use different ones.
+    async fn margin_files(
+        &mut self,
+        segment: Segment,
+        previous: Date,
+        files: &[FoundFile],
+        used: &mut Vec<String>,
+    ) -> Result<(), LoadError> {
+        for kind in FileKind::ALL.into_iter().filter(|k| k.segment() == segment) {
+            let mut mine: Vec<_> = files
+                .iter()
+                .filter_map(|found| match found.input {
+                    Some((Input::Margin(file), Some(made_on))) if file.kind == kind => Some((made_on, file, found)),
+                    _ => None,
+                })
+                .collect();
+            mine.sort_by_key(|(made_on, file, _)| (*made_on, file.edition));
+            for (made_on, file, found) in &mine {
+                used.push(found.name.clone());
+                let input = Input::Margin(*file);
+                if !(previous..=self.day).contains(made_on) {
+                    let notes = vec![not_for(*made_on, self.day)];
+                    let file_name = Some(found.name.clone());
+                    self.report.files.push(FileReport { input, file_name, outcome: Outcome::Refused, notes });
+                    continue;
+                }
+                let read = |bytes: &[u8]| day_files::check(kind, *made_on, bytes);
+                let Some(list) = self.prepare(input, found, false, read).await? else { continue };
+                let (name, hash) = (list.file_name.clone(), list.hash.clone());
+                let mut tx = self.db.begin().await?;
+                let entry = StoredFile { file: *file, made_on: *made_on, name, hash };
+                day_files::store(&mut tx, self.margin_files, &entry, &list.bytes).await?;
+                self.report.files.push(record(&mut tx, self.day, list, false, None, vec![]).await?);
+                tx.commit().await?;
+            }
+            if mine.is_empty() {
+                let stored = day_files::stored(self.db, previous, self.day).await?;
+                if !stored.iter().any(|f| f.file.kind == kind) {
+                    let input = Input::Margin(DayFile { kind, edition: 0 });
+                    let rule = "without it, sold options pay the rates of the general rule".to_string();
+                    let notes = if kind.is_optional() { vec![rule] } else { vec![] };
+                    self.report.files.push(FileReport { input, file_name: None, outcome: Outcome::Missing, notes });
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The file to load for `input`: of several, the one for the latest date, and of these the newest. Reports what is
     /// missing or for another date.
     fn choose<'f>(
@@ -297,9 +360,8 @@ impl Run<'_> {
         let (outcome, file_name, notes) = match mine().max_by_key(|f| date(f)) {
             Some(file) => {
                 used.push(file.name.clone());
-                let is_for = date(file).map(in_words).unwrap_or_default();
-                let note = format!("it is for {is_for} and not for {}", in_words(last));
-                (Outcome::Refused, Some(file.name.clone()), vec![note])
+                let note = date(file).map(|is_for| not_for(is_for, last));
+                (Outcome::Refused, Some(file.name.clone()), note.into_iter().collect())
             }
             None => (Outcome::Missing, None, vec![]),
         };
@@ -333,8 +395,9 @@ impl Run<'_> {
             return Ok(None);
         }
         let size = Size { lines: 0, good: 0, bad: 0 };
-        let mut out = Prepared { input, file_name: file.name.clone(), hash, size, items: vec![], notes: vec![] };
-        match read(&bytes) {
+        let file_name = file.name.clone();
+        let mut out = Prepared { input, file_name, hash, size, bytes, items: vec![], notes: vec![] };
+        match read(&out.bytes) {
             Err(problem) => out.notes.push(problem.to_string()),
             Ok(lines) => {
                 out.size = Size { lines: lines.total(), good: lines.good.len(), bad: lines.bad.total() };
@@ -384,6 +447,10 @@ impl Run<'_> {
     }
 }
 
+fn not_for(found: Date, wanted: Date) -> String {
+    format!("it is for {} and not for {}", in_words(found), in_words(wanted))
+}
+
 fn other_date(found: Date, wanted: Date) -> Option<Refusal> {
     (found != wanted)
         .then(|| Refusal::Bad(format!("the line is for {} and not for {}", in_words(found), in_words(wanted))))
@@ -423,7 +490,7 @@ async fn record<T>(
     loaded: Option<usize>,
     more: Vec<String>,
 ) -> Result<FileReport, LoadError> {
-    let Prepared { input, file_name, hash, size, items: _, mut notes } = list;
+    let Prepared { input, file_name, hash, size, mut notes, .. } = list;
     notes.extend(more);
     let loaded = (!refused).then(|| loaded.unwrap_or(size.good));
     journal::add(db, Entry { day, input, file_name: &file_name, hash: &hash, size, loaded, remarks: &notes }).await?;

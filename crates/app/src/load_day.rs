@@ -19,7 +19,7 @@ pub async fn run(site: &Installation, day: Date, accept_doubtful: bool) -> Resul
     ensure!(check.state == State::Ok, "the database {}", check.detail);
     let folder = site.paths.share(FOLDER);
     let mut db = pool.acquire().await.context("connecting to the database")?;
-    let report = day_cycle::load_day(&mut db, &folder, day, accept_doubtful).await?;
+    let report = day_cycle::load_day(&mut db, &folder, &site.paths.margin_files(), day, accept_doubtful).await?;
     print!("{report}");
     Ok(if report.is_good() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

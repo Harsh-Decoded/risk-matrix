@@ -139,11 +139,11 @@ impl Day {
             ..Snapshot::default()
         };
         let in_use = FileInUse { name: "made up".into(), is_old: false, is_after_close: self.file_is_after_close };
-        let files = self.files.iter().filter(|_| self.has_files).map(|(segment, file)| {
-            let RiskFile { date, commodities, contracts } = file;
-            let file = RiskFile { date: *date, commodities: commodities.clone(), contracts: contracts.clone() };
-            (*segment, (in_use.clone(), file))
-        });
+        let files = self
+            .files
+            .iter()
+            .filter(|_| self.has_files)
+            .map(|(segment, file)| (*segment, (in_use.clone(), file.clone())));
         let rates = Rates {
             shares: share_rates(["ALPHA", "BETA"].map(|symbol| (symbol.to_string(), false, dec!(3.5)))),
             commodities: self.commodities.clone(),

@@ -1,5 +1,6 @@
 pub mod basis;
 pub mod commodity;
+pub mod day_file;
 pub mod delivery;
 pub mod exposure;
 #[cfg(test)]

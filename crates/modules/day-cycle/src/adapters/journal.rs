@@ -39,8 +39,8 @@ pub async fn add(db: &mut PgConnection, e: Entry<'_>) -> Result<(), sqlx::Error>
     Ok(())
 }
 
-/// The hash of the file that is in use: for a standing list the last one of this name, otherwise the last one that was
-/// loaded for `day`.
+/// The hash of the file that is in use: the last one that was loaded for `day`, or the last one of this name when several
+/// are in use beside each other.
 pub async fn hash_in_use(
     db: &mut PgConnection,
     input: Input,
@@ -53,7 +53,7 @@ pub async fn hash_in_use(
          ORDER BY id DESC LIMIT 1",
     )
     .bind(input.code())
-    .bind(input.is_standing())
+    .bind(input.has_several())
     .bind(file_name)
     .bind(day.to_string())
     .fetch_optional(db)

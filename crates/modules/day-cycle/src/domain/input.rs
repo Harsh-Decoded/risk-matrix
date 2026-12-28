@@ -2,6 +2,7 @@
 
 use jiff::civil::Date;
 use kernel::{Exchange, Segment};
+use margin::DayFile;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Input {
@@ -11,6 +12,7 @@ pub enum Input {
     Contracts(Segment),
     ClosingPrices(Segment),
     IndexCloses(Exchange),
+    Margin(DayFile),
 }
 
 impl Input {
@@ -23,6 +25,7 @@ impl Input {
             Self::Contracts(s) => format!("contracts {}", s.code()),
             Self::ClosingPrices(s) => format!("closing prices {}", s.code()),
             Self::IndexCloses(e) => format!("index closes {}", e.code()),
+            Self::Margin(f) => format!("margin {}", f.kind.code()),
         }
     }
 
@@ -34,6 +37,7 @@ impl Input {
             Self::Contracts(s) => format!("{s} contracts"),
             Self::ClosingPrices(s) => format!("{s} closing prices"),
             Self::IndexCloses(e) => format!("{} index closing values", e.code()),
+            Self::Margin(f) => f.kind.label(),
         }
     }
 
@@ -42,11 +46,18 @@ impl Input {
         matches!(self, Self::Holidays | Self::BrokerAccounts | Self::Clients)
     }
 
+    /// Whether several files of this kind are in use beside each other. Their names tell them apart.
+    pub fn has_several(self) -> bool {
+        self.is_standing() || matches!(self, Self::Margin(_))
+    }
+
     /// The dates a file can be for, first and last. `previous` is the trading day before.
     pub fn dates(self, day: Date, previous: Date) -> (Date, Date) {
         match self {
             // the exchanges publish the contracts of a day on the evening before, or in its early morning
             Self::Contracts(_) => (previous, day),
+            // until the day has its own, the last ones of the trading day before are in use
+            Self::Margin(_) => (previous, day),
             _ => (previous, previous),
         }
     }
@@ -90,6 +101,9 @@ pub fn recognise(file_name: &str) -> Option<(Input, Option<Date>)> {
         n if n.starts_with("holidays") && n.ends_with(".json") => return Some((Input::Holidays, None)),
         _ => {}
     }
+    if let Some((file, date)) = margin::recognise(&name) {
+        return Some((Input::Margin(file), Some(date)));
+    }
     DATED.iter().find_map(|(before, after, order, input)| {
         let digits = name.strip_prefix(before)?.strip_suffix(after)?;
         Some((*input, Some(read_date(digits, *order)?)))
@@ -124,6 +138,7 @@ mod tests {
             ("DailyIndexFile29122026.csv", Input::IndexCloses(Exchange::Mcx), day),
             ("MCXScrips.bcp", Input::Contracts(Segment::Mcx), None),
             ("holidays-2027.json", Input::Holidays, None),
+            ("C_VAR1_29122026_2.DAT", Input::Margin(DayFile { kind: margin::FileKind::CashRates, edition: 2 }), day),
         ] {
             assert_eq!(recognise(name), Some((input, date)), "{name}");
         }
