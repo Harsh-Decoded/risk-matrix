@@ -1,0 +1,50 @@
+syntax = "proto3";
+package prices.v1;
+
+// Core answers this with the prices it holds at this moment.
+service Prices {
+  rpc FindQuotes(FindQuotesRequest) returns (FindQuotesResponse);
+}
+
+message FindQuotesRequest {
+  // The name as the exchange writes it, such as NIFTY.
+  string symbol = 1;
+  // Futures and options of this day, such as 2026-12-29. Without it: the shares of this name.
+  optional string expiry = 2;
+}
+
+message FindQuotesResponse {
+  // By segment, futures first, then options by strike.
+  repeated Quote quotes = 1;
+  // Of the underlying itself.
+  optional string underlying = 2;
+}
+
+// Prices are decimal texts, because a floating point number cannot hold every price.
+message Quote {
+  string segment = 1;
+  // What the contract is, in words.
+  string contract = 2;
+  optional string last = 3;
+  // Otherwise the last price is of an earlier day.
+  bool traded_today = 4;
+  // Today's.
+  optional string official_close = 5;
+  // Only of options.
+  optional Greeks greeks = 6;
+  // Why an option has none.
+  optional string no_greeks = 7;
+}
+
+message Greeks {
+  // 0.12 is 12% a year.
+  double volatility = 1;
+  string volatility_from = 2;
+  // Otherwise measured against its price at yesterday's close.
+  bool underlying_traded_today = 3;
+  double delta = 4;
+  double gamma = 5;
+  double theta = 6;
+  double vega = 7;
+  string theoretical = 8;
+}

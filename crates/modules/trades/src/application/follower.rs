@@ -197,7 +197,12 @@ impl Follower {
         });
         let (place, lines) = read.await.map_err(|error| Problem::File { name: r.file_name.clone(), error })?;
         self.save(r, How::Again, &place, &lines).await?;
-        tracing::info!(source = self.source.name, file = r.file_name, "the file was read again from its start");
+        tracing::info!(
+            event = "oms_file.read_again",
+            source = self.source.name,
+            file = r.file_name,
+            "the file was read again from its start"
+        );
         (r.settling, r.unfinished_since) = (None, None);
         // what was added meanwhile
         Ok(Step { more: true, ..self.is_read(r, Timestamp::MIN) })
@@ -216,6 +221,7 @@ impl Follower {
         let place = stored.place.clone();
         if !lines.trades.is_empty() {
             tracing::info!(
+                event = "trades.contracts_found",
                 source = self.source.name,
                 trades = lines.trades.len(),
                 "the contracts of waiting lines are known"

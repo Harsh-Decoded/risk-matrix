@@ -20,9 +20,11 @@ with test packets.
 
 2. Keep the server's clock right with a time service such as chrony.
 3. Run `infra/setup.sh`. Fill in the feeds in `infra/.env`, each with the address of the network card its line is on.
-4. Connect the office shares on the server itself, for example with `mount.cifs` and a credentials file that only root
+4. Put MCX's list of messages, `MDIFastTemplates-1.1.xml`, into `infra/settings/mcx/`. MCX gives it to its members
+   together with the description of its price line. A new version takes effect when core starts again.
+5. Connect the office shares on the server itself, for example with `mount.cifs` and a credentials file that only root
    can read. Put each below `APP_SHARES_DIR` and name it in `APP_FOLDERS`. The programs read them and never write.
-5. Start:
+6. Start:
 
    ```sh
    cd infra && docker compose up -d --build
@@ -41,11 +43,26 @@ During trading hours every feed should say `ok … receiving`.
 | `waiting … listening, no packet yet` | The line is joined but silent. Outside trading hours this is normal. Otherwise check the group, the port, the card, the server's firewall, and `rp_filter` on the card of a leased line. |
 | `failed … no network card of this server has the address …` | The part after `@` is not an address of this server. |
 | `warning … receive buffer is …` | Step 1 is missing. |
+| `failed … MCX's list of messages cannot be read …` | Step 4 is missing. Core looks for the file again by itself. |
 | `warning … packets lost` | The server could not keep up. Prices were missed. |
 | `failed … the share is not connected on this server` | The folder exists, but the other machine's share is not mounted on it. |
 | `failed … does not answer for … seconds` | The other machine is off or its share hangs. |
 
-Logs: `docker compose logs -f core`.
+## Reading the logs
+
+Every line is one event: time in UTC, level, program, version, environment, trace number, name of the event, a sentence.
+Docker keeps the newest 200 MB of each program.
+
+```sh
+docker compose logs -f core                                                # as it happens
+docker compose logs --no-log-prefix core | jq -r '[.timestamp, .level, .event, .message] | join("  ")'
+docker compose logs --no-log-prefix core | grep '"event":"feed.stopped"'   # one kind of event
+docker compose logs --no-log-prefix | grep 4bf92f3577b34da6                # one request through all programs
+```
+
+A command that fails prints its trace number. Lines that belong to no request carry the number of the program's run.
+`APP_LOG_LEVEL_WEB=debug` in `infra/.env` and `docker compose up -d` show more of one program, every request that it answers
+for example, and restart only that one. `APP_LOG_LEVEL` is for all of them. Core restarts outside trading hours only.
 
 ## Updating
 

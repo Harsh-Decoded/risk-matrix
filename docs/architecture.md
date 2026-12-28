@@ -19,7 +19,7 @@ The system is a modulith: ten modules in one program. The program is started onc
 | `infra/` | Compose file, image, example settings, server settings |
 | `scripts/` | The checks, and `hooks/` with the one that runs before a commit |
 | `docs/decisions/` | One file for each decision |
-| `docs/runbooks/` | How to run the server and load a day |
+| `docs/runbooks/` | How to run the server, load a day and check prices |
 | `docs/templates/` | Example files that users fill in |
 | `.github/` | The same checks on GitHub |
 
@@ -95,6 +95,32 @@ together with its entry in `day_cycle.input_file`, so a load can stop anywhere a
 - **Core reads a finished day at once.** The last step of a load raises `reference.data_version`. Core looks at it every
   two seconds and reads the whole day in one database snapshot, so it never sees half a load.
 
+## Prices
+
+`market-data` turns the packets of six exchange lines into one price table, which positions, margin and limits read.
+
+```mermaid
+flowchart LR
+  line([Exchange line]) --> thread[A thread for each line]
+  thread -- packet --> reader[Reader of NSE, BSE or MCX]
+  reader -- news --> market[(Price table of the day)]
+  market -- once a second --> greeks[Volatility and Greeks]
+  greeks --> market
+  market -- every ten seconds --> file[(File for a restart)]
+```
+
+- **One form for all exchanges.** A reader knows one exchange's packets and gives back news: a trade, an official close, an
+  index value. Everything after it is the same for all six segments.
+- **The newest price wins.** Every trade has a mark, its time or the quantity of the day, and an older one never replaces a
+  newer one. So packets may arrive twice or in the wrong order.
+- **One table for each loaded day.** When a day is loaded, a new table takes over the prices of the old one by contract
+  number and replaces it in one step (decision 0021).
+- **Greeks for those who ask.** Only options that a position or a screen needs are calculated (decision 0020).
+- **Nothing is lost in silence.** Lost packets, messages that cannot be read, contracts that are not loaded and lines that
+  are quiet in trading hours are counted, and the status page shows them.
+
+How to compare the prices with another source: [runbooks/checking-prices.md](runbooks/checking-prices.md).
+
 ## Margins
 
 `day-cycle` checks every margin file and has `margin` keep it, packed, in the files volume with a row in
@@ -121,7 +147,8 @@ together with its entry in `day_cycle.input_file`, so a load can stop anywhere a
 3. a file in `domain/` uses files, the network, the database, threads or the clock,
 4. a new crate is neither a module nor part of the frame,
 5. a module stands outside `crates/modules`, or has a file or folder beside those named above,
-6. a file outside `brand/` contains the product's name.
+6. a file outside `brand/` contains the product's name,
+7. a log entry has no event name.
 
 A change of these rules is a change of that file, so it shows in review.
 
@@ -133,6 +160,8 @@ A change of these rules is a change of that file, so it shows in review.
   Another program being down is only a warning.
 - **Database.** Programs start without it and connect again by themselves. A program older than the schema reports a
   failure.
+- **Logs.** One line of JSON for each event, with the same first fields everywhere. A trace number goes with a request from
+  program to program, in the W3C header `traceparent`. A PAN shows its last four characters only, whoever wrote the line.
 - **Stop.** SIGTERM ends every program within seconds, with exit code 0.
 - **Hang.** Core ends itself when its main loop stands still for 30 seconds, and Docker starts it again.
 - **One of each.** A second core refuses to start while the first one answers.

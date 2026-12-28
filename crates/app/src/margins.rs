@@ -37,12 +37,16 @@ pub fn watch(site: &Installation, board: Arc<Board>, mut market: CurrentMarket) 
             if let Some(day) = day.filter(|day| held.as_ref().is_none_or(|(of, _)| !Arc::ptr_eq(of, day))) {
                 match read(&pool, folder.clone(), Arc::clone(&day)).await {
                     Ok(bases) => {
-                        tracing::info!(version = day.version, "the margin files are in memory");
+                        tracing::info!(
+                            event = "margin_files.in_memory",
+                            data_version = day.version,
+                            "the margin files are in memory"
+                        );
                         newest.send_replace(Some(Arc::clone(&bases)));
                         held = Some((day, bases));
                     }
                     Err(e) => {
-                        tracing::warn!("the margin files cannot be read: {e:#}");
+                        tracing::warn!(event = "margin_files.not_readable", "the margin files cannot be read: {e:#}");
                         problem =
                             Some(Check::new(PART, State::Warning, "cannot be read now, the last ones stay in use"));
                     }

@@ -198,7 +198,9 @@ impl Market {
             }
             News::Trade { price, mark, .. } if is_price(segment, price) => {
                 let today = match mark {
-                    Mark::Time(at) => (table.from.as_second()..table.until.as_second()).contains(&at),
+                    Mark::Time(at) => {
+                        Timestamp::from_nanosecond(at.into()).is_ok_and(|at| (table.from..table.until).contains(&at))
+                    }
                     Mark::Quantity(quantity) => quantity > 0,
                 };
                 self.take_trade(slot, price, mark, today, now);

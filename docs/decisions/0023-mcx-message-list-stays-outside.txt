@@ -1,0 +1,23 @@
+DECISION 0023: MCX's list of messages stays outside the repository
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent, within the approved brief of phase 2 (E6)
+
+DECISION:
+MCX's packets can only be read with the XML file that MCX gives its members. Each installation puts this file into its
+settings folder. The program reads whatever version of the list is there. Tests use a small list made up for them.
+
+OPTIONS CONSIDERED:
+The file in the repository. The list written into the program as code.
+
+WHY:
+The repository is public, and the file is MCX's. When MCX changes its messages, a new file is enough as long as the names
+of the fields stay.
+
+CONSEQUENCES:
+A new server needs one more step, which docs/runbooks/server.md describes. Without the file MCX has no prices, and the status
+page names the file. A list with something that the program does not know is refused, because prices read in a wrong way
+are worse than none.
+
+REVISIT WHEN:
+MCX publishes the file for everybody.

@@ -63,7 +63,11 @@ async fn follow_all(settings: PathBuf, shares: PathBuf, login: Login, contracts:
                 Ok(forgotten) => {
                     cleaned = Some(finder.day().version);
                     for file in forgotten {
-                        tracing::warn!(file, "no source names this file any more, its trades do not count");
+                        tracing::warn!(
+                            event = "oms_file.forgotten",
+                            file,
+                            "no source names this file any more, its trades do not count"
+                        );
                     }
                 }
                 Err(e) => check = Check::new(PART, State::Warning, format!("files without a source still count: {e}")),

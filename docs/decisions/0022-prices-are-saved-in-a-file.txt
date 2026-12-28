@@ -1,0 +1,24 @@
+DECISION 0022: Today's prices are saved in a file and not in the database
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent, within the approved brief of phase 2 (E8, E9)
+
+DECISION:
+Core writes all prices of today into one text file in its own folder every ten seconds, and reads it when it starts. A new
+file replaces the old one only when it is complete. Its last line has the number of lines, so a file that was cut off is
+recognised and not used.
+
+OPTIONS CONSIDERED:
+A table in PostgreSQL with one row for each contract. No saving: after a restart each contract waits for its next trade.
+
+WHY:
+Nobody but core reads these prices, and every save replaces the one before. In a database that is tens of thousands of
+changed rows every few seconds, which slow down everything else that uses it. The whole file takes a fiftieth of a second.
+Contracts that seldom trade would show no price for hours if nothing were saved.
+
+CONSEQUENCES:
+A restart loses at most ten seconds, and nothing at all when core is stopped cleanly. Another server cannot take over these
+prices. When the disk fails, core goes on and the status page shows it.
+
+REVISIT WHEN:
+A second core has to stand ready on another server, or a history of prices is wanted.

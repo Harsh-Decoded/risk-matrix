@@ -111,6 +111,20 @@ pub fn impure_name(source: &str) -> Option<&'static str> {
     NOT_PURE.into_iter().find(|name| code.contains(name))
 }
 
+/// Lines with a log entry that has no event name, counted from 1.
+pub fn entries_without_event(source: &str) -> Vec<usize> {
+    const ENTRIES: [&str; 5] = ["trace!(", "debug!(", "info!(", "warn!(", "error!("];
+    let mut out = Vec::new();
+    for (at, _) in source.match_indices("tracing::") {
+        let entry = &source[at + "tracing::".len()..];
+        let Some(inside) = ENTRIES.iter().find_map(|name| entry.strip_prefix(name)) else { continue };
+        if !inside.trim_start().starts_with("event = \"") {
+            out.push(source[..at].matches('\n').count() + 1);
+        }
+    }
+    out
+}
+
 /// The first line of `text` that names the product, in any of the ways a name of several words is written.
 pub fn line_with_name(name: &str, text: &str) -> Option<usize> {
     let words = words(name);
@@ -183,6 +197,13 @@ mod tests {
             assert_eq!(line_with_name("One Name", text), Some(0), "{text}");
         }
         assert_eq!(line_with_name("OneName", "one other name"), None);
+    }
+
+    #[test]
+    fn a_log_entry_starts_with_the_name_of_its_event() {
+        let good = "tracing::info!(event = \"day.loaded\", \"loaded\");\ntracing::error!(\n    event = \"x\",\n);";
+        assert!(entries_without_event(good).is_empty());
+        assert_eq!(entries_without_event("let x = 1;\n    tracing::warn!(\"slow\");"), [2]);
     }
 
     #[test]

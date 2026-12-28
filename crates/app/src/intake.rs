@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use platform::board::Board;
 use platform::folders::{Watched, check_writable};
 use platform::stop::Stop;
+use tonic::service::Routes;
 
 use crate::node::{self, Role};
 use crate::order_systems;
@@ -16,7 +17,7 @@ const EVERY: Duration = Duration::from_secs(5);
 
 pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let board = Arc::new(Board::default());
-    let answers = node::start(site, Role::Intake, Arc::clone(&board), stop)?;
+    let answers = node::start(site, Role::Intake, Arc::clone(&board), Routes::default(), stop)?;
     order_systems::follow(site, Arc::clone(&board))?;
     let watched = site
         .folders

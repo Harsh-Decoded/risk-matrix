@@ -15,6 +15,11 @@ x-program: &program
     driver: local
     options: { max-size: 20m, max-file: "10" }
 
+x-logs: &logs
+  APP_LOG_JSON: ${APP_LOG_JSON:-true}
+  APP_LOG_LEVEL: ${APP_LOG_LEVEL:-info}
+  APP_ENVIRONMENT: ${APP_ENVIRONMENT:-prod}
+
 x-healthcheck: &healthcheck
   interval: 10s
   timeout: 5s
@@ -54,7 +59,7 @@ services:
     restart: "no"
     network_mode: none
     environment:
-      APP_LOG_JSON: ${APP_LOG_JSON:-false}
+      <<: *logs
     secrets: [db_owner_password, db_app_password]
     volumes:
       - db-socket:/run/postgresql
@@ -67,7 +72,8 @@ services:
     # exchange multicast does not reach a container on Docker's own network
     network_mode: host
     environment:
-      APP_LOG_JSON: ${APP_LOG_JSON:-false}
+      <<: *logs
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL_CORE:-${APP_LOG_LEVEL:-info}}
       APP_FEED_NSECM: ${APP_FEED_NSECM:-}
       APP_FEED_NSEFO: ${APP_FEED_NSEFO:-}
       APP_FEED_NSECD: ${APP_FEED_NSECD:-}
@@ -80,6 +86,7 @@ services:
       - program-socket:/run/app
       - core-state:/state
       - files:/files:ro
+      - ${APP_SETTINGS_DIR:-./settings}:/settings:ro
     depends_on: &after-migrate
       migrate: { condition: service_completed_successfully }
     healthcheck:
@@ -90,7 +97,8 @@ services:
     <<: *program
     command: ["intake"]
     environment:
-      APP_LOG_JSON: ${APP_LOG_JSON:-false}
+      <<: *logs
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL_INTAKE:-${APP_LOG_LEVEL:-info}}
       APP_FOLDERS: ${APP_FOLDERS:-}
     secrets: [db_app_password]
     volumes:
@@ -113,7 +121,8 @@ services:
     <<: *program
     command: ["web"]
     environment:
-      APP_LOG_JSON: ${APP_LOG_JSON:-false}
+      <<: *logs
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL_WEB:-${APP_LOG_LEVEL:-info}}
     ports: ["127.0.0.1:${APP_WEB_PORT:-8080}:8080"]
     secrets: [db_app_password]
     volumes:

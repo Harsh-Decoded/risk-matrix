@@ -1,5 +1,7 @@
 //! The module against a real PostgreSQL. `scripts/check.sh` starts one and runs these too.
 
+use std::collections::HashMap;
+
 use jiff::civil::{Date, date};
 use kernel::Segment::{BseCash, Mcx, NseCash, NseFo};
 use kernel::{Exchange, Segment, State};
@@ -198,6 +200,9 @@ async fn a_renamed_share_keeps_its_number_and_its_old_closing_price(pool: PgPool
     assert_eq!((contract.id, contract.identity.symbol()), (id, "NEWNAME"));
     assert_eq!(contract.closing.as_ref().unwrap().close, Some(dec!(12.5)));
     assert_eq!(s.underlyings[&contract.underlying_id].symbol, "NEWNAME");
+    let mut db = pool.acquire().await.unwrap();
+    assert_eq!(closing_prices(&mut db, NseCash, MONDAY).await.unwrap(), HashMap::from([(id, dec!(12.5))]));
+    assert!(closing_prices(&mut db, NseFo, MONDAY).await.unwrap().is_empty());
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -212,6 +217,8 @@ async fn a_price_that_is_missing_stays_missing(pool: PgPool) {
     let day = &s.days[&NseFo];
     let closing = day.by_token(1).unwrap().closing.as_ref().unwrap();
     assert_eq!((closing.close, closing.settlement, closing.open_interest), (None, None, Some(5)));
+    let mut db = pool.acquire().await.unwrap();
+    assert!(closing_prices(&mut db, NseFo, MONDAY).await.unwrap().is_empty());
     assert!(day.by_token(2).unwrap().closing.is_none(), "a contract that is not in the file has no closing at all");
 }
 
