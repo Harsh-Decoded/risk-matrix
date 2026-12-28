@@ -154,20 +154,28 @@ impl Day {
     }
 
     pub fn basis(&self) -> Basis {
-        let in_use = FileInUse { name: "made up".into(), is_old: false, is_after_close: self.file_is_after_close };
+        let in_use = FileInUse {
+            name: "made up".into(),
+            hash: "made up".into(),
+            is_old: false,
+            is_after_close: self.file_is_after_close,
+        };
         let files = self
             .files
             .iter()
             .filter(|_| self.has_files)
             .map(|(segment, file)| (*segment, (in_use.clone(), file.clone())));
-        let rates = Rates {
-            shares: share_rates(["ALPHA", "BETA"].map(|symbol| (symbol.to_string(), false, dec!(3.5)))),
-            commodities: self.commodities.clone(),
-            cash: CashRates::new(self.cash.clone()),
-            baskets: self.baskets.clone(),
-            pairs: self.pairs.clone(),
-            ..Rates::default()
-        };
+        let rates =
+            Rates {
+                shares: share_rates(["ALPHA", "BETA"].into_iter().flat_map(|symbol| {
+                    [(symbol.to_string(), false, dec!(3.5)), (symbol.to_string(), true, dec!(5.25))]
+                })),
+                commodities: self.commodities.clone(),
+                cash: CashRates::new(self.cash.clone()),
+                baskets: self.baskets.clone(),
+                pairs: self.pairs.clone(),
+                ..Rates::default()
+            };
         Basis::new(&self.snapshot(), files.collect(), &rates)
     }
 

@@ -1,5 +1,7 @@
 //! The margin files of a day: how the exchanges name them, and which one is in use when there are several.
 
+use std::cmp::Reverse;
+
 use jiff::civil::Date;
 use kernel::Segment;
 
@@ -87,6 +89,15 @@ impl FileKind {
         }
     }
 
+    /// The number that the exchange gives the first file of a day, for a kind where the first one matters.
+    pub fn first_edition(self) -> Option<u8> {
+        match self {
+            Self::Span(Segment::BseFo) => Some(0),
+            Self::Span(_) => Some(1),
+            _ => None,
+        }
+    }
+
     /// Whether the file in use is normally the one made on the evening before.
     pub fn is_of_the_evening_before(self) -> bool {
         matches!(self, Self::IndexShares | Self::IndexPairs)
@@ -125,7 +136,7 @@ pub fn recognise(file_name: &str) -> Option<(DayFile, Date)> {
         ("nsccl_x.", YEAR_FIRST, nse_edition, Span(Segment::NseCurrency)),
         ("nsccl_ix.", YEAR_FIRST, nse_edition, Span(Segment::NseCurrency)),
         ("bserisk", YEAR_FIRST, bse_edition, Span(Segment::BseFo)),
-        ("mcxrpf-", YEAR_FIRST, |after| number(after.strip_prefix('-')?.strip_suffix(".spn")?), Span(Segment::Mcx)),
+        ("mcxrpf-", YEAR_FIRST, mcx_edition, Span(Segment::Mcx)),
         ("ael_", DAY_FIRST, only_csv, ShareExposure),
         ("f_ael_opt_contracts_", DAY_FIRST, only_csv, OptionExposure),
         ("cdsael_", DAY_FIRST, only_csv, CurrencyExposure),
@@ -163,6 +174,16 @@ fn nse_edition(after: &str) -> Option<u8> {
     }
 }
 
+/// `-0930-02-i.spn`: the time it was made at, its number and whether the day ends with it. `-02.spn` is the short form.
+fn mcx_edition(after: &str) -> Option<u8> {
+    let parts: Vec<&str> = after.strip_prefix('-')?.strip_suffix(".spn")?.split('-').collect();
+    match parts[..] {
+        [edition] => number(edition),
+        [time, edition, "i" | "e"] if time.len() == 4 && time.bytes().all(|b| b.is_ascii_digit()) => number(edition),
+        _ => None,
+    }
+}
+
 /// `-00.spn` in the day, `-final.spn` after the close, or the same with `.xml`.
 fn bse_edition(after: &str) -> Option<u8> {
     match after.strip_suffix(".spn").or_else(|| after.strip_suffix(".xml"))? {
@@ -182,23 +203,19 @@ pub struct StoredFile {
     pub hash: String,
 }
 
-/// Which file of a day a calculation takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Which {
-    /// The live margin follows the exchange through the day.
-    Newest,
-    /// The exchange compares the day's peak and end with the margin of the start of the day.
-    First,
+/// The files of `kind` that can serve on `day`, the newest first. The live margin follows the exchange through the day
+/// and takes the first of them that can be read. The last ones are those of `previous`, the trading day before.
+pub fn newest_first(files: &[StoredFile], kind: FileKind, previous: Date, day: Date) -> Vec<&StoredFile> {
+    let mut out: Vec<_> =
+        files.iter().filter(|f| f.file.kind == kind && (f.made_on == day || f.made_on == previous)).collect();
+    out.sort_by_key(|f| Reverse((f.made_on, f.file.edition)));
+    out
 }
 
-/// The file of `kind` for `day`. Without one of the day itself it is the last one of `previous`, the trading day before.
-pub fn choose(files: &[StoredFile], kind: FileKind, previous: Date, day: Date, which: Which) -> Option<&StoredFile> {
-    let made_on = |date: Date| files.iter().filter(move |f| f.file.kind == kind && f.made_on == date);
-    let of_day = match which {
-        Which::Newest => made_on(day).max_by_key(|f| f.file.edition),
-        Which::First => made_on(day).min_by_key(|f| f.file.edition),
-    };
-    of_day.or_else(|| made_on(previous).max_by_key(|f| f.file.edition))
+/// The day's first file: the exchange compares the peak and the end of the day with the margin of the start of the day.
+/// Without one of the day itself it is the last one of the day before.
+pub fn first_of_the_day<'f>(newest_first: &[&'f StoredFile], day: Date) -> Option<&'f StoredFile> {
+    newest_first.iter().rfind(|f| f.made_on == day).or(newest_first.first()).copied()
 }
 
 #[cfg(test)]
@@ -220,6 +237,8 @@ mod tests {
             ("nsccl_ix.20270104.s.spn", FileKind::Span(Segment::NseCurrency), AFTER_CLOSE),
             ("BSERISK20270104-00.XML", FileKind::Span(Segment::BseFo), 0),
             ("BSERISK20270104-FINAL.spn", FileKind::Span(Segment::BseFo), AFTER_CLOSE),
+            ("MCXRPF-20270104-0930-02-I.spn", FileKind::Span(Segment::Mcx), 2),
+            ("MCXRPF-20270104-1740-06-E.spn", FileKind::Span(Segment::Mcx), 6),
             ("MCXRPF-20270104-03.spn", FileKind::Span(Segment::Mcx), 3),
             ("ael_04012027.csv", FileKind::ShareExposure, 0),
             ("F_AEL_OPT_CONTRACTS_04012027.csv", FileKind::OptionExposure, 0),
@@ -235,6 +254,8 @@ mod tests {
             "nsccl.20271301.s.spn",
             "nsccl.20270104.x.spn",
             "nsccl.20270104.s.zip",
+            "MCXRPF-20270104-0930-02.spn",
+            "MCXRPF-20270104-02-0930-I.spn",
             "ael_.csv",
             "C_VAR1_é",
             "IW_0401",
@@ -255,24 +276,25 @@ mod tests {
         all.iter().map(file).collect()
     }
 
-    fn chosen(all: &[(FileKind, Date, u8)], which: Which) -> Option<(Date, u8)> {
-        choose(&files(all), NSE, FRIDAY, MONDAY, which).map(|f| (f.made_on, f.file.edition))
+    /// The files in the order in which they are tried, and the day's first one.
+    fn chosen(all: &[(FileKind, Date, u8)]) -> (Vec<(Date, u8)>, Option<(Date, u8)>) {
+        let (files, short) = (files(all), |f: &StoredFile| (f.made_on, f.file.edition));
+        let newest = newest_first(&files, NSE, FRIDAY, MONDAY);
+        (newest.iter().map(|f| short(f)).collect(), first_of_the_day(&newest, MONDAY).map(short))
     }
 
     #[test]
     fn r15_the_live_margin_takes_the_newest_file_and_the_peak_the_first() {
         let all =
             [(NSE, FRIDAY, AFTER_CLOSE), (NSE, MONDAY, 1), (NSE, MONDAY, 3), (FileKind::ShareExposure, MONDAY, 9)];
-        assert_eq!(chosen(&all, Which::Newest), Some((MONDAY, 3)));
-        assert_eq!(chosen(&all, Which::First), Some((MONDAY, 1)));
+        let newest = vec![(MONDAY, 3), (MONDAY, 1), (FRIDAY, AFTER_CLOSE)];
+        assert_eq!(chosen(&all), (newest, Some((MONDAY, 1))));
     }
 
     #[test]
     fn e1_without_a_file_of_the_day_the_last_one_of_the_day_before_is_used() {
-        let all = [(NSE, FRIDAY, 5), (NSE, FRIDAY, AFTER_CLOSE)];
-        for which in [Which::Newest, Which::First] {
-            assert_eq!(chosen(&all, which), Some((FRIDAY, AFTER_CLOSE)));
-        }
-        assert_eq!(chosen(&[(NSE, date(2026, 12, 31), 5)], Which::Newest), None, "older ones say too little");
+        let last = (FRIDAY, AFTER_CLOSE);
+        assert_eq!(chosen(&[(NSE, FRIDAY, 5), (NSE, FRIDAY, AFTER_CLOSE)]), (vec![last, (FRIDAY, 5)], Some(last)));
+        assert_eq!(chosen(&[(NSE, date(2026, 12, 31), 5)]), (vec![], None), "older ones say too little");
     }
 }

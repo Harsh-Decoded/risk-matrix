@@ -8,6 +8,9 @@ DECISION:
 2. A name in the clearing corporation's two files is matched with the underlyings that have futures. When one share of an
    index is not known, the index offsets nothing against its shares, and the status of the margin files names the share.
 3. The two files are kept with the other margin files of the day and are read from there. No table holds them.
+4. Positions on NSE and on BSE may offset each other in cross margin. This is the one exception to decision 0042, which
+   keeps the SPAN margins of the two exchanges apart.
+5. The indices are matched in the order of the expiries, the nearest first.
 
 OPTIONS CONSIDERED:
 Cross margin for every broker account.
@@ -16,10 +19,13 @@ Leaving out a share that is not known, and offsetting the index against the othe
 WHY:
 The clearing corporation gives cross margin to single accounts. An index future may offset the shares of its index only
 when all of them are there in the right numbers.
+Since the clearing corporations work together, a broker account can clear both exchanges with one of them. Its list of pairs
+joins indices of NSE with those of BSE, and a share is the same on both exchanges.
 
 CONSEQUENCES:
 An account that nobody marked is shown with too much margin, never with too little. The same holds for a name that is not
 known. A file that lost a line is refused, because an index without one of its shares would offset too much.
+When an account holds futures of two expiries, another order could save a little more than the nearest first.
 
 REVISIT WHEN:
-A clearing statement (Q-40) shows other offsets than these.
+A clearing statement (Q-40) shows other offsets than these, or an account clears the two exchanges separately.

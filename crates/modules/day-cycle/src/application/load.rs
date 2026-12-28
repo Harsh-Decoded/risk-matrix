@@ -1,6 +1,7 @@
 //! Loads the files of one trading day. Every file is stored in one step together with its entry in the record, so a
 //! load can stop anywhere and be started again.
 
+use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
@@ -308,7 +309,9 @@ impl Run<'_> {
                     _ => None,
                 })
                 .collect();
-            mine.sort_by_key(|(made_on, file, _)| (*made_on, file.edition));
+            // of two with the same number the newer one, as for every other input. The other stays unused.
+            mine.sort_by_key(|(made_on, file, found)| (*made_on, file.edition, Reverse(found.modified)));
+            mine.dedup_by_key(|(made_on, file, _)| (*made_on, file.edition));
             for (made_on, file, found) in &mine {
                 used.push(found.name.clone());
                 let input = Input::Margin(*file);
@@ -319,7 +322,10 @@ impl Run<'_> {
                     continue;
                 }
                 let read = |bytes: &[u8]| day_files::check(kind, *made_on, bytes);
-                let Some(list) = self.prepare(input, found, false, read).await? else { continue };
+                // the journal knows what was loaded, but not whether another file took its place or its copy is gone
+                let folder = self.margin_files;
+                let again = !day_files::is_stored(self.db, folder, *file, *made_on, &found.name).await?;
+                let Some(list) = self.prepare(input, found, again, read).await? else { continue };
                 let (name, hash) = (list.file_name.clone(), list.hash.clone());
                 let mut tx = self.db.begin().await?;
                 let entry = StoredFile { file: *file, made_on: *made_on, name, hash };

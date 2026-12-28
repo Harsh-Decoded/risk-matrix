@@ -25,9 +25,15 @@ pub struct AccountMargin {
     pub of_clients: Decimal,
     /// Nothing for an account that does not take part in cross margin.
     pub cross: CrossMargin,
+    /// Whether all positions of all its clients are in it.
+    pub has_all_positions: bool,
 }
 
 impl AccountMargin {
+    pub fn is_complete(&self) -> bool {
+        self.has_all_positions && self.margin.missing.is_empty()
+    }
+
     /// What the exchange asks of the account.
     pub fn total(&self) -> Decimal {
         self.margin.total() - self.cross.saved
@@ -63,7 +69,7 @@ mod tests {
         assert_eq!(together, BTreeMap::from([(future, 100)]));
 
         let of_clients = clients.iter().map(|c| margin(c).total()).sum();
-        let account = AccountMargin { margin: margin(&[(future, 100)]), of_clients, cross: CrossMargin::default() };
+        let account = AccountMargin { margin: margin(&[(future, 100)]), of_clients, ..Default::default() };
         // three and two hundred futures one by one, and one hundred together
         let one_hundred = margin(&[(future, 100)]).total();
         let shares = margin(&[(share, 10)]).total() * dec!(2);

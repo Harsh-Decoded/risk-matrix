@@ -37,7 +37,7 @@ pub async fn run(site: &Installation, tomorrow: bool, first_file: bool, with_cro
     if with_cross {
         let cross = cross_margin(basis, &positions, &margin, &prices);
         print!("\n{}", explain_cross(&cross, margin.total(), &day));
-        basis.cross.problems().for_each(|problem| println!("  {problem}"));
+        basis.cross.problems().chain(basis.cross.unknown_indices()).for_each(|problem| println!("  {problem}"));
     }
     Ok(if margin.missing.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

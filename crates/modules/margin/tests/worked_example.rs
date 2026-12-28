@@ -74,7 +74,7 @@ fn rates() -> Rates {
     let cash = "10,04012027,0.00,0000001\n20,ALPHA,EQ,INE000A01010,6.51,0.00,12.50,3.50,0.00,16.00\n";
     Rates {
         shares: share_rates(list.into_iter().map(|l| (l.symbol, l.is_for_far_options, l.percent))),
-        cash: CashRates::new(rate_files::cash(cash.as_bytes()).unwrap().good),
+        cash: CashRates::new(rate_files::cash(cash.as_bytes()).unwrap().1.good),
         ..Rates::default()
     }
 }
@@ -93,7 +93,12 @@ impl Prices for At1050 {
 
 #[test]
 fn a2_a_calendar_spread_with_a_bought_call_and_shares() {
-    let file = FileInUse { name: "nsccl.20270104.i01.spn".into(), is_old: false, is_after_close: false };
+    let file = FileInUse {
+        name: "nsccl.20270104.i01.spn".into(),
+        hash: "made up".into(),
+        is_old: false,
+        is_after_close: false,
+    };
     let files = HashMap::from([(Segment::NseFo, (file, span_file::read(&span()).unwrap().file))]);
     let basis = Basis::new(&day(), files, &rates());
     let out = margin(&basis, On::Today, [(SHARE, 100), (JAN, -650), (FEB, 650), (CALL, 650)], &At1050);

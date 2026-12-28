@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use crate::domain::commodity::CommodityRate;
 use crate::domain::cross::CrossRules;
 use crate::domain::delivery;
-use crate::domain::exposure::ExposureRate;
+use crate::domain::exposure::{ExposureRate, Listed};
 use crate::domain::rates::Rates;
 use crate::domain::risk_file::{Commodity, ContractRisk, RiskFile};
 
@@ -20,6 +20,8 @@ use crate::domain::risk_file::{Commodity, ContractRisk, RiskFile};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileInUse {
     pub name: Arc<str>,
+    /// Tells its content apart from another one, because a corrected file can have the name of the one before.
+    pub hash: Arc<str>,
     /// It is from the trading day before, because the day has none yet.
     pub is_old: bool,
     /// It was made after the close. Such a file leaves out what expired on its day.
@@ -43,7 +45,7 @@ pub struct Derivative {
     pub risk: Option<ContractRisk>,
     pub rate: Option<Rate>,
     /// The exchange's own percent for selling this option.
-    pub listed: Option<Decimal>,
+    pub listed: Option<Listed>,
 }
 
 #[derive(Debug)]
@@ -65,7 +67,8 @@ pub struct Linked {
 /// One segment's day and SPAN rules.
 #[derive(Debug, Default)]
 pub struct SegmentBasis {
-    /// The day of the contracts and the trading days after it, as many as the delivery margin looks ahead.
+    /// The day of the contracts and the trading days after it, as many as the delivery margin of the next day looks
+    /// ahead.
     days: Vec<Date>,
     pub file: Option<FileInUse>,
     pub commodities: Vec<Commodity>,
@@ -213,5 +216,5 @@ fn cross_rules(snapshot: &Snapshot, rates: &Rates) -> CrossRules {
 
 fn trading_days(snapshot: &Snapshot, segment: Segment, first: Date) -> Vec<Date> {
     let trades = |day: &Date| *day == first || snapshot.calendar.closed(segment, *day).is_none();
-    first.series(jiff::Span::new().days(1)).filter(trades).take(delivery::LOOKS_AHEAD + 1).collect()
+    first.series(jiff::Span::new().days(1)).filter(trades).take(delivery::LOOKS_AHEAD + 2).collect()
 }

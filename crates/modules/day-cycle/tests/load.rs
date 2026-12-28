@@ -1,10 +1,14 @@
 //! Whole loads from a folder into a real PostgreSQL. `scripts/check.sh` starts one and runs these too.
 
+use std::fs::File;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use day_cycle::{LoadError, Outcome, Report, load_day};
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use jiff::civil::{Date, date};
 use kernel::Segment::{self, BseCash, Mcx, NseCash, NseCurrency, NseFo};
 use reference::{DayState, Snapshot, read_snapshot};
@@ -560,4 +564,45 @@ async fn e2_a_damaged_margin_file_is_refused_and_the_one_in_use_stays(pool: PgPo
     let stored = margin::day_files::stored(&mut db, date(2026, 12, 1), TUESDAY).await.unwrap();
     let nse: Vec<_> = stored.iter().filter(|f| f.name.starts_with("nsccl.")).map(|f| f.name.as_str()).collect();
     assert_eq!(nse, ["nsccl.20261229.i01.spn"]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_margin_file_whose_copy_is_gone_or_replaced_is_stored_again(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    load(&pool, &files, TUESDAY).await;
+    let kept = files.0.join("kept");
+    let rates = async || {
+        let mut db = pool.acquire().await.unwrap();
+        let stored = margin::day_files::stored(&mut db, TUESDAY, TUESDAY).await.unwrap();
+        let file = stored.into_iter().find(|f| f.name.starts_with("C_VAR1")).unwrap();
+        margin::day_files::read(&kept, &file).map(|bytes| (file.name, bytes))
+    };
+    let first = rates().await.unwrap();
+    std::fs::remove_dir_all(&kept).unwrap();
+    assert!(rates().await.is_err());
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(rates().await.unwrap(), first);
+
+    // the same number once more, packed: the newer one of the two counts
+    let text = "10,29122026,0.00,0000001\n20,ACME,EQ,INE002A01018,6.51,0.00,12.50,3.50,0.00,99.00\n";
+    let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+    packed.write_all(text.as_bytes()).unwrap();
+    let packed_name = "C_VAR1_29122026_1.DAT.gz";
+    let of_the_day = files.0.join(TUESDAY.to_string());
+    std::fs::write(of_the_day.join(packed_name), packed.finish().unwrap()).unwrap();
+    let made_at = |name: &str, minutes: u64| {
+        let file = File::options().write(true).open(of_the_day.join(name)).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_500_000 + minutes * 60)).unwrap();
+    };
+    (made_at(&first.0, 0), made_at(packed_name, 5));
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(rates().await.unwrap(), (packed_name.to_string(), text.as_bytes().to_vec()));
+    made_at(&first.0, 10);
+    let report = load(&pool, &files, TUESDAY).await;
+    assert_eq!(rates().await.unwrap(), first, "it is loaded again although the journal knows it");
+    assert_eq!(report.unused, [format!("{packed_name}: not needed for Cash margin rates")]);
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(report.files.iter().all(|f| f.outcome == Outcome::Unchanged), "{report}");
 }

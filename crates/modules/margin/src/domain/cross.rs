@@ -73,10 +73,10 @@ pub struct CrossRules {
     baskets: BTreeMap<i64, Basket>,
     pairs: Vec<Pair>,
     /// Names of indices that have no futures of ours, or nobody has said which.
-    pub unknown: BTreeSet<String>,
+    unknown: BTreeSet<String>,
     /// Indices with shares that nobody could match, by their names. Such an index offsets nothing, because the offset
     /// needs all of its shares.
-    pub incomplete: BTreeMap<String, BTreeSet<String>>,
+    incomplete: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl CrossRules {
@@ -134,15 +134,20 @@ impl CrossRules {
     /// What keeps an index from offsetting anything, for whoever can add the missing names.
     pub fn problems(&self) -> impl Iterator<Item = String> {
         self.incomplete.iter().map(|(index, shares)| {
-            let some: Vec<&str> = shares.iter().take(5).map(String::as_str).collect();
-            let more = if shares.len() > some.len() {
-                format!(" and {} more", shares.len() - some.len())
-            } else {
-                String::new()
-            };
-            format!("no cross margin against the shares of {index}: not known are {}{more}", some.join(", "))
+            format!("no cross margin against the shares of {index}: not known are {}", some_of(shares))
         })
     }
+
+    /// Indices in the files that are none of ours. That is no problem by itself: not every index has futures.
+    pub fn unknown_indices(&self) -> Option<String> {
+        let is_some = !self.unknown.is_empty();
+        is_some.then(|| format!("no cross margin for indices that are not known: {}", some_of(&self.unknown)))
+    }
+}
+
+fn some_of(names: &BTreeSet<String>) -> String {
+    let some = names.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if names.len() > 5 { format!("{some} and {} more", names.len() - 5) } else { some }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,7 +193,7 @@ pub fn cross_margin(
     whole: &Margin,
     prices: &impl Prices,
 ) -> CrossMargin {
-    let offsets = offsets(basis, positions);
+    let offsets = offsets(basis, positions, whole);
     if offsets.is_empty() {
         return CrossMargin::default();
     }
@@ -232,14 +237,19 @@ struct Legs {
 }
 
 impl Legs {
-    fn new(basis: &Basis, positions: &BTreeMap<i64, i64>, day: Date) -> Self {
+    /// Without what has no margin of its own, because it is over or something of it is missing: it would lower the
+    /// margin of the other side all the same.
+    fn new(basis: &Basis, positions: &BTreeMap<i64, i64>, whole: &Margin, day: Date) -> Self {
         let leg = |(contract, quantity): (&i64, &i64)| {
+            if whole.missing.iter().any(|m| m.contract == *contract) {
+                return None;
+            }
             let linked = basis.contract(*contract)?;
             let is_of_shares = !matches!(linked.segment, Segment::Mcx | Segment::NseCurrency);
             let (kind, expiry) = match &linked.kind {
                 _ if !is_of_shares => return None,
                 Kind::Share(_) => (LegKind::Share, None),
-                Kind::Derivative(d) if d.option.is_some() => return None,
+                Kind::Derivative(d) if d.option.is_some() || d.risk.is_none() => return None,
                 Kind::Derivative(d) => match d.kind {
                     UnderlyingKind::Index => (LegKind::IndexFuture, Some(d.expiry)),
                     UnderlyingKind::Share => (LegKind::ShareFuture, Some(d.expiry)),
@@ -299,11 +309,11 @@ impl Legs {
     }
 }
 
-fn offsets(basis: &Basis, positions: &BTreeMap<i64, i64>) -> Vec<Offset> {
-    // the segments of shares have the same days
-    let day = [Segment::NseFo, Segment::BseFo].iter().find_map(|s| basis.segments.get(s)?.date(On::Today));
-    let Some(day) = day.filter(|_| !positions.is_empty()) else { return Vec::new() };
-    let mut legs = Legs::new(basis, positions, day);
+fn offsets(basis: &Basis, positions: &BTreeMap<i64, i64>, whole: &Margin) -> Vec<Offset> {
+    // one of the two can still be on the day before, when its files have not come
+    let days = [Segment::NseFo, Segment::BseFo].iter().filter_map(|s| basis.segments.get(s)?.date(On::Today));
+    let Some(day) = days.max().filter(|_| !positions.is_empty()) else { return Vec::new() };
+    let mut legs = Legs::new(basis, positions, whole, day);
     let (rules, mut out) = (&basis.cross, Vec::new());
     index_against(rules, &mut legs, LegKind::ShareFuture, &mut out);
     index_against(rules, &mut legs, LegKind::Share, &mut out);
@@ -438,13 +448,16 @@ mod tests {
         Book { day }
     }
 
+    fn cross_of(basis: &Basis, positions: &[(i64, i64)]) -> CrossMargin {
+        let positions: BTreeMap<i64, i64> = positions.iter().copied().collect();
+        let prices = SharePrice(dec!(1000));
+        let whole = margin(basis, On::Today, positions.iter().map(|(c, q)| (*c, *q)), &prices);
+        cross_margin(basis, &positions, &whole, &prices)
+    }
+
     impl Book {
         fn cross(&self, positions: &[(i64, i64)]) -> CrossMargin {
-            let basis = self.day.basis();
-            let positions: BTreeMap<i64, i64> = positions.iter().copied().collect();
-            let prices = SharePrice(dec!(1000));
-            let whole = margin(&basis, On::Today, positions.iter().map(|(c, q)| (*c, *q)), &prices);
-            cross_margin(&basis, &positions, &whole, &prices)
+            cross_of(&self.day.basis(), positions)
         }
 
         fn index(&mut self, symbol: &str, expiry: Date) -> i64 {
@@ -503,6 +516,27 @@ mod tests {
         let mut on_expiry = book(JAN);
         let held = positions(&mut on_expiry);
         assert_eq!(on_expiry.cross(&held), CrossMargin::default());
+
+        let mut evening_before = book(JAN.yesterday().unwrap());
+        let held = positions(&mut evening_before);
+        let mut basis = evening_before.day.basis();
+        assert_eq!(cross_of(&basis, &held).offsets.len(), 1);
+        let bse_is_on_the_next_day = on_expiry.day.basis().segments.remove(&Segment::NseFo).unwrap();
+        basis.segments.insert(Segment::BseFo, bse_is_on_the_next_day);
+        assert_eq!(cross_of(&basis, &held), CrossMargin::default());
+    }
+
+    #[test]
+    fn r11_what_has_no_margin_of_its_own_offsets_nothing() {
+        let mut book = book(JAN);
+        let (future, share) = (book.future("ALPHA", JAN), book.share("ALPHA"));
+        let (other_future, without_rate) = (book.future("GAMMA", JAN), book.share("GAMMA"));
+        let positions = [(future, -100), (share, 100), (other_future, -100), (without_rate, 100)];
+        assert_eq!(book.cross(&positions).offsets.len(), 1, "GAMMA has no exposure rate");
+        book.day.leave_out_of_the_file(future);
+        assert_eq!(book.cross(&positions), CrossMargin::default(), "the file does not have the future");
+        book.day.file_is_after_close = true;
+        assert_eq!(book.cross(&positions), CrossMargin::default(), "the future is over");
     }
 
     #[test]
@@ -579,6 +613,7 @@ mod tests {
         let basis = book.day.basis();
         let problem = "no cross margin against the shares of INDEX: not known are DELTA, EPSILON";
         assert_eq!(basis.cross.problems().collect::<Vec<_>>(), [problem]);
-        assert_eq!(basis.cross.unknown.iter().map(String::as_str).collect::<Vec<_>>(), ["OTHER", "THIRD"]);
+        let note = "no cross margin for indices that are not known: OTHER, THIRD";
+        assert_eq!(basis.cross.unknown_indices().as_deref(), Some(note));
     }
 }

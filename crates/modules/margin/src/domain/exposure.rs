@@ -15,14 +15,14 @@ pub struct ExposureRate {
     /// For futures that offset a future of another expiry.
     pub spread: Decimal,
     pub sold_option: Decimal,
-    /// For a sold option whose strike is far from the price.
-    pub far_option: Decimal,
+    /// For a sold option whose strike is far from the price. `None` when the exchange's file does not say.
+    pub far_option: Option<Decimal>,
 }
 
 impl ExposureRate {
     /// What the exchanges ask for every index. Their daily files list only shares.
     pub const INDEX: Self =
-        Self { future: dec!(2), spread: dec!(2), sold_option: dec!(2), far_option: FAR_INDEX_OPTION };
+        Self { future: dec!(2), spread: dec!(2), sold_option: dec!(2), far_option: Some(FAR_INDEX_OPTION) };
 }
 
 const FAR_INDEX_OPTION: Decimal = dec!(3);
@@ -37,6 +37,14 @@ const FAR_FROM_SHARE: Decimal = dec!(30);
 /// A future that is offset pays on one third of the value of the farther expiry.
 const SPREAD_PART: Decimal = dec!(3);
 
+/// What the exchange publishes for selling one single option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listed {
+    pub percent: Decimal,
+    /// The day that the list is made for. What it adds on an option's last day is in it only when that is the day.
+    pub day: Date,
+}
+
 /// One position of an underlying. `size` is the quantity times the multiplier, and is negative when sold.
 #[derive(Debug, Clone, Copy)]
 pub struct Exposed {
@@ -47,8 +55,30 @@ pub struct Exposed {
     pub underlying_price: Decimal,
     /// Call or put, and the strike.
     pub option: Option<(Side, Decimal)>,
-    /// The percent that the exchange publishes for selling this very option. It then has the last word.
-    pub listed: Option<Decimal>,
+    /// Of the exchange's list, which has the last word.
+    pub listed: Option<Listed>,
+}
+
+impl Exposed {
+    /// Whether it is an option with a strike so far from the price that the exchanges ask for more.
+    fn is_far(&self, kind: UnderlyingKind) -> bool {
+        let Some((side, strike)) = self.option else { return false };
+        let far = match kind {
+            UnderlyingKind::Index => FAR_FROM_INDEX,
+            UnderlyingKind::Share => FAR_FROM_SHARE,
+            UnderlyingKind::Commodity | UnderlyingKind::Currency => return false,
+        };
+        let out_of_the_money = match side {
+            Side::Call => strike - self.underlying_price,
+            Side::Put => self.underlying_price - strike,
+        };
+        out_of_the_money * Decimal::ONE_HUNDRED > self.underlying_price * far
+    }
+
+    /// Whether the rate that a sold option needs is not known. It is then charged the normal one, which is too low.
+    pub fn lacks_a_rate(&self, rate: &ExposureRate, kind: UnderlyingKind) -> bool {
+        rate.far_option.is_none() && self.listed.is_none() && self.is_far(kind)
+    }
 }
 
 /// The exposure margin of all positions of one underlying. The clearing corporations count each part in whole rupees.
@@ -68,32 +98,22 @@ fn part(size: Decimal, price: Decimal, percent: Decimal) -> Decimal {
 
 /// `None` for a future.
 fn option_percent(rate: &ExposureRate, kind: UnderlyingKind, today: Date, position: &Exposed) -> Option<Decimal> {
-    let (side, strike) = position.option?;
-    if position.listed.is_some() {
-        return position.listed;
-    }
+    position.option?;
     let is_index = kind == UnderlyingKind::Index;
+    let on_its_last_day =
+        if is_index && position.expiry == today { INDEX_OPTION_ON_ITS_LAST_DAY } else { Decimal::ZERO };
+    if let Some(Listed { percent, day }) = position.listed {
+        return Some(if day == today { percent } else { percent + on_its_last_day });
+    }
     let mut percent = rate.sold_option;
-    let far = match kind {
-        UnderlyingKind::Index => Some(FAR_FROM_INDEX),
-        UnderlyingKind::Share => Some(FAR_FROM_SHARE),
-        UnderlyingKind::Commodity | UnderlyingKind::Currency => None,
-    };
-    let out_of_the_money = match side {
-        Side::Call => strike - position.underlying_price,
-        Side::Put => position.underlying_price - strike,
-    };
-    if far.is_some_and(|far| out_of_the_money * Decimal::ONE_HUNDRED > position.underlying_price * far) {
-        percent = percent.max(rate.far_option);
+    if let Some(far) = rate.far_option.filter(|_| position.is_far(kind)) {
+        percent = percent.max(far);
     }
     let long_from = today.saturating_add(Span::new().months(LONG_MONTHS));
     if is_index && position.expiry > long_from {
         percent = percent.max(LONG_INDEX_OPTION);
     }
-    if is_index && position.expiry == today {
-        percent += INDEX_OPTION_ON_ITS_LAST_DAY;
-    }
-    Some(percent)
+    Some(percent + on_its_last_day)
 }
 
 /// `futures` stand in the order of their expiry. Bought and sold ones offset each other, the nearest first, except on
@@ -137,7 +157,7 @@ mod tests {
     const JAN: Date = date(2027, 1, 28);
     const FEB: Date = date(2027, 2, 25);
     const SHARE: ExposureRate =
-        ExposureRate { future: dec!(3.5), spread: dec!(3.5), sold_option: dec!(3.5), far_option: dec!(5.25) };
+        ExposureRate { future: dec!(3.5), spread: dec!(3.5), sold_option: dec!(3.5), far_option: Some(dec!(5.25)) };
 
     fn future(size: i64, expiry: Date, price: Decimal) -> Exposed {
         Exposed { size: size.into(), expiry, price, underlying_price: dec!(1000), option: None, listed: None }
@@ -198,7 +218,8 @@ mod tests {
 
     #[test]
     fn r5_the_exchange_s_own_percent_for_an_option_has_the_last_word() {
-        let listed = |size| Exposed { listed: Some(dec!(4.25)), ..option(size, JAN, Side::Call, dec!(1301)) };
+        let listed = Some(Listed { percent: dec!(4.25), day: TODAY });
+        let listed = |size| Exposed { listed, ..option(size, JAN, Side::Call, dec!(1301)) };
         assert_eq!((share(&[listed(-100)]), share(&[listed(100)])), (dec!(4250), dec!(0)));
     }
 
@@ -207,5 +228,15 @@ mod tests {
         assert_eq!(index(&[option(-100, TODAY, Side::Call, dec!(1000))]), dec!(4000));
         assert_eq!(index(&[option(100, TODAY, Side::Call, dec!(1000))]), dec!(0));
         assert_eq!(share(&[option(-100, TODAY, Side::Call, dec!(1000))]), dec!(3500));
+    }
+
+    #[test]
+    fn r6_a_list_made_for_another_day_does_not_have_the_two_percent_yet() {
+        let pays = |day, expiry| {
+            let listed = Some(Listed { percent: dec!(3), day });
+            index(&[Exposed { listed, ..option(-100, expiry, Side::Call, dec!(1200)) }])
+        };
+        let before = TODAY.yesterday().unwrap();
+        assert_eq!((pays(TODAY, TODAY), pays(before, TODAY), pays(before, JAN)), (dec!(3000), dec!(5000), dec!(3000)));
     }
 }

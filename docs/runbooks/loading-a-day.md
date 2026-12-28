@@ -44,7 +44,9 @@ A contract file named after the evening before, or after a day since the last tr
 
 They are for the day itself and come during the day. Put each new one into the folder and run the command again: the
 margins use it a few seconds later. All of them are kept, because the live margin takes the newest SPAN file and the
-day's highest margin the first one.
+day's highest margin the first one. So load the day's first file too, also when a later one is there already: without it
+`app status core` says which file the highest margin is measured by. When a corrected first file is loaded, the highest
+margins of that segment start again from the start of the day.
 
 | For | SPAN | Rates |
 |---|---|---|
@@ -52,7 +54,7 @@ day's highest margin the first one.
 | NSE F&O | `nsccl.20261229.i01.spn`, after the close `nsccl.20261229.s.spn` | `ael_29122026.csv`, `F_AEL_OPT_CONTRACTS_29122026.csv` |
 | NSE currency | `nsccl_x.20261229.i01.spn` or `nsccl_ix.…` | `CDSael_29122026.csv` |
 | BSE F&O | `BSERISK20261229-00.spn` or `.xml` | those of NSE |
-| MCX | `MCXRPF-20261229-01.spn` | `Margin Detail Report 20261229.csv` |
+| MCX | `MCXRPF-20261229-0930-01-I.spn`, or `MCXRPF-20261229-01.spn` | `Margin Detail Report 20261229.csv` |
 | Cross margin | | `IW_281226` and `IB_281226`, of the evening before |
 
 Until the first file of the day is there, the last ones of the trading day before are used, so put those into the folder
@@ -63,7 +65,8 @@ Without `F_AEL_OPT_CONTRACTS`, which NSE gives only to its members, sold options
 The two files for cross margin are on BSE's download page as `IW_281226.zip` and `IB_281226.Zip`. Put in what is inside
 them. They say which shares an index stands for, and which indices offset each other. Only broker accounts with `yes` in
 the column `cross_margin` of `broker-accounts.csv` get cross margin. When a share of an index is not known by the name in
-the file, that index offsets nothing against its shares, and `app status core` names the share.
+the file, that index offsets nothing against its shares, and `app status core` names the share. It also names the indices
+that are not known. When one of them has futures, add its name to `other-names.csv`.
 
 ### The margin of a list of positions
 
