@@ -15,13 +15,13 @@ with test packets.
 1. Allow a large receive buffer, or prices are lost at the open:
 
    ```sh
-   sudo cp deploy/host/90-riskmatrix.conf /etc/sysctl.d/ && sudo sysctl --system
+   sudo cp deploy/host/90-receive-buffer.conf /etc/sysctl.d/ && sudo sysctl --system
    ```
 
 2. Keep the server's clock right with a time service such as chrony.
 3. Run `deploy/setup.sh`. Fill in the feeds in `deploy/.env`, each with the address of the network card its line is on.
 4. Connect the office shares on the server itself, for example with `mount.cifs` and a credentials file that only root
-   can read. Put each below `RMX_SHARES_DIR` and name it in `RMX_FOLDERS`. RiskMatrix reads them and never writes.
+   can read. Put each below `APP_SHARES_DIR` and name it in `APP_FOLDERS`. The programs read them and never write.
 5. Start:
 
    ```sh
@@ -31,7 +31,7 @@ with test packets.
 ## Is it working?
 
 ```sh
-docker compose exec core riskmatrix status core
+docker compose exec core app status core
 ```
 
 During trading hours every feed should say `ok … receiving`.

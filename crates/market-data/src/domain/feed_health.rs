@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use rmx_kernel::{Check, Segment, State};
+use kernel::{Check, Segment, State};
 
 /// What is known about one feed at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]

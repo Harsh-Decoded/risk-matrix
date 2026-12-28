@@ -1,5 +1,6 @@
-//! RiskMatrix. One program, started once per container in a different role.
+//! One program, started once per container in a different role.
 
+mod brand;
 mod core;
 mod intake;
 mod migrate;
@@ -11,7 +12,7 @@ mod web;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use rmx_platform::{logging, stop};
+use platform::{logging, stop};
 
 use crate::node::Role;
 use crate::settings::Installation;

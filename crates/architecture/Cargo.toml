@@ -1,5 +1,5 @@
 [package]
-name = "rmx-architecture"
+name = "architecture"
 description = "The module rules, and the check that fails the build when one is broken"
 version.workspace = true
 edition.workspace = true

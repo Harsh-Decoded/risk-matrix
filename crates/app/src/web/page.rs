@@ -1,12 +1,13 @@
 use std::fmt::Write;
 
-use rmx_kernel::{State, ist};
+use kernel::{State, ist};
 
+use crate::brand;
 use crate::status::{Answer, started};
 
 const HEAD: &str = r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="5"><title>RiskMatrix status</title><style>
+<meta http-equiv="refresh" content="5"><title>{name} status</title><style>
 :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
 body { max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
 h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin: 1.6rem 0 .3rem; }
@@ -15,10 +16,10 @@ td:first-child { width: 6rem; font-weight: 600; } td:nth-child(2) { width: 13rem
 .ok { color: #16803c; } .waiting { color: #4b6bb5; } .warning { color: #b45309; } .failed { color: #c81e1e; }
 @media (prefers-color-scheme: dark) {
 .ok { color: #4ade80; } .waiting { color: #93b4f5; } .warning { color: #fbbf24; } .failed { color: #f87171; } }
-</style></head><body><h1>RiskMatrix status</h1>"#;
+</style></head><body><h1>{name} status</h1>"#;
 
 pub fn render(answers: &[Answer]) -> String {
-    let mut out = String::from(HEAD);
+    let mut out = HEAD.replace("{name}", &escape(brand::NAME));
     // writing to a string cannot fail
     let _ = write!(out, "<p>{} India time, refreshed every 5 seconds</p>", ist::now().strftime("%d %b %Y %H:%M:%S"));
     for (role, answer) in answers {
@@ -55,6 +56,13 @@ fn escape(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::node::Role;
+
+    #[test]
+    fn the_page_carries_the_name_from_the_brand_folder() {
+        let html = render(&[]);
+        assert!(!brand::NAME.is_empty() && !html.contains("{name}"));
+        assert!(html.contains(&format!("<h1>{} status</h1>", escape(brand::NAME))));
+    }
 
     #[test]
     fn texts_from_outside_cannot_become_page_code() {

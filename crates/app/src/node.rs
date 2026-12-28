@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
-use rmx_kernel::{Check, NodeStatus, State};
-use rmx_platform::board::Board;
-use rmx_platform::stop::Stop;
-use rmx_platform::{VERSION, db};
-use rmx_rpc::{StatusSource, ask_status, channel};
+use kernel::{Check, NodeStatus, State};
+use platform::board::Board;
+use platform::stop::Stop;
+use platform::{VERSION, db};
+use rpc::{StatusSource, ask_status, channel};
 
 use crate::settings::Installation;
 
@@ -46,7 +46,7 @@ pub fn start(
     stop: Stop,
 ) -> Result<impl Future<Output = Result<()>>> {
     let socket = site.paths.socket(role.name());
-    let incoming = rmx_rpc::listen(&socket).with_context(|| format!("opening {}", socket.display()))?;
+    let incoming = rpc::listen(&socket).with_context(|| format!("opening {}", socket.display()))?;
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
     watch_database(db::pool(&login, 2), Arc::clone(&board));
     watch_others(site, role, Arc::clone(&board));
@@ -60,7 +60,7 @@ pub fn start(
     });
     tracing::info!(role = role.name(), version = VERSION, "started");
     let server = tonic::transport::Server::builder()
-        .add_service(rmx_rpc::node_server(status))
+        .add_service(rpc::node_server(status))
         .serve_with_incoming_shutdown(incoming, stop.clone().wait());
     Ok(async move {
         tokio::pin!(server);

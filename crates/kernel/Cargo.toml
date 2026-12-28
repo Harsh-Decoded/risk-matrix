@@ -1,5 +1,5 @@
 [package]
-name = "rmx-kernel"
+name = "kernel"
 description = "Words every module shares: India time, segments, health states"
 version.workspace = true
 edition.workspace = true

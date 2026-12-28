@@ -15,10 +15,10 @@ unsafe_code = "forbid"
 all = { level = "deny", priority = -1 }
 
 [workspace.dependencies]
-rmx-kernel = { path = "crates/kernel" }
-rmx-platform = { path = "crates/platform" }
-rmx-rpc = { path = "crates/rpc" }
-rmx-market-data = { path = "crates/market-data" }
+kernel = { path = "crates/kernel" }
+platform = { path = "crates/platform" }
+rpc = { path = "crates/rpc" }
+market-data = { path = "crates/market-data" }
 
 anyhow = "1.0.104"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }

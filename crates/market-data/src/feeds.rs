@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use rmx_kernel::{Check, Segment};
+use kernel::{Check, Segment};
 
 use crate::domain::feed_address::FeedAddress;
 use crate::domain::feed_health::{FeedReading, judge};
@@ -198,7 +198,7 @@ fn receive(
 mod tests {
     use super::*;
     use crate::ports::PacketSource;
-    use rmx_kernel::State;
+    use kernel::State;
 
     /// The first source of NSE cash fails, or crashes its thread; every other one delivers.
     struct Unsteady {

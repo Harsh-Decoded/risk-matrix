@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use rmx_platform::db;
+use platform::db;
 
 use crate::settings::Installation;
 

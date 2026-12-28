@@ -1,11 +1,11 @@
-//! Settings of the installation, read once at start from `RMX_` environment variables.
+//! Settings of the installation, read once at start from `APP_` environment variables.
 //!
 //! A name nobody knows stops the program: a mistyped setting that is silently ignored is found only when something
 //! is missing on a trading day.
 
 use std::collections::BTreeMap;
 
-pub const PREFIX: &str = "RMX_";
+pub const PREFIX: &str = "APP_";
 
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum SettingError {
@@ -57,20 +57,20 @@ mod tests {
     use super::*;
 
     fn read(pairs: &[(&str, &str)]) -> Result<Settings, SettingError> {
-        Settings::from_pairs(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())), &["RMX_PORT", "RMX_ROOT"])
+        Settings::from_pairs(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())), &["APP_PORT", "APP_ROOT"])
     }
 
     #[test]
     fn a_mistyped_name_is_refused_and_foreign_ones_are_left_alone() {
-        assert_eq!(read(&[("RMX_PROT", "1")]).unwrap_err(), SettingError::Unknown("RMX_PROT".into()));
+        assert_eq!(read(&[("APP_PROT", "1")]).unwrap_err(), SettingError::Unknown("APP_PROT".into()));
         assert!(read(&[("PATH", "/bin")]).is_ok());
     }
 
     #[test]
     fn empty_is_not_set_and_a_bad_value_names_its_setting() {
-        let s = read(&[("RMX_PORT", "80x"), ("RMX_ROOT", " ")]).unwrap();
-        assert_eq!(s.get("RMX_ROOT"), None);
-        let e = s.parse("RMX_PORT", str::parse::<u16>).unwrap_err();
-        assert!(e.to_string().starts_with("setting RMX_PORT: "), "{e}");
+        let s = read(&[("APP_PORT", "80x"), ("APP_ROOT", " ")]).unwrap();
+        assert_eq!(s.get("APP_ROOT"), None);
+        let e = s.parse("APP_PORT", str::parse::<u16>).unwrap_err();
+        assert!(e.to_string().starts_with("setting APP_PORT: "), "{e}");
     }
 }

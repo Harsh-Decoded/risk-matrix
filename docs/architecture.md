@@ -1,6 +1,6 @@
 # Architecture
 
-RiskMatrix is a modulith: ten modules in one program. The program is started once per container in a different role.
+The system is a modulith: ten modules in one program. The program is started once per container in a different role.
 
 ## Containers
 
@@ -51,22 +51,23 @@ Around the modules stand `kernel` (words every module shares), `platform` (what 
 1. a module uses a crate that its row does not allow,
 2. SQL in a module names a table of another module's schema,
 3. a file in `domain/` uses files, the network, the database, threads or the clock,
-4. a new crate is neither a module nor part of the frame.
+4. a new crate is neither a module nor part of the frame,
+5. a file outside `brand/` contains the product's name.
 
 A change of these rules is a change of that file, so it shows in review.
 
 ## What a program promises
 
-- **Settings.** An unknown `RMX_` name or a bad value stops the program with the name and the reason.
+- **Settings.** An unknown `APP_` name or a bad value stops the program with the name and the reason.
 - **Health.** Each part posts its checks and says how long they stay true. A part that goes silent turns to failed.
-  `riskmatrix status` prints them, the web page shows them, and Docker calls a container unhealthy when one has failed.
+  `app status` prints them, the web page shows them, and Docker calls a container unhealthy when one has failed.
   Another program being down is only a warning.
 - **Database.** Programs start without it and connect again by themselves. A program older than the schema reports a
   failure.
 - **Stop.** SIGTERM ends every program within seconds, with exit code 0.
 - **Hang.** Core ends itself when its main loop stands still for 30 seconds, and Docker starts it again.
 - **One of each.** A second core refuses to start while the first one answers.
-- **Time.** `rmx_kernel::ist` is the only source of dates and clock times. Containers run on UTC.
+- **Time.** `kernel::ist` is the only source of dates and clock times. Containers run on UTC.
 
 ## Database
 

@@ -1,5 +1,5 @@
 [package]
-name = "rmx-market-data"
+name = "market-data"
 description = "Market data module: exchange feeds, later prices, IV and Greeks"
 version.workspace = true
 edition.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-rmx-kernel.workspace = true
+kernel.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

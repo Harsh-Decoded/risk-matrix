@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rmx_architecture::{MODULES, dependency_problem, foreign_tables, impure_name};
+use architecture::{MODULES, dependency_problem, foreign_tables, impure_name, line_with_name};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -84,6 +84,30 @@ fn calculations_are_pure() {
             if let Some(found) = impure_name(&std::fs::read_to_string(file).unwrap()) {
                 problems.push(format!("{}: a domain file must not use {found}", file.display()));
             }
+        }
+    }
+    report(problems);
+}
+
+#[test]
+fn the_product_name_stands_in_the_brand_folder_only() {
+    let name = std::fs::read_to_string(root().join("brand/name.txt")).unwrap();
+    let out = Command::new("git")
+        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let files = String::from_utf8(out.stdout).unwrap();
+    let mut problems = Vec::new();
+    for file in files.split_terminator('\0').filter(|f| !f.starts_with("brand/")) {
+        if line_with_name(&name, file).is_some() {
+            problems.push(format!("{file}: the file's own name contains the product's name"));
+        }
+        // a file that is deleted but not yet committed is still listed
+        let Ok(content) = std::fs::read(root().join(file)) else { continue };
+        if let Some(line) = line_with_name(&name, &String::from_utf8_lossy(&content)) {
+            problems.push(format!("{file}:{}: contains the product's name", line + 1));
         }
     }
     report(problems);

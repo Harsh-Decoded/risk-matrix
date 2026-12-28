@@ -14,7 +14,7 @@ impl Paths {
 
     /// Local sockets on which the containers talk to each other.
     pub fn socket(&self, role: &str) -> PathBuf {
-        self.root.join("run/riskmatrix").join(format!("{role}.sock"))
+        self.root.join("run/app").join(format!("{role}.sock"))
     }
 
     pub fn database_socket_folder(&self) -> PathBuf {

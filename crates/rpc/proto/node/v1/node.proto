@@ -1,5 +1,5 @@
 syntax = "proto3";
-package riskmatrix.node.v1;
+package node.v1;
 
 // Every program answers this, so that the others, Docker and the status page can ask how it is.
 service Node {

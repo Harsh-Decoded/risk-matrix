@@ -4,12 +4,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rmx_kernel::{Check, State};
-use rmx_market_data::{Feeds, Multicast};
-use rmx_platform::board::Board;
-use rmx_platform::folders::check_writable;
-use rmx_platform::main_loop;
-use rmx_platform::stop::Stop;
+use kernel::{Check, State};
+use market_data::{Feeds, Multicast};
+use platform::board::Board;
+use platform::folders::check_writable;
+use platform::main_loop;
+use platform::stop::Stop;
 
 use crate::node::{self, Role};
 use crate::settings::Installation;
