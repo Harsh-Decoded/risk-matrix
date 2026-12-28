@@ -22,6 +22,8 @@ pub struct Sums {
     pub gross_exposure: Decimal,
     /// The same with sold positions below zero.
     pub net_exposure: Decimal,
+    /// Whether a price or a rate was missing, so that the others are not the whole truth.
+    pub in_doubt: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +150,9 @@ impl Round<'_> {
 
     fn loss(&mut self, limits: &ClientLimits<'_>, segment: Option<Segment>, sums: &Sums) {
         let Some(limit) = limits.on_total(Limited::Loss, segment) else { return };
+        if sums.in_doubt {
+            self.checked.unsure.push(Reason::Limit(Limited::Loss));
+        }
         let what = segment.map_or("loss".to_string(), |s| format!("loss in {s}"));
         self.share_of_funds(limit, segment.map_or(About::Everything, About::Segment), &what, -sums.day_mtm);
     }
@@ -194,6 +199,9 @@ impl Round<'_> {
             (Limited::NetExposure, "net exposure", sums.net_exposure),
         ] {
             let Some(limit) = limits.on_total(limited, segment) else { continue };
+            if sums.in_doubt {
+                self.checked.unsure.push(Reason::Limit(limited));
+            }
             let severity = severity(amount.abs(), limit);
             self.uses(limit, about, Some(amount.abs()), severity);
             if let Some(severity) = severity {
@@ -430,6 +438,20 @@ mod tests {
         ];
         assert_eq!(found(&client, &limits), expected);
         assert_eq!(message(&client, &limits), "NSE F&O INDEX 29 Dec 2026 25000 call: 1,500 sold, limit 1000");
+    }
+
+    #[test]
+    fn e3_without_a_price_a_loss_or_an_exposure_is_never_proven_to_be_small() {
+        let limits = limits(&[(None, Limited::Loss, dec!(10)), (None, Limited::NetExposure, dec!(1000))]);
+        let sums = |in_doubt| ClientFigures {
+            funds: Some(LAKH),
+            total: Sums { net_exposure: dec!(2000), in_doubt, ..Sums::default() },
+            ..ClientFigures::default()
+        };
+        let checked = check(&sums(true), &limits.of_client("C1", None));
+        assert_eq!(checked.unsure, [LOSS, Reason::Limit(Limited::NetExposure)]);
+        assert_eq!(checked.findings.len(), 1, "what is over a limit all the same still has its alert");
+        assert!(check(&sums(false), &limits.of_client("C1", None)).unsure.is_empty());
     }
 
     #[test]

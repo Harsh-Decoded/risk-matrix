@@ -62,5 +62,5 @@ with positions and such a limit but without funds has the alert "no funds are en
 | `Limits … none are entered` | Nobody is checked. Load `limits.csv`. |
 | `Limits … somebody who is not in the client list` | A code in the list is wrong, or the client is missing in `clients.csv`. |
 | `Funds … those of … are in use` | The day has no `funds.csv` yet. |
-| `Checks of limits … a margin or funds missing` | These clients can be over a limit without an alert. `app status core` says at `Margins` and `Positions` what is missing. Their open alerts stay until it is there. |
+| `Checks of limits … a price, a margin or funds missing` | These clients can be over a limit without an alert. `app status core` says at `Margins` and `Positions` what is missing. Their open alerts stay until it is there. |
 | `Alerts to store` | The database is away. The alerts are found and written when it is back. |

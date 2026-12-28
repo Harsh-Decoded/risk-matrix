@@ -16,7 +16,8 @@ pub fn checks(limits: &Limits, funds: &Funds, snapshot: &Snapshot, day: Date, tr
     out.push(of_alerts(tracker));
     let unsure = tracker.unsure();
     if unsure > 0 {
-        let detail = format!("{unsure} clients have a margin or funds missing, so a broken limit can go unseen");
+        let detail =
+            format!("{unsure} clients have a price, a margin or funds missing, so a broken limit can go unseen");
         out.push(Check::new("Checks of limits", State::Warning, detail));
     }
     out

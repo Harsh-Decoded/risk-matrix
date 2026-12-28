@@ -15,9 +15,9 @@ use margin::{Choices, ClientMargin, Margin, Margins, Parts, SegmentMargin, Under
 use market_data::{Mark, Market, News};
 use positions::{Opened, OpeningLine, store_opening};
 use reference::{
-    Client, ClientFunds, ClientStatus, ContractLine, DayState, FundsLine, Identity, Pan, Terms, TradeId,
-    UnderlyingKind, UnderlyingName, finish_day, read_snapshot, set_ad_hoc_funds, store_clients, store_contracts,
-    store_funds,
+    Client, ClientFunds, ClientStatus, ClosingLine, ClosingPrices, ContractLine, DayState, FundsLine, Identity, Pan,
+    Terms, TradeId, UnderlyingKind, UnderlyingName, finish_day, read_snapshot, set_ad_hoc_funds, store_clients,
+    store_closing_prices, store_contracts, store_funds,
 };
 use rust_decimal::{Decimal, dec};
 use sqlx::PgPool;
@@ -100,6 +100,7 @@ fn limit(limited: Limited, amount: Decimal) -> LimitLine {
     LimitLine { scope: Scope::Everyone, segment: None, amounts: vec![(limited, amount)], warn_percent: dec!(80) }
 }
 
+/// The future of the day, which settled at what it cost the day before.
 async fn contracts(db: &PgPool, day: Date) {
     let contract = ContractLine {
         identity: Identity::Future { symbol: "INDEX".into(), expiry: date(2027, 1, 28) },
@@ -115,7 +116,15 @@ async fn contracts(db: &PgPool, day: Date) {
         underlying: UnderlyingName::Other { kind: UnderlyingKind::Index, symbol: "INDEX".into() },
     };
     let mut tx = db.begin().await.unwrap();
+    let before = ClosingLine {
+        date: day.yesterday().unwrap(),
+        identity: contract.identity.clone(),
+        token: FUTURE,
+        isin: None,
+        prices: ClosingPrices { settlement: Some(dec!(90)), ..ClosingPrices::default() },
+    };
     store_contracts(&mut tx, NseFo, day, &[contract]).await.unwrap();
+    store_closing_prices(&mut tx, NseFo, before.date, std::slice::from_ref(&before)).await.unwrap();
     finish_day(&mut tx, day, &[(NseFo, DayState::Ready)]).await.unwrap();
     tx.commit().await.unwrap();
 }
@@ -149,7 +158,7 @@ async fn a2_clients_with_funds_of_zero_below_zero_and_missing_have_their_alerts(
         ("E", Some(dec!(0.01))),
     ];
     let mut desk = Desk::new(db, &clients).await;
-    // without a price of the day before the day starts from what the position cost, so 100 is a gain
+    // the day starts at 90, so 100 is a gain
     assert_eq!(short(&desk.stored(DAY).await), [("D", Reason::FundsMissing, Severity::Warning, false)]);
     desk.price(dec!(89)).await;
     let mut alerts = desk.stored(DAY).await;

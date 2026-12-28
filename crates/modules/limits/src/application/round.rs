@@ -91,7 +91,12 @@ fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, margins: &Ma
 
 fn sums(totals: &Totals) -> Sums {
     let money = &totals.money;
-    Sums { day_mtm: money.day_mtm, gross_exposure: money.exposure, net_exposure: money.value }
+    Sums {
+        day_mtm: money.day_mtm,
+        gross_exposure: money.exposure,
+        net_exposure: money.value,
+        in_doubt: totals.in_doubt > 0,
+    }
 }
 
 #[cfg(test)]
@@ -214,6 +219,12 @@ mod tests {
         assert_eq!(second.clients[0].1.findings.len(), 1);
         basis.day = DAY.tomorrow().unwrap();
         assert!(look(&live, &basis, 0).is_none(), "the positions are of another day");
+    }
+
+    #[test]
+    fn e3_one_position_without_a_price_puts_the_sum_in_doubt() {
+        let doubtful = |in_doubt| sums(&Totals { in_doubt, ..Totals::default() }).in_doubt;
+        assert_eq!((doubtful(0), doubtful(1)), (false, true));
     }
 
     /// For the real figure: cargo test --release -p limits --lib within -- --nocapture
