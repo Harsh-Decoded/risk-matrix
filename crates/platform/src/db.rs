@@ -7,9 +7,9 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use kernel::{Check, State};
 use sqlx::migrate::Migrator;
-pub use sqlx::postgres::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{AssertSqlSafe, ConnectOptions, Connection, PgConnection};
+use sqlx::{AssertSqlSafe, ConnectOptions, Connection};
+pub use sqlx::{PgConnection, postgres::PgPool};
 
 static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 

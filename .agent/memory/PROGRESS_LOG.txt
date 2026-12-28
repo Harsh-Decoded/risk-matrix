@@ -1,5 +1,18 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (limits)   TASKS: P-5.1, P-5.2
+DONE: load-day takes limits.csv and funds.csv. Core checks every client whose figures or margin changed, twice a second, and
+  keeps one alert for each reason, in the database and over a restart. app alerts lists them. Measured: a new price for
+  one position in twenty of 50 000 is in the figures, the totals and the checks after 18 milliseconds.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-5.3, the ban list and open interest.
+BLOCKERS / WAITING ON: Q-50 for messages by e-mail.
+DECISIONS MADE: 0050.
+NOTES: For the pages of phase 6: limits::save_limits, remove_limits, read_limits, acknowledge and
+  reference::set_ad_hoc_funds take the caller's connection, so a change and its audit entry are one transaction.
+  limits::LimitLine::read checks a line and names the field that is wrong. limits::Keeper::standing is the watch channel with
+  the open alerts and the use of every limit.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (margin)   TASKS: P-4.8
 DONE: ClientMargin.alone has the margin that each position would need as the only one, for the screens. app margin CODE
   prints it below the client's margin. All margins of 50,000 positions are new in 0.16 seconds on the release build.

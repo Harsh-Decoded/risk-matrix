@@ -41,3 +41,5 @@ Q-43 | 2026-12-28 | NSE and BSE margins apart or together? | apart; together | a
 Q-44 | 2026-12-28 | Which share trades need cash margin? | today's; also yesterday's; the whole holding | answered | the
        whole open position | 2026-12-28 | 0041
 Q-45 | 2026-12-28 | Approve the brief of phase 4? | approve; without cross margin; not yet | answered | approved | 2026-12-28 | -
+Q-50 | 2026-12-28 | May alerts be sent by e-mail with the library lettre (licence MIT or Apache-2.0)? | yes; no e-mail | open | |
+       | -

@@ -32,6 +32,10 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Positions are marked as uncertain while the file of an order system cannot be read although its segment has opened.
 - Two clients can have the same trade ID in different segments: `MCX:C001` in the client list is the ID on MCX only.
 - `positions` prints what a client holds and gained, and `left-out` every line that did not become a trade or a position.
+- Limits on margin, loss, exposure, position size and open interest for a client, a broker account or everyone, from
+  `limits.csv`. Core checks them twice a second and keeps one alert for as long as its reason lasts, also over a restart.
+- Funds of the clients for each day, from `funds.csv`. A client whose funds are missing, zero or below zero has an alert.
+- `alerts` lists the alerts of a day.
 - One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.

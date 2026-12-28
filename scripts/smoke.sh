@@ -173,6 +173,15 @@ for line in "with nsccl.20261224.i01.spn" "Total margin +52500.00" "Some positio
 done
 refuses "core: nobody with positions has the code C9" compose exec -T web app margin C9
 
+step "a limit that is broken has one alert"
+printf 'client,broker_account,segment,margin_used_percent,loss_percent,gross_exposure,net_exposure,position,%s\n%s\n' \
+    open_interest,delta_open_interest,warn_percent ,,,,,,,30,,, > "$work/shares/day-files/limits.csv"
+refuses "Limits .*loaded 1 of 1 lines" compose exec -T intake app load-day 2026-12-24
+expect web core "ok +Alerts +2 breaches and 0 warnings are open"
+alerts=$(compose exec -T web app alerts)
+grep -Eq "C1 +breach +NSE F&O NIFTY 29 Dec 2026 future: 35 bought, limit 30" <<<"$alerts" ||
+    { echo "no alert of C1 in: $alerts"; exit 1; }
+
 step "updating the database again changes nothing, and no log shows a password"
 compose run --rm --no-deps -e APP_LOG_LEVEL=trace migrate > "$work/migrate.log" 2>&1
 for text in "$work/migrate.log" <(compose logs 2>&1); do
@@ -224,6 +233,8 @@ if [ "$(id -u)" -eq 0 ]; then kill -9 "$before"; else sudo kill -9 "$before"; fi
 expect web core "MCX prices +receiving"
 expect web core "ok +Positions +24 Dec 2026: positions 2, clients 2, trades 2"
 [ "$(docker inspect -f '{{.State.Pid}}' smoke-core-1)" != "$before" ]
+expect web core "ok +Alerts +2 breaches and 0 warnings are open"
+[ "$(compose exec -T web app alerts)" = "$alerts" ] || { echo "the alerts are other ones after the restart"; exit 1; }
 
 step "every program stops cleanly when asked"
 start=$SECONDS

@@ -64,6 +64,8 @@ struct ClientState {
     waiting: u32,
     /// How often the past of this client was corrected.
     restated: u64,
+    /// The count of changes when a figure of the client changed last.
+    changed: u64,
 }
 
 struct ContractState {
@@ -79,6 +81,7 @@ struct ContractState {
 }
 
 struct Position {
+    client: usize,
     contract: usize,
     holding: Holding,
     cost: Decimal,
@@ -116,6 +119,8 @@ pub struct Live {
     /// Clients whose finished book is out of date.
     touched: Vec<usize>,
     next_to_recount: usize,
+    /// Rises whenever figures change.
+    changes: u64,
 }
 
 impl Live {
@@ -157,6 +162,8 @@ impl Live {
             book: Arc::new(Book { snapshot: snapshot.version, ..Book::default() }),
             touched: Vec::new(),
             next_to_recount: 0,
+            // for whoever looked at the one before, every client is new
+            changes: before.map_or(0, |b| b.changes) + 1,
             snapshot,
         };
         out.open(opening);
@@ -167,7 +174,19 @@ impl Live {
             out.note_corrections(before);
         }
         out.publish(before.map(|b| &*b.book));
+        let changes = out.changes;
+        out.clients.iter_mut().for_each(|c| c.changed = changes);
         out
+    }
+
+    /// Rises whenever figures change, also from one day to the next.
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// The clients of which a figure changed after `changes` stood there, with their broker accounts.
+    pub fn changed_since(&self, changes: u64) -> impl Iterator<Item = (&Arc<str>, Option<&Arc<str>>)> {
+        self.clients.iter().filter(move |c| c.changed > changes).map(|c| (&c.code, c.broker_account.as_ref()))
     }
 
     pub fn snapshot(&self) -> &Arc<Snapshot> {
@@ -251,6 +270,7 @@ impl Live {
     /// Takes in changed trades. Says how many changed a position. A contract that nobody held before is at its price of
     /// the day before until the next call of `revalue`.
     pub fn apply(&mut self, trades: &[TradeChange], gaps: &Gaps) -> usize {
+        self.changes += 1;
         let changed = self.count(trades);
         self.count_waiting(&gaps.waiting);
         self.missing_sources.clone_from(&gaps.sources);
@@ -260,6 +280,7 @@ impl Live {
 
     /// Takes in changed prices of the market of the same day. Says how many positions have other figures now.
     pub fn revalue(&mut self, market: &Market) -> usize {
+        self.changes += 1;
         let mut changed = 0;
         for at in 0..self.contracts.len() {
             let state = &mut self.contracts[at];
@@ -399,7 +420,7 @@ impl Live {
                 (false, Some(old)) => {
                     self.trade(&old, -1);
                     gone.push(self.felt(&old));
-                    self.touched.push(self.owner(old.position));
+                    self.touched.push(self.positions[old.position].client);
                     changed += 1;
                 }
                 (false, None) => {
@@ -474,6 +495,7 @@ impl Live {
         let position = &mut self.positions[at];
         let (old, new) = (Totals::from(&position.figures), Totals::from(&figures));
         position.figures = figures;
+        self.clients[position.client].changed = self.changes;
         for total in &position.totals {
             let sum = &mut self.totals[*total].1;
             *sum -= &old;
@@ -569,7 +591,7 @@ impl Live {
         // a position without any quantity adds nothing, whatever its price is
         let figures = Figures { sensitivity: Some(Sensitivity::default()), ..Figures::default() };
         let holding = Holding { contract: id, ..Holding::default() };
-        self.positions.push(Position { contract, holding, cost: Decimal::ZERO, figures, totals });
+        self.positions.push(Position { client, contract, holding, cost: Decimal::ZERO, figures, totals });
         let at = self.positions.len() - 1;
         self.position_at.insert((client, contract), at);
         self.clients[client].positions.push(at);
@@ -601,7 +623,7 @@ impl Live {
             found = corrected(gone.map(|(_, t)| before.felt(t)).collect(), new.map(|(_, t)| self.felt(t)).collect());
             for (id, new) in &self.counted {
                 let Some(old) = before.counted.get(id) else { continue };
-                let (from, to) = (before.owner(old.position), self.owner(new.position));
+                let (from, to) = (before.positions[old.position].client, self.positions[new.position].client);
                 let (from, to) = (&before.clients[from].code, &self.clients[to].code);
                 if from != to {
                     // this was the trade of `to` all the time
@@ -629,20 +651,12 @@ impl Live {
     fn felt(&self, trade: &Counted) -> Felt {
         let position = &self.positions[trade.position];
         Felt {
-            client: Arc::clone(&self.clients[self.owner(trade.position)].code),
+            client: Arc::clone(&self.clients[position.client].code),
             contract: position.holding.contract,
             side: trade.side,
             quantity: trade.quantity,
             value: trade.value,
         }
-    }
-
-    fn owner(&self, position: usize) -> usize {
-        // every position has its client's own total first
-        let TotalOf::Client(code) = &self.totals[self.positions[position].totals[0]].0 else {
-            unreachable!("the first total of a position is that of its client");
-        };
-        self.by_code[&**code]
     }
 
     /// Makes the finished book for everyone whose holdings changed.
@@ -703,6 +717,7 @@ impl ClientState {
             unrecognised: 0,
             waiting: 0,
             restated: 0,
+            changed: 0,
         }
     }
 }
@@ -862,6 +877,34 @@ mod tests {
         assert_eq!(day_mtm(&live, of_client("C2")), dec!(-40));
         assert_eq!(day_mtm(&live, TotalOf::BrokerAccount("HOUSE".into())), dec!(1100));
         assert!(Arc::ptr_eq(&book, live.book()), "a price is not a change of the book");
+    }
+
+    #[test]
+    fn only_the_clients_whose_figures_changed_are_named() {
+        let mut live = live(&opening(vec![line("C1", SHARE, 100)]), &some_trades());
+        let market = market();
+        let since = |live: &Live, changes| {
+            let mut codes: Vec<String> = live.changed_since(changes).map(|(code, _)| code.to_string()).collect();
+            codes.sort();
+            codes
+        };
+        assert_eq!(since(&live, 0), ["C1", "C2", "C3"], "for whoever comes new, everyone changed");
+        let seen = live.changes();
+        live.revalue(&market);
+        assert!(since(&live, seen).is_empty());
+
+        let news = News::Trade { token: GOLD, price: dec!(102), mark: TradeMark::Quantity(1) };
+        market.take(Segment::Mcx, &news, ist::at(DAY, 10, 0));
+        live.revalue(&market);
+        assert_eq!(since(&live, seen), ["C1"]);
+        let seen = live.changes();
+        live.apply(&[trade(4, "T2", SHARE, Side::Buy, 1, dec!(100))], &Gaps::default());
+        assert_eq!(since(&live, seen), ["C2"]);
+
+        // positions that are built again say that everyone changed
+        let seen = live.changes();
+        let again = Live::new(snapshot(clients()), &opening(vec![]), &[], &Gaps::default(), Some(&live));
+        assert_eq!(since(&again, seen).len(), 3);
     }
 
     #[test]

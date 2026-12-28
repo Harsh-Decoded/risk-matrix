@@ -6,6 +6,7 @@ mod core;
 mod day;
 mod intake;
 mod left_out;
+mod limits;
 mod live_margins;
 mod load_day;
 mod margin_of;
@@ -15,6 +16,7 @@ mod node;
 mod order_systems;
 mod positions;
 mod settings;
+mod show_alerts;
 mod show_margins;
 mod show_positions;
 mod show_prices;
@@ -63,6 +65,11 @@ enum Command {
     },
     /// List what did not become a trade or a position, and trades that two order systems report differently
     LeftOut {
+        /// Such as 2026-12-29. Without it: the newest loaded day
+        day: Option<Date>,
+    },
+    /// List the alerts of a day, the open ones first
+    Alerts {
         /// Such as 2026-12-29. Without it: the newest loaded day
         day: Option<Date>,
     },
@@ -130,6 +137,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::Positions { code } => show_positions::print(&site, code).await,
         Command::LeftOut { day } => left_out::print(&site, day).await,
+        Command::Alerts { day } => show_alerts::print(&site, day).await,
         Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,
         Command::CheckRecording { segment, file } => check_recording::run(&site, segment, &file).await,
         Command::Status { role } => Ok(status::print(&site, role).await),

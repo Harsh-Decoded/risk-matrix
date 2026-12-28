@@ -1,0 +1,37 @@
+DECISION 0050: The choices of phase 5, limits, bans and alerts
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner for points 1 to 3; the agent's recommendations for the others. The owner asked on 2026-12-28 to go on
+with them while no answer comes.
+
+DECISION:
+1. With funds of zero or below, any margin in use breaks a margin limit and any loss breaks a loss limit.
+2. A client with positions, a limit that needs funds and no funds has an alert of its own. It is a warning.
+3. The limit on delta open interest stays. Its files are placed by hand.
+4. A limit is for a client, a broker account or everyone. There are no limits for families, branches or products, because
+   the client list does not have them.
+5. Limits and funds come in as lists. They can also be changed one line at a time, which is what the pages of phase 6 use.
+   Each change counts at the next look, half a second later, without loading the day.
+6. Funds are a list for each day. Without one the last list stays in use and is marked as old. An amount that the broker
+   adds by hand is for one day and stays when the list is loaded again.
+7. While something holds there is one alert for it. A warning that becomes a breach stays the same alert, and counts as not
+   seen again when a user had acknowledged the warning.
+8. One bad line refuses the whole list of limits.
+9. The checks run in core, beside the positions and the margins, and read both from memory.
+
+OPTIONS CONSIDERED:
+No alert without funds; treating missing funds as zero; a second alert for the breach; leaving a bad line of the limits out;
+a program of its own for the checks.
+
+WHY:
+A client without money of its own is the one to look at first, so silence is the worst answer. Missing funds are more often
+a missing file than a missing client's money, so they are no breach. A limit that is left out because of a typing error
+would leave a client without any, and nobody would notice. A second program would need every position, price and margin a
+second time.
+
+CONSEQUENCES:
+A desk that corrects one line must have the whole list right. On a morning without the file, limits run on the funds of the
+day before, and the status page says so.
+
+REVISIT WHEN:
+The owner answers otherwise, or the client list gets families or branches.
