@@ -39,3 +39,6 @@ K-45 | On the last day of a contract the margin gives it no offset in any segmen
 K-46 | NSE's lists of exposure rates (ael, F_AEL_OPT_CONTRACTS, CDSael) end with a line that starts with #, but whether they
       always do is not known, so a list without it is not refused | a list that was cut off at the end of a line is used, and
       the options that are missing in it pay the general rule | load a file only when its download is complete | Q-40
+K-47 | While the trades of an order system are missing, saved peaks are marked as incomplete. When core starts again in that
+      time, the mark stays after the trades have come | a peak that is right is shown as doubtful, for that day only | none |
+      agent
