@@ -1,17 +1,23 @@
 //! The keeper with live positions against a real PostgreSQL. `scripts/check.sh` starts one and runs these too.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use jiff::civil::{Date, date};
 use jiff::{SignedDuration, Timestamp};
 use kernel::Segment::NseFo;
 use kernel::{Check, State, ist};
 use limits::{
-    Acknowledgement, Alert, Keeper, LimitLine, Limited, Reason, Scope, Severity, acknowledge, read_alerts, read_limits,
-    remove_limits, save_limits, store_limits,
+    Acknowledgement, Alert, BanStanding, DeltaLine, Keeper, LimitLine, Limited, Member, Reason, Scope, Severity,
+    acknowledge, read_alerts, read_limits, remove_limits, remove_own_ban, save_limits, save_own_ban, store_ban_list,
+    store_delta_open_interest, store_limits,
 };
-use margin::{Choices, ClientMargin, Margin, Margins, Parts, SegmentMargin, UnderlyingMargin};
+use margin::{
+    Choices, ClientMargin, DayFile, FileKind, Margin, Margins, Parts, SegmentMargin, StoredFile, UnderlyingMargin,
+    day_files,
+};
 use market_data::{Mark, Market, News};
 use positions::{Opened, OpeningLine, store_opening};
 use reference::{
@@ -33,6 +39,8 @@ struct Desk {
     positions: positions::Keeper,
     newest_margins: watch::Sender<Option<Arc<Margins>>>,
     limits: Keeper,
+    /// Where the margin files are.
+    folder: PathBuf,
     now: Timestamp,
     traded: i64,
 }
@@ -61,9 +69,11 @@ impl Desk {
         open(&db, DAY, &codes).await;
         let positions = positions::Keeper::new(db.clone());
         let (newest_margins, margins) = watch::channel(None);
-        let limits = Keeper::new(db.clone(), positions.positions(), margins);
+        let folder = temp_folder();
+        let limits = Keeper::new(db.clone(), positions.positions(), margins, folder.clone());
         let market = market(&db, DAY).await;
-        let mut desk = Self { db, market, positions, newest_margins, limits, now: ist::at(DAY, 10, 0), traded: 0 };
+        let now = ist::at(DAY, 10, 0);
+        let mut desk = Self { db, market, positions, newest_margins, limits, folder, now, traded: 0 };
         desk.price(dec!(100)).await;
         desk
     }
@@ -92,8 +102,28 @@ impl Desk {
 
     fn restart(&mut self) {
         self.positions = positions::Keeper::new(self.db.clone());
-        self.limits = Keeper::new(self.db.clone(), self.positions.positions(), self.newest_margins.subscribe());
+        let (margins, folder) = (self.newest_margins.subscribe(), self.folder.clone());
+        self.limits = Keeper::new(self.db.clone(), self.positions.positions(), margins, folder);
     }
+
+    /// The files about banned stocks are read next to the other work, so this goes on until they are there.
+    async fn until_bans(&mut self, is_there: impl Fn(&BanStanding) -> bool) -> Vec<Check> {
+        for _ in 0..500 {
+            let checks = self.step().await;
+            let standing = self.limits.standing().borrow().clone();
+            if standing.and_then(|s| s.bans.clone()).is_some_and(|b| is_there(&b)) {
+                return checks;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the bans are never there");
+    }
+}
+
+fn temp_folder() -> PathBuf {
+    static NUMBER: AtomicU32 = AtomicU32::new(0);
+    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("limits-test-{}-{number}", std::process::id()))
 }
 
 fn limit(limited: Limited, amount: Decimal) -> LimitLine {
@@ -134,9 +164,12 @@ async fn market(db: &PgPool, day: Date) -> Arc<Market> {
 }
 
 async fn open(db: &PgPool, day: Date, clients: &[&str]) {
+    open_with(db, day, clients, 100).await;
+}
+
+async fn open_with(db: &PgPool, day: Date, clients: &[&str], quantity: i64) {
     let contract = market(db, day).await.day().days[&NseFo].contracts()[0].id;
-    let lines =
-        clients.iter().map(|c| OpeningLine { client: c.to_string(), contract, quantity: 100, cost: dec!(9000) });
+    let lines = clients.iter().map(|c| OpeningLine { client: c.to_string(), contract, quantity, cost: dec!(9000) });
     let opened = Opened { lines: lines.collect(), ..Opened::default() };
     store_opening(&mut db.acquire().await.unwrap(), day, &opened).await.unwrap();
 }
@@ -344,4 +377,109 @@ async fn a_margin_is_checked_when_it_changes_although_no_position_does(db: PgPoo
     assert!(unsure(&desk.after(60).await));
     desk.after(60).await;
     assert_eq!(short(&desk.stored(DAY).await), breaches);
+}
+
+/// A SPAN file with the future of the day, whose index stands at 1000.
+async fn span_file(desk: &Desk, made_on: Date) {
+    let losses = "<a>1</a>".repeat(16);
+    let text = format!(
+        "<spanFile><date>{}</date><phyPf><pfId>9</pfId><phy><cId>9</cId><p>1000</p></phy></phyPf>\
+         <futPf><pfId>1</pfId><pfCode>INDEX</pfCode><fut><cId>4</cId><pe>20270128</pe><p>1005</p><cvf>1</cvf>\
+         <undC><pfId>9</pfId><cId>9</cId></undC><ra>{losses}<d>1</d></ra></fut></futPf>\
+         <ccDef><cc>INDEX</cc><pfLink><pfCode>INDEX</pfCode><pfType>FUT</pfType></pfLink></ccDef></spanFile>",
+        made_on.strftime("%Y%m%d")
+    );
+    let file = DayFile { kind: FileKind::Span(NseFo), edition: 4 };
+    let stored = StoredFile { file, made_on, name: "made up".into(), hash: made_on.to_string() };
+    day_files::store(&mut desk.db.acquire().await.unwrap(), &desk.folder, &stored, text.as_bytes()).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r16_r22_a_banned_stock_is_watched_from_day_to_day(db: PgPool) {
+    let next = date(2026, 12, 30);
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000)))]).await;
+    let names = |standing: &BanStanding| standing.banned.iter().map(|b| b.symbol.to_string()).collect::<Vec<_>>();
+    let checks = desk.until_bans(|_| true).await;
+    let line = checks.iter().find(|c| c.name == "Banned stocks").unwrap();
+    assert_eq!((line.state, line.detail.as_str()), (State::Warning, "no list of the exchange is loaded"));
+
+    // the list comes while the program runs
+    let banned = ["INDEX".to_string()];
+    store_ban_list(&mut desk.db.acquire().await.unwrap(), DAY, &banned).await.unwrap();
+    desk.until_bans(|b| names(b) == banned).await;
+    assert_eq!(short(&desk.stored(DAY).await), [("A", Reason::Banned, Severity::Warning, false)]);
+    let bases = async |desk: &Desk| {
+        let sql = "SELECT quantities FROM limits.ban_base ORDER BY trading_day";
+        sqlx::query_scalar::<_, Vec<i64>>(sql).fetch_all(&desk.db).await.unwrap()
+    };
+    assert_eq!(bases(&desk).await, [vec![100]]);
+
+    // the client ended the day with more
+    span_file(&desk, DAY).await;
+    contracts(&desk.db, next).await;
+    open_with(&desk.db, next, &["A"], 150).await;
+    store_ban_list(&mut desk.db.acquire().await.unwrap(), next, &banned).await.unwrap();
+    (desk.market, desk.now) = (market(&desk.db, next).await, ist::at(next, 9, 0));
+    let checks = desk.until_bans(|b| names(b) == banned).await;
+    assert!(checks.iter().filter(|c| c.name.contains("Ban")).all(|c| c.state == State::Ok), "{checks:?}");
+    let mut alerts = desk.stored(next).await;
+    alerts.sort_by(|a, b| a.subject.cmp(&b.subject));
+    let both = [("A", Reason::Banned, Severity::Breach, false), ("A", Reason::AddedInBan, Severity::Breach, false)];
+    assert_eq!(short(&alerts), both);
+    let message = "INDEX is in the ban period: 150 bought in futures, 50 more than the 100 allowed, \
+                   at the end of 29 Dec 2026; worth ₹50,000, likely penalty ₹5,000";
+    assert_eq!(alerts[1].message, message);
+    assert_eq!(bases(&desk).await, [vec![100], vec![100]]);
+
+    // the exchange takes the stock off its list
+    store_ban_list(&mut desk.db.acquire().await.unwrap(), next, &[]).await.unwrap();
+    desk.until_bans(|b| b.banned.is_empty()).await;
+    desk.after(30).await;
+    let ended = desk.stored(next).await.into_iter().find(|a| a.subject.reason == Reason::Banned).unwrap();
+    assert!(ended.ended_at.is_some());
+    assert_eq!(bases(&desk).await, [vec![100]]);
+    std::fs::remove_dir_all(&desk.folder).unwrap();
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r16_the_desk_bans_a_stock_and_takes_the_ban_back_while_the_program_runs(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000)))]).await;
+    let mut db = desk.db.acquire().await.unwrap();
+    assert!(save_own_ban(&mut db, "INDEX").await.unwrap());
+    assert!(!save_own_ban(&mut db, "INDEX").await.unwrap());
+    desk.until_bans(|b| b.banned.len() == 1).await;
+    assert_eq!(short(&desk.stored(DAY).await), [("A", Reason::Banned, Severity::Warning, false)]);
+    assert!(remove_own_ban(&mut db, "INDEX").await.unwrap());
+    assert!(!remove_own_ban(&mut db, "INDEX").await.unwrap());
+    // a program that starts now has never known the ban
+    desk.restart();
+    desk.until_bans(|b| b.banned.is_empty()).await;
+    desk.after(30).await;
+    assert_eq!(short(&desk.stored(DAY).await), [("A", Reason::Banned, Severity::Warning, true)]);
+    let bases = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM limits.ban_base").fetch_one(&desk.db);
+    assert_eq!(bases.await.unwrap(), 0);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r24_the_delta_open_interest_of_the_exchange_is_limited(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000)))]).await;
+    let mut db = desk.db.acquire().await.unwrap();
+    store_limits(&mut db, &[limit(Limited::DeltaOpenInterest, dec!(1000))]).await.unwrap();
+    let state = |checks: &[Check]| checks.iter().find(|c| c.name == "Delta open interest").map(|c| c.state);
+    assert_eq!(state(&desk.after(1).await), Some(State::Warning), "there is no list");
+    let line = |quantity| DeltaLine { trade_id: "A".into(), symbol: "INDEX".into(), quantity };
+    let before = date(2026, 12, 28);
+    store_delta_open_interest(&mut db, before, Member::Trading, &[line(dec!(900.5))]).await.unwrap();
+    assert_eq!(state(&desk.after(1).await), Some(State::Ok));
+    let delta = Reason::Limit(Limited::DeltaOpenInterest);
+    assert_eq!(short(&desk.stored(DAY).await), [("A", delta, Severity::Warning, false)]);
+    // the clearing member's figure counts before the trading member's
+    store_delta_open_interest(&mut db, before, Member::Clearing, &[line(dec!(-1200.7))]).await.unwrap();
+    desk.after(1).await;
+    let alerts = desk.stored(DAY).await;
+    assert_eq!(short(&alerts), [("A", delta, Severity::Breach, false)]);
+    assert_eq!(alerts[0].message, "INDEX: 1,200 open in futures by the exchange's count, limit 1000");
 }

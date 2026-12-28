@@ -197,11 +197,12 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  lists([limits.csv, funds.csv]) -- load-day --> db[(PostgreSQL)]
+  lists([limits, funds, bans, open interest]) -- load-day --> db[(PostgreSQL)]
   db -- when their version rises --> keeper[Keeper: twice a second]
   positions[Positions and totals] --> keeper
   margins[Margins] --> keeper
-  keeper -- alerts that changed --> db
+  span([SPAN files]) -- deltas, read beside the checks --> keeper
+  keeper -- alerts that changed, bases of banned stocks --> db
   keeper -- open alerts, use of every limit --> readers[Whoever shows them]
 ```
 
@@ -214,6 +215,10 @@ flowchart LR
   sure. What it finds counts, but it ends no alert.
 - **Lists have versions.** Every change of the limits raises `limits.list_version`, every change of the funds
   `reference.funds_version`, in the same transaction. Core looks at both on every round.
+- **Bans have a base.** What everybody held when a ban began is stored as positions and not as a number, so base and
+  position are always counted with the same deltas. [Decision 0051](decisions/0051-how-bans-are-judged.txt).
+- **What takes seconds runs beside the checks.** `BanWatch` reads the SPAN files in the background. Until it is done, what
+  was known before stays in use, and open alerts stay open.
 - **Core gives an alert its number.** So alerts are found and counted while the database is away, and written afterwards.
 
 What the desk enters and what the status page says: [runbooks/limits-and-alerts.md](runbooks/limits-and-alerts.md).

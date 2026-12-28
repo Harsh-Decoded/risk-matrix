@@ -142,6 +142,19 @@ impl Files {
         self.put(day, &format!("IW_{short}"), &shares);
         self.put(day, &format!("IB_{short}"), &format!("#{name}|IB_{short}|\nNIFTY,65,SENSEX,0.5,70,60\n##1|70,60\n"));
         self.put(day, "funds.csv", "code,ledger,ad_hoc\nC1,1000,0\n");
+        self.ban_list(day, "1,ACME\n");
+        let names = "Date,ISIN,Scrip Name,NSE Symbol,MWPL,Open Interest,Future Equivalent Open Interest";
+        let name = format!("combineoi_{}.csv", dmy(of));
+        self.put(
+            day,
+            &name,
+            &format!("{names}\n{},INE002A01018,ACME LTD,ACME,1000,970,960\n", of.strftime("%d-%b-%Y")),
+        );
+    }
+
+    fn ban_list(&self, day: Date, lines: &str) {
+        let title = format!("Securities in Ban For Trade Date {}:", day.strftime("%d-%b-%Y"));
+        self.put(day, &format!("fo_secban_{}.csv", day.strftime("%d%m%Y")), &format!("{title}\n{lines}"));
     }
 
     /// Every margin file made on `made_on`, in the folder of `day`.
@@ -220,7 +233,7 @@ fn about(report: &Report, label: &str) -> String {
 async fn everything(pool: &PgPool) -> Vec<String> {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT format('SELECT %L || t::text FROM %I.%I t', tablename, schemaname, tablename) FROM pg_tables
-         WHERE schemaname IN ('reference', 'day_cycle', 'margin') AND tablename <> 'data_version'",
+         WHERE schemaname IN ('reference', 'day_cycle', 'margin', 'limits') AND tablename NOT LIKE '%_version'",
     )
     .fetch_all(pool)
     .await
@@ -552,6 +565,55 @@ async fn e2_a_list_of_limits_with_a_bad_line_leaves_the_one_before_in_use(pool: 
     files.list("limits.csv", &format!("{names}\n,,,70,,,,,,,\n"));
     load(&pool, &files, TUESDAY).await;
     assert_eq!(stored().await, 1);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r16_the_banned_stocks_and_the_open_interest_of_a_day_are_loaded(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Stocks in the ban period").contains("1 stock: ACME"), "{report}");
+    assert!(about(&report, "Market open interest").contains("loaded"), "{report}");
+    assert!(!report.to_string().contains("Delta OI"), "only a desk with a limit on it needs that: {report}");
+    let count = async |sql: &'static str| sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap();
+    assert_eq!(count("SELECT count(*) FROM limits.ban_list WHERE symbols = '{ACME}'").await, 1);
+    assert_eq!(count("SELECT count(*) FROM limits.open_interest WHERE trading_day = '2026-12-28'").await, 1);
+
+    // a list that is not whole leaves the one before in use, and NIL takes the ban away
+    files.ban_list(TUESDAY, "1,ACME\nsee the note\n");
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Stocks in the ban period").contains("REFUSED"), "{report}");
+    assert_eq!(count("SELECT count(*) FROM limits.ban_list WHERE symbols = '{ACME}'").await, 1);
+    files.ban_list(TUESDAY, "NIL\n");
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Stocks in the ban period").contains("no stock"), "{report}");
+    assert_eq!(count("SELECT count(*) FROM limits.ban_list WHERE symbols = '{}'").await, 1);
+
+    files.list("own-bans.csv", "symbol\nacme\n");
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Stocks banned by the desk").contains("1 stock: ACME"), "{report}");
+    files.list("own-bans.csv", "symbol\n");
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(count("SELECT count(*) FROM limits.own_ban").await, 0);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r24_the_delta_open_interest_of_both_members_is_loaded_under_the_day_it_is_of(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    let names = "Date,Clearing member,Trading member,Client,Symbol,Limit,Open interest";
+    let line = |quantity| format!("{names}\n28-DEC-2026,M1,T1,T1,ACME,0,{quantity}\n");
+    files.put(TUESDAY, "F_CM_DELOI_28122026.csv", &line("-1250.5"));
+    files.put(TUESDAY, "F_TM_DELOI_M1_28122026.csv", &line("1250"));
+    let report = load(&pool, &files, TUESDAY).await;
+    for member in ["clearing", "trading"] {
+        let label = format!("Delta OI, {member} member");
+        assert!(about(&report, &label).contains("loaded"), "{report}");
+    }
+    let sql = "SELECT count(DISTINCT member) FROM limits.delta_open_interest WHERE trading_day = '2026-12-28'";
+    assert_eq!(sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap(), 2);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

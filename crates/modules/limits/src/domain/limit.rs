@@ -159,6 +159,12 @@ impl Limits {
         lists.flatten().any(|l| l.limited.needs_funds())
     }
 
+    /// Whether anybody has a limit on it.
+    pub fn need(&self, limited: Limited) -> bool {
+        let lists = self.clients.values().chain(self.accounts.values()).chain([&self.everyone]);
+        lists.flatten().any(|l| l.limited == limited)
+    }
+
     pub fn of_client<'a>(&'a self, client: &str, account: Option<&str>) -> ClientLimits<'a> {
         let own = self.clients.get(client).map_or(&[][..], Vec::as_slice);
         let of_account = account.and_then(|a| self.accounts.get(a)).map_or(&[][..], Vec::as_slice);
@@ -191,6 +197,10 @@ impl<'a> ClientLimits<'a> {
             limits.iter().find(move |l| l.limited == Limited::Position && l.segment == segment)
         };
         self.0.iter().find_map(|limits| of(limits, Some(segment)).or_else(|| of(limits, None)))
+    }
+
+    pub fn have(&self, limited: Limited) -> bool {
+        self.0.iter().flat_map(|limits| limits.iter()).any(|l| l.limited == limited)
     }
 
     pub fn need_funds(&self) -> bool {

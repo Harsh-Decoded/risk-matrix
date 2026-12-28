@@ -1,9 +1,21 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (limits)   TASKS: P-5.3
+DONE: load-day takes the exchange's ban list, own-bans.csv, the market's open interest and the clearing corporation's delta
+  open interest. Core warns who holds a banned stock, finds who holds more than the base, and judges the day before in the
+  morning. Looking at ten banned stocks among 50 000 positions takes 8 milliseconds.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-5.4, position limits for index options.
+BLOCKERS / WAITING ON: Q-50 for messages by e-mail.
+DECISIONS MADE: 0051.
+NOTES: Standing.bans has the banned stocks with their holders, and the stocks near a ban. limits::save_own_ban,
+  remove_own_ban and read_own_bans are for the pages. A change of the bans counts as soon as the SPAN files are read again,
+  which takes seconds.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (limits)   TASKS: P-5.1, P-5.2
 DONE: load-day takes limits.csv and funds.csv. Core checks every client whose figures or margin changed, twice a second, and
   keeps one alert for each reason, in the database and over a restart. app alerts lists them. Measured: a new price for
-  one position in twenty of 50 000 is in the figures, the totals and the checks after 18 milliseconds.
+  one position in twenty of 50 000 is in the figures, the totals and the checks after 19 to 36 milliseconds.
 IN PROGRESS: nothing half done.
 NEXT STEP: P-5.3, the ban list and open interest.
 BLOCKERS / WAITING ON: Q-50 for messages by e-mail.

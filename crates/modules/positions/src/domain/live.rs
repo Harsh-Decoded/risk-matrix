@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use jiff::civil::Date;
 use kernel::Segment;
-use market_data::{Market, Slot};
+use market_data::{Greeks, Market, Slot};
 use reference::{Contract, Snapshot};
 use rust_decimal::Decimal;
 use trades::{Gaps, Side, Standing, TradeChange, WaitingLine};
@@ -247,6 +247,11 @@ impl Live {
         let mut out: Vec<i64> = self.contract_at.iter().filter(|(_, at)| is_option(**at)).map(|(id, _)| *id).collect();
         out.sort_unstable();
         out
+    }
+
+    /// Of a contract that somebody holds, at its newest price.
+    pub fn greeks(&self, contract: i64) -> Option<&Greeks> {
+        self.contract_at.get(&contract).and_then(|at| self.contracts[*at].mark.greeks.as_ref())
     }
 
     pub fn len(&self) -> usize {
