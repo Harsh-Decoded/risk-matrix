@@ -166,7 +166,7 @@ text=$(compose exec -T web app positions C1)
 grep -Eq "NSE F&O +NIFTY 29 Dec 2026 future +65 +0 +30 +35 " <<<"$text" || { echo "no trade in: $text"; exit 1; }
 
 step "the margins follow the positions"
-expect web core "warning +Margins +2 clients on 24 Dec 2026; not complete for 1 of them, such as C1"
+expect web core "warning +Margins +2 clients on 24 Dec 2026; not complete for 2 of them, such as C1, C2"
 text=$(compose exec -T web app margin C1)
 for line in "with nsccl.20261224.i01.spn" "Total margin +52500.00" "Some positions of this client are missing"; do
     grep -Eq "$line" <<<"$text" || { echo "no $line in: $text"; exit 1; }
