@@ -25,16 +25,19 @@ pub struct Tracker {
     open: BTreeMap<Subject, Open>,
     /// Which checks are not sure, by client.
     unsure: HashMap<Arc<str>, HashSet<Reason>>,
+    /// The number that an alert got last.
+    last_number: i64,
 }
 
 impl Tracker {
-    /// Goes on with alerts from before a restart. They stay until a check says otherwise.
-    pub fn resume(alerts: impl IntoIterator<Item = Alert>) -> Self {
+    /// Goes on with alerts from before a restart. They stay until a check says otherwise. New ones get higher numbers
+    /// than `last_number`.
+    pub fn resume(alerts: impl IntoIterator<Item = Alert>, last_number: i64) -> Self {
         let open = alerts.into_iter().map(|alert| {
             let now = Some(alert.severity);
             (alert.subject.clone(), Open { alert, now, less_since: None })
         });
-        Self { open: open.collect(), unsure: HashMap::new() }
+        Self { open: open.collect(), unsure: HashMap::new(), last_number }
     }
 
     /// Takes in everything that the checks of one client found. Gives the alerts that are new or have become worse.
@@ -64,7 +67,9 @@ impl Tracker {
                     }
                 }
                 None => {
+                    self.last_number += 1;
                     let alert = Alert {
+                        number: self.last_number,
                         subject: finding.subject.clone(),
                         severity,
                         message: finding.message,
@@ -148,7 +153,7 @@ mod tests {
     }
 
     fn found(findings: Vec<Finding>) -> Checked {
-        Checked { findings, unsure: vec![] }
+        Checked { findings, ..Checked::default() }
     }
 
     fn loss(severity: Severity) -> Checked {
@@ -219,7 +224,7 @@ mod tests {
         let margin = finding("C1", MARGIN, About::Everything, Severity::Breach);
         let loss = finding("C1", LOSS, About::Everything, Severity::Breach);
         tracker.see(&client, found(vec![margin, loss]), at(0));
-        tracker.see(&client, Checked { findings: vec![], unsure: vec![MARGIN] }, at(1));
+        tracker.see(&client, Checked { unsure: vec![MARGIN], ..Checked::default() }, at(1));
         assert_eq!(tracker.unsure(), 1);
         tracker.settle(at(1));
         let ended = tracker.settle(at(500));
@@ -234,10 +239,12 @@ mod tests {
     fn r14_after_a_restart_an_open_alert_goes_on() {
         let (mut before, client) = (Tracker::default(), who("C1"));
         let raised = before.see(&client, loss(Severity::Breach), at(0));
-        let mut after = Tracker::resume(raised);
+        let mut after = Tracker::resume(raised, 1);
         // nothing ends before the first check
         assert_eq!(after.settle(at(1000)), []);
         assert_eq!(after.see(&client, loss(Severity::Breach), at(1001)), []);
         assert_eq!(after.open().next().unwrap().raised_at, at(0));
+        let new = after.see(&who("C2"), found(vec![finding("C2", LOSS, About::Everything, Severity::Warning)]), at(2));
+        assert_eq!(new[0].number, 2);
     }
 }

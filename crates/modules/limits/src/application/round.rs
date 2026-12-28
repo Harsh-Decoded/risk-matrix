@@ -6,7 +6,7 @@ use std::sync::Arc;
 use jiff::civil::Date;
 use kernel::Segment;
 use positions::{Kind, Live, TotalOf, Totals};
-use reference::Snapshot;
+use reference::{Funds, Snapshot};
 
 use crate::domain::client::{Checked, ClientFigures, HeldPosition, MarginInUse, OfUnderlying, Sums, check};
 use crate::domain::limit::Limits;
@@ -16,6 +16,9 @@ pub struct Basis {
     pub snapshot: Arc<Snapshot>,
     pub day: Date,
     pub limits: Limits,
+    pub funds: Funds,
+    /// The versions of the limits and of the funds.
+    pub versions: (i64, i64),
 }
 
 /// What one look at the positions found.
@@ -66,7 +69,7 @@ fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, margin: Opti
     let symbol = |id| live.snapshot().underlyings.get(&id).map_or("?", |u| u.symbol.as_str());
     ClientFigures {
         client: Arc::clone(client),
-        funds: basis.snapshot.funds.by_client.get(&**client).map(|f| f.total()),
+        funds: basis.funds.by_client.get(&**client).map(|f| f.total()),
         margin,
         total: sums(TotalOf::Client(Arc::clone(client))),
         segments: segments.into_iter().collect(),
@@ -92,7 +95,7 @@ mod tests {
     use market_data::{Greeks, Mark, Market, News, Quote, VolatilityFrom};
     use positions::{Opening, OpeningLine};
     use reference::{
-        Client, ClientFunds, ClientStatus, ClosingPrices, Contract, DayState, Funds, Identity, SegmentDay, Side, Terms,
+        Client, ClientFunds, ClientStatus, ClosingPrices, Contract, DayState, Identity, SegmentDay, Side, Terms,
     };
     use rust_decimal::{Decimal, dec};
 
@@ -134,7 +137,6 @@ mod tests {
             version: 1,
             days: [(Segment::NseFo, day)].into(),
             clients: (0..clients).map(client).collect(),
-            funds: Funds { of: Some(DAY), by_client: (0..clients).map(|c| (format!("C{c}"), funds)).collect() },
             ..Snapshot::default()
         });
         let line = |at: i64| OpeningLine {
@@ -155,7 +157,8 @@ mod tests {
             limit(Limited::Position, dec!(1000)),
             limit(Limited::OpenInterest, dec!(100000)),
         ];
-        (live, market, Basis { snapshot, day: DAY, limits: Limits::new(limits) })
+        let funds = Funds { of: Some(DAY), by_client: (0..clients).map(|c| (format!("C{c}"), funds)).collect() };
+        (live, market, Basis { snapshot, day: DAY, limits: Limits::new(limits), funds, versions: (1, 1) })
     }
 
     fn quote(price: Decimal) -> Quote {

@@ -4,15 +4,15 @@ use std::collections::HashSet;
 
 use jiff::civil::Date;
 use kernel::{Check, State};
-use reference::{Snapshot, in_words};
+use reference::{Funds, Snapshot, in_words};
 
 use crate::domain::alert::Severity;
 use crate::domain::limit::Limits;
 use crate::domain::tracker::Tracker;
 
-pub fn checks(limits: &Limits, snapshot: &Snapshot, day: Date, tracker: &Tracker) -> Vec<Check> {
+pub fn checks(limits: &Limits, funds: &Funds, snapshot: &Snapshot, day: Date, tracker: &Tracker) -> Vec<Check> {
     let mut out = vec![of_limits(limits, snapshot)];
-    out.extend(limits.need_funds().then(|| of_funds(snapshot, day)));
+    out.extend(limits.need_funds().then(|| of_funds(funds, day)));
     out.push(of_alerts(tracker));
     let unsure = tracker.unsure();
     if unsure > 0 {
@@ -38,8 +38,7 @@ fn of_limits(limits: &Limits, snapshot: &Snapshot) -> Check {
     }
 }
 
-fn of_funds(snapshot: &Snapshot, day: Date) -> Check {
-    let funds = &snapshot.funds;
+fn of_funds(funds: &Funds, day: Date) -> Check {
     let (state, detail) = match funds.of {
         None => (State::Warning, "none are entered, so nobody's margin and loss can be checked".to_string()),
         Some(of) if of < day => {
@@ -60,7 +59,7 @@ fn of_alerts(tracker: &Tracker) -> Check {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
-    use reference::{Client, ClientFunds, ClientStatus, Funds};
+    use reference::{Client, ClientFunds, ClientStatus};
     use rust_decimal::dec;
 
     use super::*;
@@ -68,7 +67,7 @@ mod tests {
 
     const DAY: Date = date(2026, 12, 29);
 
-    fn snapshot(funds: Funds) -> Snapshot {
+    fn snapshot() -> Snapshot {
         let client = Client {
             code: "C1".into(),
             name: "One".into(),
@@ -77,7 +76,7 @@ mod tests {
             broker_account: None,
             trade_ids: vec![],
         };
-        Snapshot { clients: vec![client], funds, ..Snapshot::default() }
+        Snapshot { clients: vec![client], ..Snapshot::default() }
     }
 
     fn limits(of: &[(&str, Limited)]) -> Limits {
@@ -91,7 +90,7 @@ mod tests {
     }
 
     fn lines(limits: &Limits, funds: Funds) -> Vec<(String, State, String)> {
-        let checks = checks(limits, &snapshot(funds), DAY, &Tracker::default());
+        let checks = checks(limits, &funds, &snapshot(), DAY, &Tracker::default());
         checks.into_iter().map(|c| (c.name, c.state, c.detail)).collect()
     }
 

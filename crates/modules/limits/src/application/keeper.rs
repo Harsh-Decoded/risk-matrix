@@ -9,36 +9,56 @@ use kernel::{Check, State};
 use positions::Positions;
 use reference::Snapshot;
 use sqlx::{Connection, PgPool};
+use tokio::sync::watch;
 use tokio::task::spawn_blocking;
 
 use crate::adapters::database;
 use crate::application::round::{Basis, check_changed};
-use crate::domain::alert::{Alert, Subject};
-use crate::domain::client::Checked;
+use crate::domain::alert::Alert;
+use crate::domain::client::{Checked, Usage};
+use crate::domain::limit::Limits;
+use crate::domain::limit_line::LimitLine;
 use crate::domain::summary;
 use crate::domain::tracker::Tracker;
+
+/// How the limits of the day stand, for everybody who shows them.
+#[derive(Debug)]
+pub struct Standing {
+    pub day: Date,
+    /// By the client's code: every limit that applies. The same `Arc` stays while nothing in it changed.
+    pub usage: BTreeMap<Arc<str>, Arc<Vec<Usage>>>,
+    /// Those that are open, sorted by client.
+    pub alerts: Vec<Alert>,
+}
 
 pub struct Keeper {
     db: PgPool,
     positions: Arc<Positions>,
+    standing: watch::Sender<Option<Arc<Standing>>>,
     basis: Option<Arc<Basis>>,
     /// The positions' count of changes at the last checks.
     seen: u64,
     tracker: Tracker,
     /// Alerts that the database does not have as they are now.
-    to_store: BTreeMap<(Subject, Timestamp), Alert>,
+    to_store: ToStore,
 }
 
 impl Keeper {
     pub fn new(db: PgPool, positions: Arc<Positions>) -> Self {
         let (tracker, to_store) = (Tracker::default(), BTreeMap::new());
-        Self { db, positions, basis: None, seen: 0, tracker, to_store }
+        Self { db, positions, standing: watch::Sender::new(None), basis: None, seen: 0, tracker, to_store }
+    }
+
+    /// `None` until the first checks of the day.
+    pub fn standing(&self) -> watch::Receiver<Option<Arc<Standing>>> {
+        self.standing.subscribe()
     }
 
     /// Checks what changed since the last call. Says how the limits stand.
     pub async fn step(&mut self, now: Timestamp) -> Vec<Check> {
         let Some((snapshot, day)) = self.positions.read(|live| (Arc::clone(live.snapshot()), live.day())) else {
             self.seen = 0;
+            self.standing.send_if_modified(|held| held.take().is_some());
             return vec![Check::new("Limits", State::Waiting, "they wait for the positions")];
         };
         let not_read = self.follow(&snapshot, day, now).await.err();
@@ -49,7 +69,7 @@ impl Keeper {
         };
         self.check(&basis, now).await;
         let not_written = self.store(day).await.err();
-        let mut checks = summary::checks(&basis.limits, &basis.snapshot, day, &self.tracker);
+        let mut checks = summary::checks(&basis.limits, &basis.funds, &basis.snapshot, day, &self.tracker);
         checks.extend(not_read.map(|e| {
             let detail = format!("the database cannot be read, so the last ones stay in use: {e}");
             Check::new("Newer limits", State::Warning, detail)
@@ -61,13 +81,17 @@ impl Keeper {
         checks
     }
 
-    /// Reads the limits again after every load, and the open alerts at the start of a day.
+    /// Reads the limits and the funds again when they changed, and the open alerts at the start of a day.
     async fn follow(&mut self, snapshot: &Arc<Snapshot>, day: Date, now: Timestamp) -> Result<(), sqlx::Error> {
-        if self.basis.as_ref().is_some_and(|b| Arc::ptr_eq(&b.snapshot, snapshot) && b.day == day) {
+        let mut db = self.db.acquire().await?;
+        // before the lists themselves: a change in between is then read once more and not missed
+        let versions = (database::list_version(&mut db).await?, reference::funds_version(&mut db).await?);
+        let is_same = |b: &Arc<Basis>| Arc::ptr_eq(&b.snapshot, snapshot) && (b.day, b.versions) == (day, versions);
+        if self.basis.as_ref().is_some_and(is_same) {
             return Ok(());
         }
-        let mut db = self.db.acquire().await?;
-        let limits = database::read_limits(&mut db).await?;
+        let limits = Limits::new(database::read_limits(&mut db).await?.iter().flat_map(LimitLine::limits));
+        let funds = reference::read_funds(&mut db, day).await?;
         if self.basis.as_ref().is_none_or(|b| b.day != day) {
             // those of the day before have to be in the database before they are ended there
             if let Some(before) = &self.basis {
@@ -75,25 +99,36 @@ impl Keeper {
             }
             database::end_alerts_before(&mut db, day, now).await?;
             let alerts = database::read_alerts(&mut db, day).await?;
-            let open = alerts.into_iter().filter(|a| a.ended_at.is_none());
-            self.tracker = Tracker::resume(open);
+            let open = alerts.into_iter().map(|a| a.alert).filter(|a| a.ended_at.is_none());
+            self.tracker = Tracker::resume(open, database::last_alert_number(&mut db).await?);
+            self.standing.send_replace(None);
         }
         tracing::info!(event = "limits.in_memory", %day, limits = limits.len(), "the limits are in memory");
-        self.basis = Some(Arc::new(Basis { snapshot: Arc::clone(snapshot), day, limits }));
+        self.basis = Some(Arc::new(Basis { snapshot: Arc::clone(snapshot), day, limits, funds, versions }));
         self.seen = 0;
         Ok(())
     }
 
     async fn check(&mut self, basis: &Arc<Basis>, now: Timestamp) {
-        let (positions, seen, basis) = (Arc::clone(&self.positions), self.seen, Arc::clone(basis));
+        let (day, positions, seen) = (basis.day, Arc::clone(&self.positions), self.seen);
+        let basis = Arc::clone(basis);
         let work = move || positions.read(|live| check_changed(live, &basis, seen));
         // a check that panics must not end quietly
         let Some(round) = spawn_blocking(work).await.expect("the limits can be checked").flatten() else {
             return;
         };
         self.seen = round.changes;
+        let held = self.standing.borrow().clone();
+        let mut usage = held.map(|h| h.usage.clone()).unwrap_or_default();
+        if let Some(everybody) = &round.everybody {
+            usage.retain(|who, _| everybody.contains(who));
+        }
         let mut news = Vec::new();
-        for (who, checked) in round.clients {
+        for (who, mut checked) in round.clients {
+            let uses = std::mem::take(&mut checked.usage);
+            if usage.get(&who).is_none_or(|held| **held != uses) {
+                usage.insert(Arc::clone(&who), Arc::new(uses));
+            }
             news.extend(self.tracker.see(&who, checked, now));
         }
         if let Some(everybody) = round.everybody {
@@ -107,8 +142,10 @@ impl Keeper {
         let changed = self.tracker.settle(now);
         changed.iter().for_each(tell);
         for alert in news.into_iter().chain(changed) {
-            self.to_store.insert((alert.subject.clone(), alert.raised_at), alert);
+            self.to_store.insert(alert.number, alert);
         }
+        let alerts = self.tracker.open().cloned().collect();
+        self.standing.send_replace(Some(Arc::new(Standing { day, usage, alerts })));
     }
 
     async fn store(&mut self, day: Date) -> Result<(), sqlx::Error> {
@@ -120,7 +157,8 @@ impl Keeper {
     }
 }
 
-type ToStore = BTreeMap<(Subject, Timestamp), Alert>;
+/// By their numbers.
+type ToStore = BTreeMap<i64, Alert>;
 
 async fn write(db: &mut sqlx::PgConnection, day: Date, alerts: &mut ToStore) -> Result<(), sqlx::Error> {
     if !alerts.is_empty() {

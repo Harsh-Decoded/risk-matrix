@@ -6,12 +6,16 @@ use jiff::civil::{Date, date};
 use jiff::{SignedDuration, Timestamp};
 use kernel::Segment::NseFo;
 use kernel::{Check, State, ist};
-use limits::{Alert, Keeper, Limit, Limited, Reason, Scope, Severity, read_alerts, store_limits};
+use limits::{
+    Acknowledgement, Alert, Keeper, LimitLine, Limited, Reason, Scope, Severity, acknowledge, read_alerts, read_limits,
+    remove_limits, save_limits, store_limits,
+};
 use market_data::{Mark, Market, News};
 use positions::{Opened, OpeningLine, store_opening};
 use reference::{
     Client, ClientFunds, ClientStatus, ContractLine, DayState, FundsLine, Identity, Pan, Terms, TradeId,
-    UnderlyingKind, UnderlyingName, finish_day, read_snapshot, store_clients, store_contracts, store_funds,
+    UnderlyingKind, UnderlyingName, finish_day, read_snapshot, set_ad_hoc_funds, store_clients, store_contracts,
+    store_funds,
 };
 use rust_decimal::{Decimal, dec};
 use sqlx::PgPool;
@@ -78,7 +82,7 @@ impl Desk {
     }
 
     async fn stored(&self, day: Date) -> Vec<Alert> {
-        read_alerts(&mut self.db.acquire().await.unwrap(), day).await.unwrap()
+        read_alerts(&mut self.db.acquire().await.unwrap(), day).await.unwrap().into_iter().map(|a| a.alert).collect()
     }
 
     fn restart(&mut self) {
@@ -87,8 +91,8 @@ impl Desk {
     }
 }
 
-fn limit(limited: Limited, amount: Decimal) -> Limit {
-    Limit { scope: Scope::Everyone, segment: None, limited, amount, warn_percent: dec!(80) }
+fn limit(limited: Limited, amount: Decimal) -> LimitLine {
+    LimitLine { scope: Scope::Everyone, segment: None, amounts: vec![(limited, amount)], warn_percent: dec!(80) }
 }
 
 async fn contracts(db: &PgPool, day: Date) {
@@ -215,16 +219,70 @@ async fn e6_alerts_are_found_without_the_database_and_written_when_it_is_back(db
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
-async fn newer_limits_are_in_use_after_the_next_load(db: PgPool) {
+async fn limits_and_funds_that_the_desk_changes_are_in_use_at_the_next_look(db: PgPool) {
     let mut desk = Desk::new(db, &[("A", Some(dec!(1000)))]).await;
-    let mut db = desk.db.acquire().await.unwrap();
-    store_limits(&mut db, &[limit(Limited::GrossExposure, dec!(5000))]).await.unwrap();
-    drop(db);
     assert!(desk.stored(DAY).await.is_empty());
-    desk.market = market(&desk.db, DAY).await;
-    desk.price(dec!(100)).await;
+    let own = LimitLine { scope: Scope::Client("A".into()), ..limit(Limited::GrossExposure, dec!(5000)) };
+    let mut db = desk.db.acquire().await.unwrap();
+    save_limits(&mut db, &own).await.unwrap();
+    // a line takes the place of the earlier one for the same
+    let own = LimitLine { amounts: vec![(Limited::GrossExposure, dec!(6000))], ..own };
+    save_limits(&mut db, &own).await.unwrap();
+    assert_eq!(read_limits(&mut db).await.unwrap(), [own.clone(), limit(Limited::Loss, dec!(10))]);
+    desk.after(1).await;
     let gross = Reason::Limit(Limited::GrossExposure);
     let alerts = desk.stored(DAY).await;
     assert_eq!(short(&alerts), [("A", gross, Severity::Breach, false)]);
-    assert_eq!(alerts[0].message, "gross exposure ₹10,000, limit ₹5,000");
+    assert_eq!(alerts[0].message, "gross exposure ₹10,000, limit ₹6,000");
+
+    assert!(remove_limits(&mut db, &own.scope, None).await.unwrap());
+    assert!(!remove_limits(&mut db, &own.scope, None).await.unwrap());
+    desk.after(1).await;
+    desk.after(30).await;
+    assert_eq!(short(&desk.stored(DAY).await), [("A", gross, Severity::Breach, true)]);
+
+    // a loss of 100 is all of the funds, until the broker adds some for the day
+    set_ad_hoc_funds(&mut db, DAY, "A", Some(dec!(-900))).await.unwrap();
+    desk.price(dec!(89)).await;
+    assert_eq!(short(&desk.stored(DAY).await)[1], ("A", LOSS, Severity::Breach, false));
+    set_ad_hoc_funds(&mut db, DAY, "A", Some(dec!(9000))).await.unwrap();
+    desk.after(1).await;
+    desk.after(30).await;
+    assert_eq!(short(&desk.stored(DAY).await)[1], ("A", LOSS, Severity::Breach, true));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn an_acknowledged_alert_keeps_who_saw_it_while_it_goes_on(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000)))]).await;
+    desk.price(dec!(89.1)).await;
+    let number = desk.stored(DAY).await[0].number;
+    let mut db = desk.db.acquire().await.unwrap();
+    let seen = Acknowledgement { at: desk.now, by: "somebody".into(), comment: "called the client".into() };
+    assert!(acknowledge(&mut db, number, &seen).await.unwrap());
+    assert!(!acknowledge(&mut db, number + 1, &seen).await.unwrap());
+    let stored = read_alerts(&mut db, DAY).await.unwrap();
+    assert_eq!((stored[0].alert.severity, stored[0].is_unseen()), (Severity::Warning, false));
+    desk.now += SignedDuration::from_secs(5);
+    desk.price(dec!(80)).await;
+    let stored = read_alerts(&mut db, DAY).await.unwrap();
+    assert_eq!((stored[0].alert.severity, stored[0].is_unseen()), (Severity::Breach, true));
+    assert_eq!(stored[0].acknowledged.as_ref(), Some(&seen));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn everybody_can_read_how_much_of_each_limit_is_used(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000))), ("B", Some(dec!(100000)))]).await;
+    let standing = desk.limits.standing();
+    let read = || standing.borrow().clone().unwrap();
+    desk.price(dec!(89)).await;
+    let first = read();
+    assert_eq!((first.day, first.alerts.len()), (DAY, 1));
+    let loss = &first.usage["A"][0];
+    assert_eq!((loss.limited, loss.figure, loss.share()), (Limited::Loss, Some(dec!(10)), Some(dec!(100))));
+    desk.after(1).await;
+    assert!(Arc::ptr_eq(&first.usage["B"], &read().usage["B"]));
+    desk.price(dec!(79)).await;
+    assert_eq!(read().usage["A"][0].share(), Some(dec!(1100)));
 }

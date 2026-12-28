@@ -1,5 +1,6 @@
 //! Compares what a client holds and gained with the client's limits.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kernel::Segment;
@@ -61,10 +62,31 @@ pub struct ClientFigures<'a> {
     pub open_interest: Vec<OfUnderlying<'a>>,
 }
 
+/// How much of one limit a client uses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Usage {
+    pub limited: Limited,
+    /// Of a limit on each contract or each underlying: the one that uses most of it.
+    pub about: About,
+    /// Counted as `limited` is. `None` when it cannot be said: a share of funds that are missing, zero or below zero.
+    pub figure: Option<Decimal>,
+    pub limit: Decimal,
+    pub severity: Option<Severity>,
+}
+
+impl Usage {
+    /// In %. `None` also for a limit of zero.
+    pub fn share(&self) -> Option<Decimal> {
+        self.figure?.checked_div(self.limit)?.checked_mul(HUNDRED)
+    }
+}
+
 /// What a round of checks says about one client.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Checked {
     pub findings: Vec<Finding>,
+    /// Every limit that applies to the client now.
+    pub usage: Vec<Usage>,
     /// What could not be checked, or only with figures that are too low. An open alert about it stays.
     pub unsure: Vec<Reason>,
 }
@@ -94,6 +116,10 @@ impl Round<'_> {
         self.checked.findings.push(Finding { subject, severity, message });
     }
 
+    fn uses(&mut self, limit: &Limit, about: About, figure: Option<Decimal>, severity: Option<Severity>) {
+        self.checked.usage.push(Usage { limited: limit.limited, about, figure, limit: limit.amount, severity });
+    }
+
     fn funds(&mut self, limits: &ClientLimits<'_>) {
         if self.client.funds.is_some() || self.client.positions.is_empty() || !limits.need_funds() {
             return;
@@ -108,8 +134,9 @@ impl Round<'_> {
         if !self.client.margin.is_some_and(|m| m.is_complete) {
             self.checked.unsure.push(reason);
         }
-        if let Some(margin) = self.client.margin {
-            self.share_of_funds(limit, About::Everything, "margin", margin.total);
+        match self.client.margin {
+            Some(margin) => self.share_of_funds(limit, About::Everything, "margin", margin.total),
+            None => self.uses(limit, About::Everything, None, None),
         }
     }
 
@@ -122,21 +149,26 @@ impl Round<'_> {
     /// `amount` is in rupees and the limit in % of the funds. Without any funds of one's own nothing is allowed.
     fn share_of_funds(&mut self, limit: &Limit, about: About, what: &str, amount: Decimal) {
         if amount <= Decimal::ZERO {
+            self.uses(limit, about, Some(Decimal::ZERO), None);
             return;
         }
         let reason = Reason::Limit(limit.limited);
         let Some(funds) = self.client.funds else {
             self.checked.unsure.push(reason);
+            self.uses(limit, about, None, None);
             return;
         };
         if funds <= Decimal::ZERO {
+            self.uses(limit, about, None, Some(Severity::Breach));
             let message = format!("{what} of {} with funds of {}", rupees(amount), rupees(funds));
             self.find(reason, about, Severity::Breach, message);
             return;
         }
         // tiny funds make a share that no longer fits a decimal
         let share = amount.checked_div(funds).and_then(|s| s.checked_mul(HUNDRED)).unwrap_or(Decimal::MAX);
-        if let Some(severity) = severity(share, limit) {
+        let severity = severity(share, limit);
+        self.uses(limit, about, Some(share), severity);
+        if let Some(severity) = severity {
             let (amount, funds) = (rupees(amount), rupees(funds));
             let share = if share == Decimal::MAX { "far more than all".to_string() } else { percent(share) };
             let limit = percent(limit.amount);
@@ -156,7 +188,9 @@ impl Round<'_> {
             (Limited::NetExposure, "net exposure", sums.net_exposure),
         ] {
             let Some(limit) = limits.on_total(limited, segment) else { continue };
-            if let Some(severity) = severity(amount.abs(), limit) {
+            let severity = severity(amount.abs(), limit);
+            self.uses(limit, about, Some(amount.abs()), severity);
+            if let Some(severity) = severity {
                 let place = segment.map(|s| format!(" in {s}")).unwrap_or_default();
                 let message = format!("{what}{place} {}, limit {}", rupees(amount), rupees(limit.amount));
                 self.find(Reason::Limit(limited), about, severity, message);
@@ -166,9 +200,14 @@ impl Round<'_> {
 
     fn positions(&mut self, limits: &ClientLimits<'_>) {
         let client = self.client;
+        let mut largest: BTreeMap<Segment, (Decimal, &HeldPosition<'_>)> = BTreeMap::new();
         for position in &client.positions {
             let Some(limit) = limits.on_position(position.segment) else { continue };
             let size = Decimal::from(position.net.unsigned_abs());
+            let most = largest.entry(position.segment).or_insert((size, position));
+            if size > most.0 {
+                *most = (size, position);
+            }
             if let Some(severity) = severity(size, limit) {
                 let side = if position.net < 0 { "sold" } else { "bought" };
                 let size = quantity(position.net.saturating_abs());
@@ -177,10 +216,18 @@ impl Round<'_> {
                 self.find(Reason::Limit(Limited::Position), About::Contract(position.contract.id), severity, message);
             }
         }
+        for (segment, (size, position)) in largest {
+            let Some(limit) = limits.on_position(segment) else { continue };
+            self.uses(limit, About::Contract(position.contract.id), Some(size), severity(size, limit));
+        }
     }
 
     fn open_interest(&mut self, limits: &ClientLimits<'_>) {
         let Some(limit) = limits.on_total(Limited::OpenInterest, None) else { return };
+        if let Some(most) = self.client.open_interest.iter().max_by_key(|of| of.quantity) {
+            let size = Decimal::from(most.quantity);
+            self.uses(limit, About::Underlying(most.id), Some(size), severity(size, limit));
+        }
         for of in &self.client.open_interest {
             if let Some(severity) = severity(of.quantity.into(), limit) {
                 let (open, limit) = (quantity(of.quantity), limit.amount.normalize());
@@ -387,6 +434,36 @@ mod tests {
         let checked = check(&client, &limits.of_client("C1", None));
         assert_eq!((checked.findings.len(), &checked.unsure[..]), (1, &[MARGIN][..]));
         client.margin = None;
-        assert_eq!(check(&client, &limits.of_client("C1", None)), Checked { findings: vec![], unsure: vec![MARGIN] });
+        let checked = check(&client, &limits.of_client("C1", None));
+        assert_eq!((checked.findings.len(), &checked.unsure[..]), (0, &[MARGIN][..]));
+    }
+
+    #[test]
+    fn the_use_of_every_limit_that_applies_is_known() {
+        let contract = contract();
+        let limits = limits(&[
+            (None, Limited::Loss, dec!(10)),
+            (None, Limited::NetExposure, dec!(0)),
+            (None, Limited::Position, dec!(1000)),
+            (None, Limited::OpenInterest, dec!(5000)),
+        ]);
+        let of = |funds| {
+            let client = ClientFigures {
+                positions: vec![position(&contract, 100), position(&contract, -900), position(&contract, 200)],
+                open_interest: vec![OfUnderlying { id: 3, symbol: "INDEX", quantity: 1200 }],
+                ..client(funds, &contract)
+            };
+            let usage = check(&client, &limits.of_client("C1", None)).usage;
+            usage.iter().map(|u| (u.limited, u.figure, u.share(), u.severity)).collect::<Vec<_>>()
+        };
+        let quantities = [
+            (Limited::NetExposure, Some(dec!(0)), None, None),
+            (Limited::Position, Some(dec!(900)), Some(dec!(90)), Some(Severity::Warning)),
+            (Limited::OpenInterest, Some(dec!(1200)), Some(dec!(24)), None),
+        ];
+        let lost = of(Some(dec!(20) * LAKH));
+        assert_eq!((lost[0], &lost[1..]), ((Limited::Loss, Some(dec!(4.5)), Some(dec!(45)), None), &quantities[..]));
+        assert_eq!(of(Some(dec!(0)))[0], (Limited::Loss, None, None, Some(Severity::Breach)));
+        assert_eq!(of(None)[0], (Limited::Loss, None, None, None));
     }
 }

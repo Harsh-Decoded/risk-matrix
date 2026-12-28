@@ -119,6 +119,8 @@ pub struct Finding {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alert {
+    /// Never changes, and no other alert of any day has it.
+    pub number: i64,
     pub subject: Subject,
     pub severity: Severity,
     /// The newest figures while it is open.
@@ -129,9 +131,52 @@ pub struct Alert {
     pub ended_at: Option<Timestamp>,
 }
 
+/// That a user has seen an alert.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Acknowledgement {
+    pub at: Timestamp,
+    /// The name of the user.
+    pub by: String,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredAlert {
+    pub alert: Alert,
+    pub acknowledged: Option<Acknowledgement>,
+}
+
+impl StoredAlert {
+    /// Whether nobody has seen it as bad as it is. A warning that somebody saw and that is a breach now is news again.
+    pub fn is_unseen(&self) -> bool {
+        self.acknowledged.as_ref().is_none_or(|seen| self.alert.breached_at.is_some_and(|breached| breached > seen.at))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_warning_that_somebody_saw_is_news_again_when_it_becomes_a_breach() {
+        let at = |second: i64| Timestamp::from_second(1_798_000_000 + second).unwrap();
+        let who = Subject { who: "C1".into(), reason: Reason::FundsMissing, about: About::Everything };
+        let alert = |breached_at| Alert {
+            number: 1,
+            subject: who.clone(),
+            severity: Severity::Warning,
+            message: String::new(),
+            raised_at: at(0),
+            breached_at,
+            ended_at: None,
+        };
+        let seen = Some(Acknowledgement { at: at(10), by: "somebody".into(), comment: String::new() });
+        let unseen = |breached_at, acknowledged| StoredAlert { alert: alert(breached_at), acknowledged }.is_unseen();
+        assert!(unseen(None, None));
+        assert!(!unseen(None, seen.clone()));
+        assert!(!unseen(Some(at(5)), seen.clone()));
+        assert!(unseen(Some(at(20)), seen));
+    }
 
     #[test]
     fn what_stands_in_the_database_reads_back() {

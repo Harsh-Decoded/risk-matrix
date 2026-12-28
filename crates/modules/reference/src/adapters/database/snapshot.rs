@@ -10,7 +10,6 @@ use sqlx::{Connection, PgConnection};
 use super::clients::{read_accounts, read_clients};
 use super::codes::{self, Code};
 use super::contracts::{ContractRow, read_underlyings};
-use super::funds::read_funds;
 use super::other_names::read_other_names;
 use super::{days, to_date};
 use crate::domain::closing::ClosingPrices;
@@ -97,9 +96,8 @@ pub async fn read_snapshot(db: &mut PgConnection, today: Date) -> Result<Snapsho
     let clients = read_clients(&mut tx).await?;
     let broker_accounts = read_accounts(&mut tx).await?;
     let other_names = read_other_names(&mut tx).await?;
-    let funds = read_funds(&mut tx, today).await?;
     tx.commit().await?;
-    Ok(Snapshot { version, calendar, days: segments, underlyings, clients, broker_accounts, funds, other_names })
+    Ok(Snapshot { version, calendar, days: segments, underlyings, clients, broker_accounts, other_names })
 }
 
 async fn read_contracts(

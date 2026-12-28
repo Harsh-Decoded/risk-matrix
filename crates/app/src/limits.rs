@@ -1,0 +1,31 @@
+//! Core's work on limits: checks every client whose figures changed, and says on the status page how the limits stand.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Result;
+use jiff::Timestamp;
+use limits::Keeper;
+use platform::board::Board;
+use platform::db;
+use positions::Positions;
+
+use crate::settings::Installation;
+
+const PART: &str = "Limits";
+/// As often as the positions take in new prices.
+const EVERY: Duration = Duration::from_millis(500);
+const VALID_FOR: Duration = Duration::from_secs(60);
+
+pub fn watch(site: &Installation, board: Arc<Board>, positions: Arc<Positions>) -> Result<()> {
+    let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
+    let mut keeper = Keeper::new(db::pool(&login, 1), positions);
+    tokio::spawn(async move {
+        loop {
+            let checks = keeper.step(Timestamp::now()).await;
+            board.post(PART, VALID_FOR, checks);
+            tokio::time::sleep(EVERY).await;
+        }
+    });
+    Ok(())
+}

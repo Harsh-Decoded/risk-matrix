@@ -510,15 +510,18 @@ async fn r2_a_day_without_its_own_funds_goes_on_with_the_last_ones(pool: PgPool)
     files.list("clients.csv", "code,name,status,pan,broker_account,trade_ids\nC1,One,open,ABCDE1234F,,T1\n");
     let report = load(&pool, &files, MONDAY).await;
     assert!(about(&report, "Funds").contains("loaded 1 of 2 lines"), "{report}");
-    let total = |day: Snapshot| (day.funds.of, day.funds.by_client.get("C1").map(|f| f.total()));
-    assert_eq!(total(read(&pool, MONDAY).await), (Some(MONDAY), Some(dec!(1500.50))));
+    let total = async |day| {
+        let funds = reference::read_funds(&mut pool.acquire().await.unwrap(), day).await.unwrap();
+        (funds.of, funds.by_client.get("C1").map(|f| f.total()))
+    };
+    assert_eq!(total(MONDAY).await, (Some(MONDAY), Some(dec!(1500.50))));
 
     files.whole_day(TUESDAY, MONDAY);
     files.remove(TUESDAY, "funds.csv");
     let report = load(&pool, &files, TUESDAY).await;
     assert!(about(&report, "Funds").contains("missing"), "{report}");
     assert!(report.is_good(), "{report}");
-    assert_eq!(total(read(&pool, TUESDAY).await), (Some(MONDAY), Some(dec!(1500.50))));
+    assert_eq!(total(TUESDAY).await, (Some(MONDAY), Some(dec!(1500.50))));
 
     // the file of the day before, put into the new folder
     files.put(TUESDAY, "funds.csv", "code,ledger,ad_hoc\nC1,1000.50,500\nC9,7,\n");
@@ -543,7 +546,7 @@ async fn e2_a_list_of_limits_with_a_bad_line_leaves_the_one_before_in_use(pool: 
     files.list("limits.csv", &format!("{names}\n,,,eighty,10,,,,,,\nC1,,NSEFO,,5,,,,,,\n"));
     let report = load(&pool, &files, TUESDAY).await;
     let limits = about(&report, "Limits");
-    assert!(limits.contains("REFUSED") && limits.contains("margin_used_percent is not a number"), "{report}");
+    assert!(limits.contains("REFUSED") && limits.contains("margin_used_percent: it is not a number"), "{report}");
     assert_eq!(stored().await, 3);
     files.list("limits.csv", &format!("{names}\n,,,70,,,,,,,\n"));
     load(&pool, &files, TUESDAY).await;

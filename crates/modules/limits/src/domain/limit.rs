@@ -9,11 +9,20 @@ use rust_decimal::Decimal;
 pub const USUAL_WARNING: Decimal = Decimal::from_parts(80, 0, 0, false, 0);
 
 /// Codes of clients and broker accounts.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Scope {
     Client(String),
     BrokerAccount(String),
     Everyone,
+}
+
+/// What a figure and its limit are counted in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    PercentOfFunds,
+    Rupees,
+    /// As the exchange counts it: shares, lots or contracts.
+    Quantity,
 }
 
 /// A figure that can have a limit.
@@ -63,13 +72,43 @@ impl Limited {
         Self::ALL.into_iter().find(|l| l.code() == code)
     }
 
+    /// The field of a line that sets this limit.
+    pub fn field(self) -> &'static str {
+        match self {
+            Self::MarginUsed => "margin_used_percent",
+            Self::Loss => "loss_percent",
+            other => other.code(),
+        }
+    }
+
+    /// For the desk.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::MarginUsed => "Margin used",
+            Self::Loss => "Loss of the day",
+            Self::GrossExposure => "Gross exposure",
+            Self::NetExposure => "Net exposure",
+            Self::Position => "Position in one contract",
+            Self::OpenInterest => "Open interest in one underlying",
+            Self::DeltaOpenInterest => "Delta open interest in one underlying",
+        }
+    }
+
+    pub fn unit(self) -> Unit {
+        match self {
+            Self::MarginUsed | Self::Loss => Unit::PercentOfFunds,
+            Self::GrossExposure | Self::NetExposure => Unit::Rupees,
+            Self::Position | Self::OpenInterest | Self::DeltaOpenInterest => Unit::Quantity,
+        }
+    }
+
     /// Whether one segment alone can have such a limit.
     pub fn is_for_segments(self) -> bool {
         matches!(self, Self::Loss | Self::GrossExposure | Self::NetExposure | Self::Position)
     }
 
     pub fn needs_funds(self) -> bool {
-        matches!(self, Self::MarginUsed | Self::Loss)
+        self.unit() == Unit::PercentOfFunds
     }
 }
 

@@ -219,9 +219,8 @@ impl Run<'_> {
         let input = Input::Limits;
         let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
         if let Some(list) = self.prepare(input, file, false, limits::read_limit_list).await? {
-            let all: Vec<_> = list.items.iter().flatten().cloned().collect();
             let mut tx = self.db.begin().await?;
-            limits::store_limits(&mut tx, &all).await?;
+            limits::store_limits(&mut tx, &list.items).await?;
             let lines = list.items.len();
             self.report.files.push(end(tx, self.day, list, Ok((lines, vec![]))).await?);
         }
