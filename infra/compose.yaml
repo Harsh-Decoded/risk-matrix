@@ -97,6 +97,7 @@ services:
       - db-socket:/run/postgresql
       - program-socket:/run/app
       - files:/files
+      - ${APP_SETTINGS_DIR:-./settings}:/settings:ro
       - type: bind
         source: ${APP_SHARES_DIR:-./shares}
         target: /shares

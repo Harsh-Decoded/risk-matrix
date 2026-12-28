@@ -90,6 +90,7 @@ dependencies = [
  "tokio",
  "tonic",
  "tracing",
+ "trades",
 ]
 
 [[package]]

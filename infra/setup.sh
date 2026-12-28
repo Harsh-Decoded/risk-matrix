@@ -8,7 +8,7 @@ if [ ! -e .env ]; then
     cp .env.example .env
     echo "created infra/.env: fill in the feeds and folders"
 fi
-mkdir -p shares/day-files
+mkdir -p shares/day-files settings
 
 # Only the owner can enter the folder. The files inside must be readable for the containers' own users.
 mkdir -p -m 700 secrets

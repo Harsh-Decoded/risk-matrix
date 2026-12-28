@@ -7,6 +7,7 @@ mod intake;
 mod load_day;
 mod migrate;
 mod node;
+mod order_systems;
 mod settings;
 mod status;
 mod web;

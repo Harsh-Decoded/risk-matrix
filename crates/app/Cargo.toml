@@ -15,6 +15,7 @@ platform.workspace = true
 rpc.workspace = true
 market-data.workspace = true
 reference.workspace = true
+trades.workspace = true
 day-cycle.workspace = true
 anyhow.workspace = true
 axum.workspace = true

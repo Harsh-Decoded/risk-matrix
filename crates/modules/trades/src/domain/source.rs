@@ -524,4 +524,15 @@ token        = 5
             assert!(changed("dealers/mcx.txt", outside)[0].contains("file: "), "{outside}");
         }
     }
+
+    #[test]
+    fn the_template_for_the_desk_can_be_used_as_it_is() {
+        let found = sources(include_str!("../../../../../docs/templates/oms-sources.txt")).unwrap();
+        let names: Vec<_> = found.iter().map(|s| (s.name.as_str(), s.segment, s.layouts.len())).collect();
+        let (fo, cash) = (Segment::NseFo, Segment::NseCash);
+        let expected =
+            [("Dealers futures and options", fo, 1), ("Dealers cash", cash, 1), ("Commodities", Segment::Mcx, 2)];
+        assert_eq!(names, expected);
+        assert_eq!(found[2].file_of(Date::constant(2026, 12, 29)), "oms-2/MCX_29122026.csv");
+    }
 }
