@@ -2,6 +2,7 @@
 //! numbers.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use jiff::civil::Date;
 use kernel::Segment;
@@ -17,7 +18,7 @@ use crate::domain::risk_file::{Commodity, ContractRisk, RiskFile};
 /// The SPAN file that a segment is calculated with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileInUse {
-    pub name: String,
+    pub name: Arc<str>,
     /// It is from the trading day before, because the day has none yet.
     pub is_old: bool,
     /// It was made after the close. Such a file leaves out what expired on its day.

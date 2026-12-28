@@ -96,7 +96,11 @@ fn bytes_of(folder: &Path, file: &StoredFile) -> Result<Vec<u8>, FileProblem> {
 }
 
 fn in_use(file: &StoredFile, day: Date) -> FileInUse {
-    FileInUse { name: file.name.clone(), is_old: file.made_on != day, is_after_close: file.file.is_after_close() }
+    FileInUse {
+        name: file.name.as_str().into(),
+        is_old: file.made_on != day,
+        is_after_close: file.file.is_after_close(),
+    }
 }
 
 fn add_rates(rates: &mut Rates, kind: FileKind, bytes: &[u8]) -> Result<(), FileProblem> {
