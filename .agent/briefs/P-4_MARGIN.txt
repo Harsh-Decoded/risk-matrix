@@ -42,6 +42,8 @@ R13 Margins are also kept at four random times in the day's trading hours, for M
     each close.
 R14 Every figure names the margin file it was calculated with.
 R15 The live margin uses the newest SPAN file. The peak and the end-of-day requirement use the day's first file.
+R16 Every position also has the margin it would need as the only one. A bought option alone needs none. (Added after the
+    approval, decision 0044.)
 
 WHEN SOMETHING GOES WRONG
 E1  No SPAN file for today: the last file of the day before is used, and every margin of that segment is marked as old.

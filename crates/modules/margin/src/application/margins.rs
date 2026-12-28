@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 use crate::application::bases::Bases;
 use crate::domain::account::AccountMargin;
 use crate::domain::basis::On;
-use crate::domain::explain::{explain, explain_cross, line};
+use crate::domain::explain::{explain, explain_alone, explain_cross, line};
 use crate::domain::live::ClientMargin;
 use crate::domain::peak::{Peak, PeakOf};
 
@@ -66,6 +66,10 @@ impl Margins {
             let file = peak.file.as_ref().map_or_else(String::new, |f| format!(", with {f}"));
             let note = format!("at {}{file}{incomplete}", ist::from_utc(peak.at).strftime("%H:%M:%S"));
             line(&mut out, indent, &what, peak.margin, &note);
+        }
+        if !margin.alone.is_empty() {
+            out.push('\n');
+            out += &explain_alone(&margin.alone, &self.day);
         }
         out
     }

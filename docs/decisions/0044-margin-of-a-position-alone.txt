@@ -1,0 +1,26 @@
+DECISION 0044: The margin of one position is what it would need alone
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: agent, under the owner's leave to go on with the recommended choice
+
+DECISION:
+1. The margin that is shown for a single position is the margin a client would need who holds nothing else: SPAN, exposure
+   and what MCX adds, or the cash margin of a share.
+2. A bought option alone needs none.
+3. When something the position follows from is missing, its margin is not known. It is not shown as zero.
+4. These margins are never added up to a client's margin.
+
+OPTIONS CONSIDERED:
+A share of the margin of the underlying, divided over its positions.
+How much less the client would need without the position.
+
+WHY:
+The exchanges margin everything a client holds together, so no margin of a single position exists there. What a position
+needs alone is the figure that margin calculators show, and it does not change when the client trades something else.
+
+CONSEQUENCES:
+The positions of a client with hedges add up to more than the client's margin. The difference is what the hedges save.
+
+REVISIT WHEN:
+The desk asks what closing a position would free. That has to be calculated for one client when somebody asks, because it
+takes as many calculations of the whole client as they have positions.

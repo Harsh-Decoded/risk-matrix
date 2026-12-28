@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 use crate::domain::account::{AccountMargin, netted};
 use crate::domain::basis::{Basis, On};
 use crate::domain::cross::cross_margin;
-use crate::domain::margin::{Margin, Parts, Prices, margin};
+use crate::domain::margin::{Margin, Parts, Prices, margin, margin_alone};
 use crate::domain::peak::{PeakOf, Peaks};
 
 /// What a client holds, as the positions say.
@@ -38,6 +38,9 @@ pub struct ClientMargin {
     pub for_the_peak: Margin,
     /// On the next trading day, when today's expiries are gone.
     pub tomorrow: Margin,
+    /// What each contract that the client holds would need if it were the only one, `None` when something is missing for
+    /// it. They add up to no margin that anybody pays: what they are more than `now` is what the positions offset.
+    pub alone: BTreeMap<i64, Option<Decimal>>,
     /// Whether the positions are. A margin can be incomplete for reasons of its own.
     pub has_all_positions: bool,
 }
@@ -257,8 +260,9 @@ impl Live {
                 self.peaks.see(code, &self.first, &for_the_peak, positions.is_complete, now);
             }
             let tomorrow = of(&self.newest, On::Tomorrow, &positions.held);
+            let alone = positions.held.iter().map(|p| (p.0, margin_alone(&self.newest, *p, &prices))).collect();
             let has_all_positions = positions.is_complete && !self.are_trades_missing;
-            client.margin = Arc::new(ClientMargin { now: margins, for_the_peak, tomorrow, has_all_positions });
+            client.margin = Arc::new(ClientMargin { now: margins, for_the_peak, tomorrow, alone, has_all_positions });
             client.used = prices.used.into_inner();
             client.is_stale = false;
             calculated += 1;
@@ -447,6 +451,22 @@ mod tests {
         let (one, two) = (desk.margin("C1"), desk.margin("C2"));
         assert!(one.now.total() > two.now.total());
         assert_eq!(one.tomorrow, two.tomorrow);
+    }
+
+    #[test]
+    fn r16_the_margin_of_each_position_alone_follows_its_quantity_and_price() {
+        let mut desk = Desk::new();
+        let (future, share) = (desk.future, desk.share);
+        desk.set("C1", None, &[(future, 100), (share, 10)]);
+        desk.calculate(0);
+        assert_eq!(desk.margin("C1").alone, BTreeMap::from([(future, Some(dec!(13500))), (share, Some(dec!(2000)))]));
+        desk.market.price.set(dec!(1100));
+        desk.set("C1", None, &[(future, -200), (share, 10)]);
+        desk.calculate(1);
+        assert_eq!(desk.margin("C1").alone, BTreeMap::from([(future, Some(dec!(27000))), (share, Some(dec!(2200)))]));
+        desk.set("C1", None, &[(share, 10)]);
+        desk.calculate(2);
+        assert_eq!(desk.margin("C1").alone.keys().collect::<Vec<_>>(), [&share]);
     }
 
     #[test]
