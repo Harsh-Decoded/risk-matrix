@@ -1,0 +1,77 @@
+//! The two lists the desk fills in: broker accounts and clients.
+
+use super::table::Table;
+use super::{FileProblem, Lines, bad};
+use crate::domain::client::{BrokerAccount, Client, ClientStatus, Pan};
+
+/// Codes are compared as they stand, so they are kept in one form.
+fn code(text: &str) -> String {
+    text.trim().to_uppercase()
+}
+
+pub fn broker_accounts(bytes: &[u8]) -> Result<Lines<BrokerAccount>, FileProblem> {
+    let t = Table::named(bytes)?;
+    let (own_code, name, pan) = (t.column("code")?, t.column("name")?, t.column("pan")?);
+    Ok(t.read(|row| {
+        let Some(pan) = Pan::new(row.need(pan, "the PAN")?) else { return bad("the PAN is not valid") };
+        Ok(BrokerAccount { code: code(row.need(own_code, "the code")?), name: row.need(name, "the name")?.into(), pan })
+    }))
+}
+
+/// Several trade IDs stand in one field, with a space or a semicolon between them.
+pub fn clients(bytes: &[u8]) -> Result<Lines<Client>, FileProblem> {
+    let t = Table::named(bytes)?;
+    let (own_code, name, status) = (t.column("code")?, t.column("name")?, t.column("status")?);
+    let (pan, account, trade_ids) = (t.column("pan")?, t.column("broker_account")?, t.column("trade_ids")?);
+    Ok(t.read(|row| {
+        let status = match row.need(status, "the status")?.to_lowercase().as_str() {
+            "open" => ClientStatus::Open,
+            "closed" => ClientStatus::Closed,
+            _ => return bad("the status is neither open nor closed"),
+        };
+        let pan = match row.text(pan).map(Pan::new) {
+            Some(None) => return bad("the PAN is not valid"),
+            Some(found) => found,
+            None => None,
+        };
+        let ids = row.text(trade_ids).unwrap_or("").split([' ', ';', ',']).filter(|i| !i.is_empty()).map(code);
+        Ok(Client {
+            code: code(row.need(own_code, "the code")?),
+            name: row.need(name, "the name")?.into(),
+            status,
+            pan,
+            broker_account: row.text(account).map(code),
+            trade_ids: ids.collect(),
+        })
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_client_list_is_read_and_a_bad_line_does_not_repeat_the_pan() {
+        let text = "code,name,status,pan,broker_account,trade_ids\n\
+                    c1,First Client,Open,abcde1234f,,t1; T2\n\
+                    C2,Second Client,open,,b1,T3\n\
+                    C3,Third Client,closed,,,\n\
+                    C4,Fourth Client,open,ABCDE12345,,T4\n\
+                    C5,Fifth Client,pending,,,T5\n";
+        let lines = clients(text.as_bytes()).unwrap();
+        let first = &lines.good[0];
+        assert_eq!((first.code.as_str(), first.status), ("C1", ClientStatus::Open));
+        assert_eq!(first.trade_ids, ["T1", "T2"]);
+        assert_eq!(lines.good[1].broker_account.as_deref(), Some("B1"));
+        assert_eq!(lines.good[2].status, ClientStatus::Closed);
+        let reasons: Vec<&str> = lines.bad.reasons().map(|(r, _)| r).collect();
+        assert_eq!(reasons, ["the PAN is not valid", "the status is neither open nor closed"]);
+    }
+
+    #[test]
+    fn a_broker_account_needs_its_pan() {
+        let lines = broker_accounts(b"code,name,pan\nb1,House,FGHIJ5678K\nb2,Other,\n").unwrap();
+        assert_eq!(lines.good[0].code, "B1");
+        assert_eq!(lines.bad.reasons().next().unwrap().0, "the PAN is missing");
+    }
+}

@@ -19,17 +19,20 @@ kernel = { path = "crates/kernel" }
 platform = { path = "crates/platform" }
 rpc = { path = "crates/rpc" }
 market-data = { path = "crates/market-data" }
+reference = { path = "crates/reference" }
 
 anyhow = "1.0.104"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 clap = { version = "=4.6.9", features = ["derive"] }
+csv = "1.4.0"
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 prost = "0.14.6"
 protox = "0.10.0"
+rust_decimal = { version = "1.43.0", features = ["macros"] }
 serde_json = "1.0.157"
 socket2 = { version = "0.6.5", features = ["all"] }
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "rust_decimal"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "signal", "time", "sync", "net"] }
 tokio-stream = { version = "0.1.19", features = ["net"] }

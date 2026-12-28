@@ -19,6 +19,7 @@ APP_FEED_NSEFO=233.252.0.2:41002@127.0.0.1
 APP_FEED_BSECM=233.252.0.3:41003@127.0.0.1
 APP_FEED_BSEFO=233.252.0.4:41004@127.0.0.1
 APP_FEED_MCX=233.252.0.5:41005@127.0.0.1
+APP_FEED_NSECD=233.252.0.6:41006@127.0.0.1
 E
 
 # Systemd shares the root mount with containers. A machine without it cannot pass later mounts on.
@@ -70,7 +71,7 @@ import socket, time
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton("127.0.0.1"))
 while True:
-    for n in range(1, 6):
+    for n in range(1, 7):
         s.sendto(b"test packet", (f"233.252.0.{n}", 41000 + n))
     time.sleep(0.05)
 E
@@ -79,12 +80,12 @@ sender=$!
 step "all containers start and are healthy"
 if ! text=$(compose up -d --wait --wait-timeout 90 --no-build --quiet-pull 2>&1); then echo "$text"; exit 1; fi
 
-step "core receives all five segments"
-for segment in "NSE cash" "NSE F&O" "BSE cash" "BSE F&O" "MCX"; do expect core core "$segment prices +receiving"; done
+step "core receives all six segments"
+for segment in "NSE cash" "NSE F&O" "NSE currency" "BSE cash" "BSE F&O" "MCX"; do expect core core "$segment prices +receiving"; done
 
 step "every program reaches the others, and the web page shows them"
 for role in core intake web; do
-    expect web "$role" "ok +Database +connected, schema version 1"
+    expect web "$role" "ok +Database +connected, schema version 2"
     for other in core intake web; do
         [ "$role" = "$other" ] || expect "$other" "$role" "ok +Program $other +answers"
     done
