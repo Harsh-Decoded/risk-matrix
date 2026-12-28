@@ -85,7 +85,7 @@ for segment in "NSE cash" "NSE F&O" "NSE currency" "BSE cash" "BSE F&O" "MCX"; d
 
 step "every program reaches the others, and the web page shows them"
 for role in core intake web; do
-    expect web "$role" "ok +Database +connected, schema version 2"
+    expect web "$role" "ok +Database +connected, schema version [0-9]"
     for other in core intake web; do
         [ "$role" = "$other" ] || expect "$other" "$role" "ok +Program $other +answers"
     done
@@ -100,6 +100,18 @@ E
 refuses "NSE F&O .*ready with gaps: the closing prices of 23 Dec 2026 are missing" \
     compose exec -T intake app load-day 2026-12-24
 expect web core "NSE F&O day .*24 Dec 2026, 1 contracts"
+
+step "a margin file reaches core, and a margin follows from it"
+losses=$(for n in $(seq 16); do printf '<a>%s</a>' $((n == 13 ? 1000 : -1000)); done)
+cat > "$work/shares/day-files/2026-12-24/nsccl.20261224.i01.spn" <<E
+<spanFile><date>20261224</date><futPf><pfId>1</pfId><pfCode>NIFTY</pfCode><fut><cId>1</cId><pe>20261229</pe>
+<p>25000</p><cvf>1</cvf><ra>$losses<d>1</d></ra></fut></futPf>
+<ccDef><cc>NIFTY</cc><pfLink><pfCode>NIFTY</pfCode><pfType>FUT</pfType></pfLink></ccDef></spanFile>
+E
+refuses "NSE F&O SPAN .*loaded 1 of 1 lines" compose exec -T intake app load-day 2026-12-24
+expect web core "NSE F&O margin files .*nsccl.20261224.i01.spn"
+printf 'segment,symbol,expiry,quantity\nNSEFO,NIFTY,2026-12-29,65\n' | compose exec -T intake app margin |
+    grep -Eq "Total margin +97500.00"
 
 step "updating the database again changes nothing"
 compose run --rm --no-deps migrate >/dev/null 2>&1

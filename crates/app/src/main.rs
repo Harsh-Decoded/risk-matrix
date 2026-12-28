@@ -5,6 +5,8 @@ mod core;
 mod day;
 mod intake;
 mod load_day;
+mod margin_of;
+mod margins;
 mod migrate;
 mod node;
 mod order_systems;
@@ -44,6 +46,16 @@ enum Command {
         #[arg(long)]
         accept_doubtful: bool,
     },
+    /// Show the margin of a list of positions step by step. The list comes in on the standard input, in the form of
+    /// docs/templates/positions.csv
+    Margin {
+        /// For the next trading day, without what expires today
+        #[arg(long)]
+        tomorrow: bool,
+        /// With the day's first SPAN files, which the peak is calculated with, and not the newest
+        #[arg(long)]
+        first_file: bool,
+    },
     /// Bring the database schema up to date, then end
     Migrate,
     /// Show how the programs are doing, all of them or one
@@ -70,6 +82,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Status { role } => return Ok(status::print(&site, role).await),
         Command::Healthy { role } => return Ok(status::healthy(&site, role).await),
         Command::LoadDay { day, accept_doubtful } => return load_day::run(&site, day, accept_doubtful).await,
+        Command::Margin { tomorrow, first_file } => return margin_of::run(&site, tomorrow, first_file).await,
         _ => {}
     }
     logging::start(site.log_json);
@@ -82,7 +95,11 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Core => core::run(&site, stop).await?,
         Command::Intake => intake::run(&site, stop).await?,
         Command::Web => web::run(&site, stop).await?,
-        Command::Migrate | Command::Status { .. } | Command::Healthy { .. } | Command::LoadDay { .. } => {
+        Command::Migrate
+        | Command::Status { .. }
+        | Command::Healthy { .. }
+        | Command::LoadDay { .. }
+        | Command::Margin { .. } => {
             unreachable!("handled above")
         }
     }

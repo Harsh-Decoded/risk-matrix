@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 kernel.workspace = true
 positions.workspace = true
+margin.workspace = true
 reference.workspace = true
 flate2.workspace = true
 jiff.workspace = true

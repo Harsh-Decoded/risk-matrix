@@ -22,6 +22,7 @@ market-data = { path = "crates/modules/market-data" }
 positions = { path = "crates/modules/positions" }
 trades = { path = "crates/modules/trades" }
 reference = { path = "crates/modules/reference" }
+margin = { path = "crates/modules/margin" }
 day-cycle = { path = "crates/modules/day-cycle" }
 
 anyhow = "1.0.104"
@@ -33,6 +34,7 @@ hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 prost = "0.14.6"
 protox = "0.10.0"
+quick-xml = "0.42.0"
 rust_decimal = { version = "1.43.0", features = ["macros"] }
 serde_json = "1.0.157"
 sha2 = "0.11.1"

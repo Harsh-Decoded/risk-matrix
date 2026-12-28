@@ -4,5 +4,5 @@ mod adapters;
 mod application;
 mod domain;
 
-pub use application::load::{LoadError, load_day};
+pub use application::load::{LoadError, Places, load_day};
 pub use domain::report::{FileReport, Outcome, Report, SegmentReport};

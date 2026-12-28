@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail, ensure};
+use day_cycle::Places;
 use jiff::civil::Date;
 use kernel::State;
 use platform::db;
@@ -24,7 +25,9 @@ pub async fn run(site: &Installation, day: Date, accept_doubtful: bool) -> Resul
     ensure!(check.state == State::Ok, "the database {}", check.detail);
     let folder = site.paths.share(FOLDER);
     let mut db = pool.acquire().await.context("connecting to the database")?;
-    let report = day_cycle::load_day(&mut db, &folder, day, accept_doubtful, opening.as_ref()).await?;
+    let margin_files = site.paths.margin_files();
+    let places = Places { folder: &folder, margin_files: &margin_files, opening: opening.as_ref() };
+    let report = day_cycle::load_day(&mut db, &places, day, accept_doubtful).await?;
     print!("{report}");
     Ok(if report.is_good() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

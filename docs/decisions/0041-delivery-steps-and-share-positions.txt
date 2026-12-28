@@ -1,0 +1,22 @@
+DECISION 0041: Steps of the delivery margin, and which share positions pay cash margin
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+Bought stock options in the money pay 25, 20, 40, 60 and 80 % of the share's cash margin on the five trading days before
+expiry, and 100 % on the expiry day. It is shown apart and is in no total.
+Cash margin is asked for the client's whole open position in a share, carried in or traded today.
+
+OPTIONS CONSIDERED:
+Delivery margin of 10, 25, 45 and 70 % on four days, counted in the total. Cash margin on today's trades only.
+
+WHY:
+The desk works with these figures. The whole position shows the most that can be at risk.
+
+CONSEQUENCES:
+The first step is higher than the second. That is on purpose, so nobody should put it in order.
+The cash margin is higher than the exchange's for a client who has paid for their shares.
+
+REVISIT WHEN:
+A margin statement of the clearing corporation shows other steps (Q-40).

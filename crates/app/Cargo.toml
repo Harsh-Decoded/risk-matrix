@@ -14,6 +14,7 @@ kernel.workspace = true
 platform.workspace = true
 rpc.workspace = true
 market-data.workspace = true
+margin.workspace = true
 reference.workspace = true
 positions.workspace = true
 trades.workspace = true
