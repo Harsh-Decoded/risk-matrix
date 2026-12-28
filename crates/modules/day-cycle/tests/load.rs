@@ -756,4 +756,5 @@ async fn o4_a_contract_that_has_expired_is_booked_at_the_prices_of_its_last_day(
     let opening = read_opening(&mut pool.acquire().await.unwrap(), TUESDAY).await.unwrap().unwrap();
     assert_eq!(opening.lines, []);
     assert_eq!((opening.booked[0].client.as_str(), opening.booked[0].amount), ("C1", dec!(5850)), "65 × 100 less 650");
+    assert_eq!(opening.booked[0].segment, Some(NseFo));
 }

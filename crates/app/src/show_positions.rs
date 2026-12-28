@@ -25,9 +25,17 @@ pub fn source(positions: Arc<Positions>) -> PositionSource {
 
 fn answer(live: &Live, code: &str) -> Result<FindClientResponse, String> {
     let (code, day) = (&*code.trim().to_uppercase(), live.day().to_string());
+    let missing_sources = live.book().missing_sources.clone();
     let Some(client) = live.client(code) else {
         let account = account_total(live, code).ok_or_else(|| format!("nothing is known of {code} today"))?;
-        return Ok(FindClientResponse { day, complete: true, totals: vec![account], ..FindClientResponse::default() });
+        let totals = vec![account];
+        return Ok(FindClientResponse {
+            day,
+            complete: true,
+            totals,
+            missing_sources,
+            ..FindClientResponse::default()
+        });
     };
     let name = &*client.client;
     let totals = live.totals_of(name).into_iter().map(|(of, t)| total(live.snapshot(), of, t));
@@ -37,6 +45,7 @@ fn answer(live: &Live, code: &str) -> Result<FindClientResponse, String> {
         day,
         pending: client.pending,
         complete: client.complete,
+        missing_sources,
         positions: live.positions_of(name).iter().map(position).collect(),
         totals: totals.chain(account.and_then(|a| account_total(live, a))).collect(),
         booked: live
@@ -131,6 +140,10 @@ fn text(answer: &FindClientResponse) -> String {
         Some(client) => format!("Client {client}, {day}\n"),
         None => format!("{day}\n"),
     };
+    if !answer.missing_sources.is_empty() {
+        let sources = answer.missing_sources.join(", ");
+        out += &format!("Trades can be missing: the file of {sources} cannot be read, see the command status.\n");
+    }
     if answer.client.is_some() {
         if answer.pending {
             out += "No client in the list has this code.\n";
@@ -238,7 +251,7 @@ mod tests {
     use kernel::Segment;
     use positions::{Opening, OpeningLine};
     use reference::{Client, ClientStatus, ClosingPrices, Contract, DayState, SegmentDay, Terms};
-    use reference::{Underlying, UnderlyingKind};
+    use reference::{TradeId, Underlying, UnderlyingKind};
     use rust_decimal::{Decimal, dec};
     use trades::{Side, Standing, TradeChange};
 
@@ -270,7 +283,7 @@ mod tests {
             status: ClientStatus::Open,
             pan: None,
             broker_account: Some("A1".into()),
-            trade_ids: vec!["T1".into()],
+            trade_ids: vec![TradeId::everywhere("T1")],
         };
         let underlying = Underlying { kind: UnderlyingKind::Share, symbol: "XYZ".into(), isin: None };
         let day = Arc::new(Snapshot {
@@ -282,7 +295,12 @@ mod tests {
         let opening = Opening {
             day: today,
             lines: vec![OpeningLine { client: "C1".into(), contract: 1, quantity: 100, cost: dec!(19000) }],
-            booked: vec![positions::Booked { client: "C1".into(), contract: "OLD".into(), amount: dec!(5) }],
+            booked: vec![positions::Booked {
+                client: "C1".into(),
+                segment: None,
+                contract: "OLD".into(),
+                amount: dec!(5),
+            }],
             unrecognised: vec![],
         };
         let trade = |id, trade_id: &str, side, quantity, price| TradeChange {
@@ -301,7 +319,7 @@ mod tests {
             trade(2, "T1", Side::Sell, 30, dec!(207)),
             trade(3, "T9", Side::Buy, 10, dec!(201)),
         ];
-        Live::new(day, &opening, &trades, &[], None)
+        Live::new(day, &opening, &trades, &trades::Gaps::default(), None)
     }
 
     #[test]
@@ -332,6 +350,16 @@ mod tests {
         let answer = answer(&live(), "T9").unwrap();
         assert_eq!((answer.client.as_deref(), answer.pending), (Some("T9"), true));
         assert!(text(&answer).contains("No client in the list has this code."));
+    }
+
+    #[test]
+    fn e1_a_source_that_cannot_be_read_is_named_for_everybody() {
+        let mut live = live();
+        live.apply(&[], &trades::Gaps { sources: vec!["One".into()], ..trades::Gaps::default() });
+        for code in ["C1", "A1"] {
+            let text = text(&answer(&live, code).unwrap());
+            assert!(text.contains("\nTrades can be missing: the file of One cannot be read"), "{text}");
+        }
     }
 
     #[test]

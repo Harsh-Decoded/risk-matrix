@@ -9,6 +9,7 @@ use market_data::{Greeks, Mark, Market, News, Quote, VolatilityFrom};
 use positions::{Live, Opening, OpeningLine, TotalOf};
 use reference::{Client, ClientStatus, ClosingPrices, Contract, DayState, Identity, SegmentDay, Side, Snapshot, Terms};
 use rust_decimal::Decimal;
+use trades::Gaps;
 
 const CLIENTS: i64 = 500;
 const CONTRACTS: i64 = 5_000;
@@ -64,7 +65,7 @@ fn a4_one_price_in_twenty_reaches_every_total_of_50_000_positions_within_50_mill
     });
     let opening = Opening { day, lines: lines.collect(), booked: vec![], unrecognised: vec![] };
     let started = Instant::now();
-    let mut live = Live::new(Arc::clone(&snapshot), &opening, &[], &[], None);
+    let mut live = Live::new(Arc::clone(&snapshot), &opening, &[], &Gaps::default(), None);
     println!("{} positions built in {:?}", live.len(), started.elapsed());
     assert_eq!(live.len(), POSITIONS as usize);
 

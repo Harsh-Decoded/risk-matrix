@@ -66,7 +66,7 @@ impl<'f> Matching<'f> {
 
     pub fn open(&self, lines: &[BrokerLine]) -> Opened {
         let mut held: BTreeMap<(&str, i64), (i64, Decimal)> = BTreeMap::new();
-        let mut booked: BTreeMap<(&str, String), Decimal> = BTreeMap::new();
+        let mut booked: BTreeMap<(&str, String), (Option<Segment>, Decimal)> = BTreeMap::new();
         let mut taken_as: BTreeMap<String, String> = BTreeMap::new();
         let mut out = Opened::default();
         for line in lines {
@@ -79,7 +79,8 @@ impl<'f> Matching<'f> {
                     }
                     Found::Expired(contract) => {
                         let gain = self.gain(line, contract)?;
-                        *booked.entry((&line.client, line.contract.to_string())).or_default() += gain;
+                        let sum = booked.entry((&line.client, line.contract.to_string())).or_default();
+                        *sum = (contract.map(|(segment, _)| segment), sum.1 + gain);
                         return Ok(());
                     }
                 };
@@ -101,8 +102,9 @@ impl<'f> Matching<'f> {
             cost: cost.round_dp(DECIMALS),
         };
         out.lines = held.into_iter().map(opening).collect();
-        let gain = |((client, contract), amount): ((&str, String), Decimal)| Booked {
+        let gain = |((client, contract), (segment, amount)): ((&str, String), (_, Decimal))| Booked {
             client: client.into(),
+            segment,
             contract,
             amount: amount.round_dp(DECIMALS),
         };
@@ -388,6 +390,10 @@ mod tests {
             opened.booked.first().map(|b| b.amount).ok_or_else(|| opened.left_out[0].reason.clone())
         };
         assert_eq!(gain("C1,INDEX,,DEC 24 2026,,,10,900,,"), Ok(dec!(100)), "10 × 100 less the 900 it cost");
+        assert_eq!(
+            open(vec![], expired(), &["C1,INDEX,,DEC 24 2026,,,10,900,,"]).booked[0].segment,
+            Some(Segment::NseFo)
+        );
         assert_eq!(gain("C1,INDEX,,DEC 24 2026,250,CE,,,10,40"), Ok(dec!(-60)), "sold for 40, and 10 × 10 to pay");
         assert_eq!(gain("C1,NOBODY,,DEC 24 2026,,,5,100,5,130"), Ok(dec!(30)), "closed before it ended");
         let reason = |what: &str| Err(format!("it expired on 24 Dec 2026, and {what}"));

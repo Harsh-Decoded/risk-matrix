@@ -36,8 +36,8 @@ P-3.4 | Book, price rule, MTM, totals | done | agent | 2026-12-28 | 2026-12-28 |
 P-3.5 | Status lines and the two commands | done | agent | 2026-12-28 | 2026-12-28 | docs/runbooks/trades-and-positions.md
 P-3.6 | One real day against the broker's figures | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-30
 P-3.8 | For the margins: only a real correction restates a client; a missing file of an order system marks the book |
-        in progress | agent | 2026-12-28 | 2026-12-28 | rule E5 of the P-4 brief
-P-3.7 | One trade ID for two clients in different segments | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-31
+        done | agent | 2026-12-28 | 2026-12-28 | rule E5 of the P-4 brief
+P-3.7 | One trade ID for two clients in different segments | done | agent | 2026-12-28 | 2026-12-28 | decision 0031
 P-4   | Margin | in progress | agent | 2026-12-28 | 2026-12-28 | .agent/briefs/P-4_MARGIN.txt
 P-4.1 | SPAN files and the SPAN calculation | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/margin
 P-4.2 | Exposure, cash and delivery margins | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/margin

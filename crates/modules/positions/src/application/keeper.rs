@@ -120,8 +120,8 @@ impl Keeper {
         if let Some(basis) = same {
             if basis.change != change && load.is_some() {
                 let new = trades::changes(&mut tx, day, basis.change).await?;
-                let waiting = trades::waiting(&mut tx, day).await?;
-                self.positions.change(|live| live.apply(&new, &waiting));
+                let gaps = trades::gaps(&mut tx, day).await?;
+                self.positions.change(|live| live.apply(&new, &gaps));
                 self.positions.publish();
             }
             basis.change = change;
@@ -131,11 +131,11 @@ impl Keeper {
             None => None,
             Some(opening) => {
                 let trades = trades::changes(&mut tx, day, 0).await?;
-                let waiting = trades::waiting(&mut tx, day).await?;
+                let gaps = trades::gaps(&mut tx, day).await?;
                 let (positions, market) = (Arc::clone(&self.positions), Arc::clone(market));
                 let build = move || {
                     let before = positions.live.read().unwrap_or_else(PoisonError::into_inner);
-                    let mut live = Live::new(Arc::clone(market.day()), &opening, &trades, &waiting, before.as_ref());
+                    let mut live = Live::new(Arc::clone(market.day()), &opening, &trades, &gaps, before.as_ref());
                     live.revalue(&market);
                     live
                 };

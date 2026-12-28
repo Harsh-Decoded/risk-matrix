@@ -11,7 +11,7 @@ Underlying        What a contract depends on: an index, a share, a commodity or 
 Contract file     The exchange's list of contracts for a day (contract master).
 Closing prices    The exchange's file of closing and settlement prices of a day (bhavcopy).
 Broker account    An account that groups clients under a parent broker or the firm's own account.
-Trade ID          The code under which a client's trades arrive.
+Trade ID          The code under which a client's trades arrive. It can be one client's in one segment and another's elsewhere.
 PAN               The Indian tax number of a person or company. Personal data.
 OMS               Order management system: where dealers and clients send orders, and which writes the trades into files.
 OMS source        One kind of file of one order system, for one segment. The desk describes each in oms-sources.txt.

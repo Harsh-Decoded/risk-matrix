@@ -2,7 +2,7 @@
 
 use super::table::Table;
 use super::{FileProblem, Lines, bad};
-use crate::domain::client::{BrokerAccount, Client, ClientStatus, Pan};
+use crate::domain::client::{BrokerAccount, Client, ClientStatus, Pan, TradeId};
 
 /// Codes are compared as they stand, so they are kept in one form.
 fn code(text: &str) -> String {
@@ -25,6 +25,16 @@ pub fn broker_accounts(bytes: &[u8]) -> Result<Lines<BrokerAccount>, FileProblem
     }))
 }
 
+/// `T1`, or `MCX:T1` for an ID that is the client's in this segment only. `None` when there is no such segment.
+fn trade_id(text: &str) -> Option<TradeId> {
+    let text = code(text);
+    let (segment, id) = match text.split_once(':') {
+        Some((segment, id)) => (Some(segment.parse().ok()?), id),
+        None => (None, text.as_str()),
+    };
+    (!id.is_empty()).then(|| TradeId { id: id.into(), segment })
+}
+
 /// Several trade IDs stand in one field, with a space or a semicolon between them.
 pub fn clients(bytes: &[u8]) -> Result<Lines<Client>, FileProblem> {
     let t = Table::named(bytes)?;
@@ -41,14 +51,15 @@ pub fn clients(bytes: &[u8]) -> Result<Lines<Client>, FileProblem> {
             Some(found) => found,
             None => None,
         };
-        let ids = row.text(trade_ids).unwrap_or("").split([' ', ';', ',']).filter(|i| !i.is_empty()).map(code);
+        let ids = row.text(trade_ids).unwrap_or("").split([' ', ';', ',']).filter(|i| !i.is_empty()).map(trade_id);
+        let Some(trade_ids) = ids.collect() else { return bad("a trade ID names a segment that does not exist") };
         Ok(Client {
             code: code(row.need(own_code, "the code")?),
             name: row.need(name, "the name")?.into(),
             status,
             pan,
             broker_account: row.text(account).map(code),
-            trade_ids: ids.collect(),
+            trade_ids,
         })
     }))
 }
@@ -77,15 +88,20 @@ mod tests {
                     C2,Second Client,open,,b1,T3\n\
                     C3,Third Client,closed,,,\n\
                     C4,Fourth Client,open,ABCDE12345,,T4\n\
-                    C5,Fifth Client,pending,,,T5\n";
+                    C5,Fifth Client,pending,,,T5\n\
+                    C6,Sixth Client,open,,B1,t1 mcx:t1 NSEFO:T6\n\
+                    C7,Seventh Client,open,,B1,XYZ:T7\n";
         let lines = clients(text.as_bytes()).unwrap();
         let first = &lines.good[0];
         assert_eq!((first.code.as_str(), first.status), ("C1", ClientStatus::Open));
-        assert_eq!(first.trade_ids, ["T1", "T2"]);
+        assert_eq!(first.trade_ids, [TradeId::everywhere("T1"), TradeId::everywhere("T2")]);
+        let ids: Vec<String> = lines.good[3].trade_ids.iter().map(ToString::to_string).collect();
+        assert_eq!(ids, ["T1", "T1 in MCX", "T6 in NSE F&O"]);
         assert_eq!(lines.good[1].broker_account.as_deref(), Some("B1"));
         assert_eq!(lines.good[2].status, ClientStatus::Closed);
         let reasons: Vec<&str> = lines.bad.reasons().map(|(r, _)| r).collect();
-        assert_eq!(reasons, ["the PAN is not valid", "the status is neither open nor closed"]);
+        let unknown_segment = "a trade ID names a segment that does not exist";
+        assert_eq!(reasons, [unknown_segment, "the PAN is not valid", "the status is neither open nor closed"]);
     }
 
     #[test]

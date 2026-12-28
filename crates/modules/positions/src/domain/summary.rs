@@ -1,6 +1,6 @@
 //! How the positions stand as a whole, in words for the status page.
 
-use std::sync::Arc;
+use std::fmt::Display;
 
 use jiff::civil::Date;
 use kernel::{Check, State};
@@ -24,6 +24,11 @@ pub fn checks(live: &Live) -> Vec<Check> {
     let mut warn = |name: &str, detail: Option<String>| {
         out.extend(detail.map(|detail| Check::new(name, State::Warning, detail)));
     };
+    let sources: Vec<_> = live.book().missing_sources.iter().collect();
+    warn(
+        "Missing trades",
+        some(&sources, "the files of these OMS sources cannot be read, so all positions are uncertain"),
+    );
     warn("Codes without a client", some(&names(|c| c.pending), "no client in the list has them"));
     warn("Incomplete clients", some(&names(|c| !c.complete), "some of their lines have no contract that is known"));
     let in_doubt = live.in_doubt();
@@ -37,8 +42,8 @@ pub fn no_opening(day: Date) -> Check {
     Check::new(PART, State::Warning, detail)
 }
 
-fn some(names: &[&Arc<str>], what: &str) -> Option<String> {
-    let first = names.iter().take(SOME).map(|n| &***n).collect::<Vec<_>>().join(", ");
+fn some(names: &[impl Display], what: &str) -> Option<String> {
+    let first = names.iter().take(SOME).map(ToString::to_string).collect::<Vec<_>>().join(", ");
     match names.len() {
         0 => None,
         n if n > SOME => Some(format!("{first} and {} more: {what}", n - SOME)),
@@ -48,6 +53,8 @@ fn some(names: &[&Arc<str>], what: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]

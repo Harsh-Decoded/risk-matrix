@@ -179,6 +179,31 @@ async fn t7_a_line_that_waits_for_its_contract_marks_the_client_at_once(db: PgPo
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn e1_a_source_without_a_file_makes_every_position_uncertain_until_it_is_there(db: PgPool) {
+    let mut desk = Desk::new(db).await;
+    desk.open(&[("C1", 10)]).await;
+    let mut keeper = Keeper::new(desk.db.clone());
+    let mut book = keeper.positions().book();
+    desk.step(&mut keeper).await;
+    assert!(book.borrow_and_update().as_ref().unwrap().missing_sources.is_empty());
+
+    let finder = Arc::new(Finder::new(Arc::clone(desk.market.day())));
+    desk.follower.step(Some(&finder), desk.now).await;
+    let checks = desk.step(&mut keeper).await;
+    let missing = checks.iter().find(|c| c.name == "Missing trades").unwrap();
+    assert_eq!(missing.state, State::Warning);
+    assert!(missing.detail.starts_with("One: "), "{missing:?}");
+    assert!(book.has_changed().unwrap());
+    assert_eq!(book.borrow_and_update().as_ref().unwrap().missing_sources, ["One"]);
+
+    desk.trades("").await;
+    let checks = desk.step(&mut keeper).await;
+    assert!(checks.iter().all(|c| c.name != "Missing trades"), "{checks:?}");
+    assert!(book.borrow_and_update().as_ref().unwrap().missing_sources.is_empty());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn o5_a_corrected_opening_file_takes_the_place_of_the_earlier_one(db: PgPool) {
     let mut desk = Desk::new(db).await;
     desk.open(&[("C1", 10), ("C2", 1)]).await;

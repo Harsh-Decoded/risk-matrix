@@ -57,8 +57,11 @@ impl ClientBook {
 pub struct Book {
     /// The version of the day snapshot that the contracts come from.
     pub snapshot: i64,
-    /// Rises with every change of a quantity.
+    /// Rises with every change of a quantity, and of what is known to be missing.
     pub number: u64,
+    /// The order systems whose trades cannot be read although their segment has opened. Nobody can say whose trades
+    /// those are, so nobody's positions are certain while there is one.
+    pub missing_sources: Vec<String>,
     /// Sorted by client.
     pub clients: Vec<Arc<ClientBook>>,
 }
@@ -75,7 +78,7 @@ impl Book {
             })
             .collect();
         clients.sort_by(|a, b| a.client.cmp(&b.client));
-        Self { snapshot, number: 1, clients }
+        Self { snapshot, number: 1, missing_sources: Vec::new(), clients }
     }
 
     pub fn client(&self, code: &str) -> Option<&Arc<ClientBook>> {

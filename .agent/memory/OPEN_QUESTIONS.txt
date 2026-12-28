@@ -11,12 +11,13 @@ Q-20 | 2026-12-28 | One recorded session of every exchange line, with the closin
        see decision 0024 | - | open, blocks P-2.10; needs the Linux server | - | - | -
 Q-30 | 2026-12-28 | Which OMS sources are in use, with a few sample lines of each, one opening file of the broker, and the
        figures of one client to compare with? Client codes masked, not through GitHub | - | open, blocks P-3.6 | - | - | -
-Q-31 | 2026-12-28 | May one trade ID belong to two clients when they use it in different segments? Rule R13 of the brief of
-       phase 1 refuses it | yes; no, as R13 says | open, blocks P-3.7; R13 applies until answered | - | - | -
 Q-40 | 2026-12-28 | The margin files of one real trading day, and the clearing corporation's margin statement for a few
        clients of that day | - | open, blocks P-4.7 | - | - | -
 
 ANSWERED
+Q-31 | 2026-12-28 | May one trade ID belong to two clients when they use it in different segments? Rule R13 of the brief of
+       phase 1 refused it | yes; no, as R13 says | taken as recommended, the owner can still change it | yes, and still
+       refused within one segment | 2026-12-28 | 0031
 Q-3  | 2026-12-28 | How are logs written, kept and read (standard 8.0)? | choice C8 of the brief of phase 2; an outside log
        service | answered | as proposed | 2026-12-28 | 0020
 Q-4  | 2026-12-28 | May a bot open a pull request each week for newer libraries (standard 7.4)? | yes; no, by hand |

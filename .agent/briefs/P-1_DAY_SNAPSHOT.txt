@@ -38,7 +38,8 @@ R11 A price that is missing stays missing. It is never stored as zero.
 RULES: CLIENTS
 R12 A client has a code, a name, a status (open, pending, closed), one or more trade IDs, and either their own PAN or a
     parent broker account, never both.
-R13 A PAN and a trade ID each belong to one client or broker account only.
+R13 A PAN belongs to one client or broker account only. A trade ID belongs to one client in each segment: the list can give
+    it to one client in a named segment and to another one everywhere else (decision 0031).
 R14 PANs are never written to logs. Messages show only the last four characters.
 
 WHEN SOMETHING GOES WRONG
@@ -52,7 +53,8 @@ E6  Fewer than half the lines of the last file, or more than 1 line in 100 unrea
 E7  A corrected file: loading again replaces the old data in one step.
 E8  The server stops in the middle of a load: nothing of the unfinished file is kept.
 E9  The holiday list for the year is not loaded: weekdays count as open, with a warning on every load.
-E10 Two clients have the same PAN or trade ID: the client list is refused, and the message names both client codes.
+E10 Two clients have the same PAN, or the same trade ID in the same segment: the client list is refused, and the message
+    names both client codes.
 
 OUT OF SCOPE
 Downloads and the schedule (phase 7); live prices and trading hours (phase 2); opening positions and trades (phase 3); all

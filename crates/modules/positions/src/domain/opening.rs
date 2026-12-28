@@ -1,6 +1,7 @@
 //! What the clients brought into the day, from the broker's file.
 
 use jiff::civil::Date;
+use kernel::Segment;
 use rust_decimal::Decimal;
 
 /// One contract of one client. A line without a quantity stays: its gain belongs to the month.
@@ -19,6 +20,8 @@ pub struct OpeningLine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Booked {
     pub client: String,
+    /// Empty when nobody knows the contract any more.
+    pub segment: Option<Segment>,
     /// In words, because the contract is no longer listed.
     pub contract: String,
     /// In rupees.

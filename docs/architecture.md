@@ -148,8 +148,11 @@ flowchart LR
 - **Only what a change touches is calculated again.** The old figures of a position are taken out of its totals and the new
   ones put in. Once a minute everything is added up from the beginning, and a difference is corrected and reported.
 - **One price rule.** `valuation_price` says what a contract is valued at, and positions, margin and limits all use it.
+- **What is missing is known.** Intake writes down whether it can read each order system. While one cannot be read although
+  its segment has opened, the book names it, because the missing trades can be anybody's.
 - **Readers get finished books.** A `Book` never changes. A new quantity gives a new one, in which the clients that did not
-  change are the same objects, so a reader sees at once whose figures it has to renew.
+  change are the same objects, so a reader sees at once whose figures it has to renew. A client's `restated` number rises
+  only when the past of that client was corrected, not when a trade came on top.
 
 How to describe the files and what the status page says about them:
 [runbooks/trades-and-positions.md](runbooks/trades-and-positions.md).

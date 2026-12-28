@@ -24,6 +24,17 @@ shares/day-files/
   2026-12-29/                 the files of this trading day
 ```
 
+## Clients
+
+`docs/templates/clients.csv` shows the columns. A client has a PAN of its own or belongs to a broker account, never both.
+The last column lists the IDs that its trades arrive under, with a space between them:
+
+- `C001`: every trade under this ID is the client's.
+- `MCX:C001`: only the trades on MCX are. This way two clients can have the same ID in different segments. An ID without
+  a segment then stands for all the others. The segments are `NSECM`, `NSEFO`, `NSECD`, `BSECM`, `BSEFO` and `MCX`.
+
+A list in which two clients have the same ID in the same segment is refused, because nobody could say whose the trades are.
+
 ## Files of a day
 
 Files keep the names the exchanges give them. `.gz` and `.zip` need no unpacking.

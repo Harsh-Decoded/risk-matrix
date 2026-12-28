@@ -27,6 +27,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Opening positions from the broker's file, loaded with the day.
 - Live positions with MTM of the day, of today's trades and of the month, cost, value, exposure and Greeks, and their totals
   per client, segment, kind, underlying and broker account.
+- Positions are marked as uncertain while the file of an order system cannot be read although its segment has opened.
+- Two clients can have the same trade ID in different segments: `MCX:C001` in the client list is the ID on MCX only.
 - `positions` prints what a client holds and gained, and `left-out` every line that did not become a trade or a position.
 - One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.

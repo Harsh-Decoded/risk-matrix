@@ -1,6 +1,7 @@
 //! The opening positions in PostgreSQL.
 
 use jiff::civil::Date;
+use kernel::Segment;
 use rust_decimal::Decimal;
 use sqlx::PgConnection;
 
@@ -31,11 +32,12 @@ pub async fn store_opening(db: &mut PgConnection, day: Date, opened: &Opened) ->
     .execute(&mut *db)
     .await?;
     sqlx::query(
-        "INSERT INTO positions.opening_booked (trading_day, client, contract, amount)
-         SELECT $1::date, n.* FROM unnest($2::text[], $3::text[], $4::numeric[]) n",
+        "INSERT INTO positions.opening_booked (trading_day, client, segment, contract, amount)
+         SELECT $1::date, n.* FROM unnest($2::text[], $3::text[], $4::text[], $5::numeric[]) n",
     )
     .bind(&day)
     .bind(opened.booked.iter().map(|b| b.client.as_str()).collect::<Vec<_>>())
+    .bind(opened.booked.iter().map(|b| b.segment.map(Segment::code)).collect::<Vec<_>>())
     .bind(opened.booked.iter().map(|b| b.contract.as_str()).collect::<Vec<_>>())
     .bind(opened.booked.iter().map(|b| b.amount).collect::<Vec<_>>())
     .execute(&mut *db)
@@ -75,8 +77,8 @@ pub async fn read_opening(db: &mut PgConnection, day: Date) -> Result<Option<Ope
     .bind(&of)
     .fetch_all(&mut *db)
     .await?;
-    let booked: Vec<(String, String, Decimal)> = sqlx::query_as(
-        "SELECT client, contract, amount FROM positions.opening_booked
+    let booked: Vec<(String, Option<String>, String, Decimal)> = sqlx::query_as(
+        "SELECT client, segment, contract, amount FROM positions.opening_booked
          WHERE trading_day = $1::date ORDER BY client COLLATE \"C\", contract COLLATE \"C\"",
     )
     .bind(&of)
@@ -88,11 +90,14 @@ pub async fn read_opening(db: &mut PgConnection, day: Date) -> Result<Option<Ope
             .fetch_all(&mut *db)
             .await?;
     let line = |(client, contract, quantity, cost)| OpeningLine { client, contract, quantity, cost };
-    let gain = |(client, contract, amount)| Booked { client, contract, amount };
+    let gain = |(client, segment, contract, amount): (_, Option<String>, _, _)| {
+        let segment = segment.map(|code| code.parse()).transpose().map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+        Ok(Booked { client, segment, contract, amount })
+    };
     Ok(Some(Opening {
         day,
         lines: lines.into_iter().map(line).collect(),
-        booked: booked.into_iter().map(gain).collect(),
+        booked: booked.into_iter().map(gain).collect::<Result<_, sqlx::Error>>()?,
         unrecognised,
     }))
 }

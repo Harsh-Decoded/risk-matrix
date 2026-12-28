@@ -20,6 +20,7 @@ NO. | DATE | TITLE | STATUS
 0023 | 2026-12-28 | MCX's list of messages stays outside the repository | accepted
 0024 | 2026-12-28 | What a line says before 09:00 is about the day before | accepted
 0030 | 2026-12-28 | The choices of phase 3, positions and MTM | accepted
+0031 | 2026-12-28 | Two clients can have the same trade ID in different segments | accepted
 0040 | 2026-12-28 | The peak and the end of the day use the day's first SPAN file | accepted
 0041 | 2026-12-28 | Steps of the delivery margin, and which share positions pay cash margin | accepted
 0042 | 2026-12-28 | Margins of NSE and BSE are calculated apart, then added | accepted

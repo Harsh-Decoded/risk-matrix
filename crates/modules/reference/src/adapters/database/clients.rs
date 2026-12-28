@@ -2,11 +2,12 @@
 
 use std::collections::HashSet;
 
+use kernel::Segment;
 use sqlx::PgConnection;
 
-use super::codes::Code;
+use super::codes::{self, Code};
 use super::{StoreError, unexpected};
-use crate::domain::client::{BrokerAccount, Client, ClientStatus, Pan, problems};
+use crate::domain::client::{BrokerAccount, Client, ClientStatus, Pan, TradeId, problems};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClientsStored {
@@ -66,16 +67,24 @@ pub(super) async fn read_clients(db: &mut PgConnection) -> Result<Vec<Client>, s
         pan: Option<String>,
         broker_account: Option<String>,
         trade_ids: Vec<String>,
+        /// Of each trade ID, in the same order.
+        segments: Vec<Option<String>>,
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT c.code, c.name, c.status::text, c.pan, a.code AS broker_account,
                 ARRAY(SELECT t.trade_id FROM reference.client_trade_id t WHERE t.client_id = c.id
-                      ORDER BY t.trade_id) AS trade_ids
+                      ORDER BY t.trade_id, t.segment) AS trade_ids,
+                ARRAY(SELECT t.segment::text FROM reference.client_trade_id t WHERE t.client_id = c.id
+                      ORDER BY t.trade_id, t.segment) AS segments
          FROM reference.client c LEFT JOIN reference.broker_account a ON a.id = c.broker_account_id
          ORDER BY c.code",
     )
     .fetch_all(db)
     .await?;
+    let trade_id = |(id, segment): (String, Option<String>)| {
+        let segment = segment.map(|code| codes::segment(&code)).transpose()?;
+        Ok(TradeId { id, segment })
+    };
     rows.into_iter()
         .map(|r| {
             Ok(Client {
@@ -84,7 +93,7 @@ pub(super) async fn read_clients(db: &mut PgConnection) -> Result<Vec<Client>, s
                 status: ClientStatus::from_code(&r.status)?,
                 pan: r.pan.as_deref().map(to_pan).transpose()?,
                 broker_account: r.broker_account,
-                trade_ids: r.trade_ids,
+                trade_ids: r.trade_ids.into_iter().zip(r.segments).map(trade_id).collect::<Result<_, sqlx::Error>>()?,
             })
         })
         .collect()
@@ -132,25 +141,31 @@ async fn write_clients(db: &mut PgConnection, clients: &[Client]) -> Result<(), 
 }
 
 async fn write_trade_ids(db: &mut PgConnection, clients: &[Client]) -> Result<(), sqlx::Error> {
-    let (ids, codes): (Vec<&str>, Vec<&str>) =
-        clients.iter().flat_map(|c| c.trade_ids.iter().map(|id| (id.as_str(), c.code.as_str()))).unzip();
+    let all = || clients.iter().flat_map(|c| c.trade_ids.iter().map(move |t| (c, t)));
+    let ids: Vec<&str> = all().map(|(_, t)| t.id.as_str()).collect();
+    let segments: Vec<Option<&str>> = all().map(|(_, t)| t.segment.map(Segment::code)).collect();
     sqlx::query(
         "DELETE FROM reference.client_trade_id t USING reference.client c
-         WHERE c.id = t.client_id AND c.code = ANY ($1) AND NOT t.trade_id = ANY ($2)",
+         WHERE c.id = t.client_id AND c.code = ANY ($1) AND NOT EXISTS (
+             SELECT 1 FROM unnest($2::text[], $3::text[]) n (trade_id, segment)
+             WHERE n.trade_id = t.trade_id AND n.segment IS NOT DISTINCT FROM t.segment::text)",
     )
     .bind(clients.iter().map(|c| c.code.as_str()).collect::<Vec<_>>())
     .bind(&ids)
+    .bind(&segments)
     .execute(&mut *db)
     .await?;
     sqlx::query(
-        "INSERT INTO reference.client_trade_id AS t (trade_id, client_id)
-         SELECT n.trade_id, c.id FROM unnest($1::text[], $2::text[]) n (trade_id, code)
+        "INSERT INTO reference.client_trade_id AS t (trade_id, segment, client_id)
+         SELECT n.trade_id, n.segment, c.id
+         FROM unnest($1::text[], $2::text[]::reference.segment[], $3::text[]) n (trade_id, segment, code)
          JOIN reference.client c ON c.code = n.code
-         ON CONFLICT (trade_id) DO UPDATE SET client_id = excluded.client_id, updated_at = now()
+         ON CONFLICT (trade_id, segment) DO UPDATE SET client_id = excluded.client_id, updated_at = now()
          WHERE t.client_id <> excluded.client_id",
     )
     .bind(&ids)
-    .bind(&codes)
+    .bind(&segments)
+    .bind(all().map(|(c, _)| c.code.as_str()).collect::<Vec<_>>())
     .execute(&mut *db)
     .await?;
     Ok(())

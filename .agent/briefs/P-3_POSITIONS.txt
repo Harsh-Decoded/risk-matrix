@@ -42,7 +42,8 @@ T4  A line without an exchange trade number is recognised by its file and line o
 T5  When an OMS writes its file again, the file is read again from the start. Trades that are no longer in it stop counting
     and are marked as replaced. Nothing is deleted.
 T6  A trade ID that no client has opens a pending client, so the position is visible at once. When the client list names the
-    owner, the trades move to that client.
+    owner, the trades move to that client. If two clients have the ID in different segments, the segment of the contract
+    decides (decision 0031). A line whose segment is not known makes each of them uncertain.
 T7  A line whose contract is unknown is tried again after each newer day load.
 T8  Trades are saved before they count. After a restart nothing is lost and nothing counts twice.
 T9  A trade whose time is missing or cannot be read still counts. The status page gives the number of such trades.
@@ -82,7 +83,8 @@ Net 120. MTM of the day +1,210, of today's trades +210, of the month +2,210. Exp
 
 WHEN SOMETHING GOES WRONG
 E1  An OMS file is not there or cannot be opened: the status page names the source and the reason. The others go on, and the
-    file is tried again every second.
+    file is tried again every second. Once the segment has opened, all positions are marked as uncertain until the file can
+    be read, because nobody knows whose trades are missing.
 E2  No new trade from a source for a while: the status page shows the time of its last trade.
 E3  A line cannot be read: it is listed as left out, and the lines after it go on.
 E4  Two sources report the same trade with another client, quantity or price: the first counts, the difference is listed.

@@ -271,7 +271,7 @@ fn client(code: &str, pan: Option<&str>, account: Option<&str>, ids: &[&str]) ->
         status: ClientStatus::Open,
         pan: pan.map(|p| Pan::new(p).unwrap()),
         broker_account: account.map(String::from),
-        trade_ids: ids.iter().map(|i| i.to_string()).collect(),
+        trade_ids: ids.iter().map(|i| TradeId::everywhere(i)).collect(),
     }
 }
 
@@ -293,7 +293,9 @@ async fn client_lists_are_stored_together_or_not_at_all(pool: PgPool) {
     assert_eq!((day.clients.as_slice(), day.broker_accounts), (&first[..], vec![house]));
 
     // two clients exchange their PANs, a trade ID moves, and one client is not in the list
-    let second = [client("C1", Some(two), None, &["T1", "T3"]), client("C2", Some(one), None, &["T2"])];
+    let mut second = [client("C1", Some(two), None, &["T1", "T3"]), client("C2", Some(one), None, &["T2"])];
+    // and one more is shared, in different segments
+    second[1].trade_ids.insert(0, TradeId { id: "T1".into(), segment: Some(Mcx) });
     let mut tx = pool.begin().await.unwrap();
     let result = store_clients(&mut tx, None, Some(&second)).await.unwrap();
     tx.commit().await.unwrap();
