@@ -59,7 +59,8 @@ Every order system has a line in intake, `OMS` and its name.
 | `… lines are left out` | See `left-out` for the reasons. |
 | `… have no time` | These trades count, and only their time is not known. |
 | `… is written again` | The file became shorter. It is read from the start as soon as it stops changing. |
-| `… is still the one of …` | The name of the file has no date in it, and nobody wrote it today. |
+| `… is not there`, `… cannot be opened` | Before the segment opens this is no fault. Afterwards trades are missing until the file can be read. |
+| `… is still the one of …` | The name of the file has no date in it, and nobody wrote it today. The same holds for it. |
 | `… has changed: restart intake to use it` | New settings start with intake. Trades of a file that is no longer named stop counting then. |
 
 The lines about positions are in core.
@@ -67,6 +68,7 @@ The lines about positions are in core.
 | It says | Meaning |
 |---|---|
 | `the opening file of … is not loaded` | Load it with `load-day`. |
+| `Missing trades` | The file of an order system cannot be read although its segment has opened. Its trades can be anybody's, so all positions are uncertain. Its own line in intake says why. |
 | `Codes without a client` | Somebody traded under these codes, and the client list does not have them. Their positions count under the code until it does. |
 | `Incomplete clients` | Some of their lines have no contract, so their figures are too small. See `left-out`. |
 | `Positions without a price` | See `(look at this)` above. |

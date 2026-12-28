@@ -26,6 +26,20 @@ enum Problem {
     Database(#[from] StoreError),
     #[error("{name} {}", words(.error))]
     File { name: String, error: io::Error },
+    /// A file without a date in its name, before the first trade of the day.
+    #[error("{name} is still the one of {}", in_words(*.written))]
+    Old { name: String, written: Date },
+}
+
+impl Problem {
+    /// Nobody can expect the file of a day before its segment opens.
+    fn is_not_there(&self) -> bool {
+        match self {
+            Self::Database(_) => false,
+            Self::File { error, .. } => error.kind() == io::ErrorKind::NotFound,
+            Self::Old { .. } => true,
+        }
+    }
 }
 
 impl From<sqlx::Error> for Problem {
@@ -56,6 +70,8 @@ pub struct Follower {
     shares: PathBuf,
     db: PgPool,
     reading: Option<Reading>,
+    /// What core was told: the day, and why its trades cannot be read.
+    told: Option<(Date, Option<String>)>,
 }
 
 /// The file of the day that is read now.
@@ -76,7 +92,7 @@ impl Follower {
     /// `shares` is the folder below which the files of all sources stand.
     pub fn new(source: Source, shares: PathBuf, db: PgPool) -> Self {
         let settings = file::hash(source.settings.as_bytes());
-        Self { source: Arc::new(source), settings, shares, db, reading: None }
+        Self { source: Arc::new(source), settings, shares, db, reading: None, told: None }
     }
 
     pub fn name(&self) -> String {
@@ -94,18 +110,42 @@ impl Follower {
             return self.says(State::Waiting, format!("reads the file of today, and {segment} has {}", in_words(day)));
         }
         match self.follow(finder, day, now).await {
-            Ok(step) => step,
-            Err(problem) => {
-                if let Problem::Database(_) = problem {
-                    // what the database has now decides where reading goes on
-                    self.reading = None;
-                }
-                let open = finder.day().calendar.hours(segment, day).is_some_and(|h| h.contain(now));
-                let is_expected =
-                    matches!(&problem, Problem::File { error, .. } if error.kind() == io::ErrorKind::NotFound);
-                let state = if is_expected && !open { State::Waiting } else { State::Warning };
-                self.says(state, self.with_counts(problem.to_string()))
+            Ok(step) => self.tell(day, None).await.unwrap_or(step),
+            Err(Problem::Database(e)) => {
+                // what the database has now decides where reading goes on
+                let detail = self.with_counts(Problem::Database(e).to_string());
+                self.reading = None;
+                self.says(State::Warning, detail)
             }
+            Err(problem) => {
+                let is_needed = self.needs_its_file(finder, day, now);
+                let state = if problem.is_not_there() && !is_needed { State::Waiting } else { State::Warning };
+                let step = self.says(state, self.with_counts(problem.to_string()));
+                self.tell(day, is_needed.then(|| problem.to_string())).await.unwrap_or(step)
+            }
+        }
+    }
+
+    /// Whether trades are missing without the file: its segment has opened, and has not closed after the file was read.
+    fn needs_its_file(&self, finder: &Finder, day: Date, now: Timestamp) -> bool {
+        let is_read = self.reading.as_ref().is_some_and(|r| r.stored.is_some());
+        let hours = finder.day().calendar.hours(self.source.segment, day);
+        hours.is_some_and(|h| h.open <= now && (now < h.close || !is_read))
+    }
+
+    /// Tells core why the trades of the day cannot be read, or that they can. Gives a step only when that fails.
+    async fn tell(&mut self, day: Date, problem: Option<String>) -> Option<Step> {
+        let news = Some((day, problem));
+        if self.told == news {
+            return None;
+        }
+        let problem = news.as_ref().and_then(|(_, problem)| problem.as_deref());
+        match database::note_source(&self.db, &self.source.name, self.source.segment, day, problem).await {
+            Ok(()) => {
+                self.told = news;
+                None
+            }
+            Err(e) => Some(self.says(State::Warning, self.with_counts(Problem::from(e).to_string()))),
         }
     }
 
@@ -162,8 +202,7 @@ impl Follower {
         });
         match look.await.map_err(failed)? {
             (Look::Old { written }, _) => {
-                let written = in_words(ist::from_utc(written).date());
-                Ok(self.says(State::Waiting, format!("{} is still the one of {written}", r.file_name)))
+                Err(Problem::Old { name: r.file_name.clone(), written: ist::from_utc(written).date() })
             }
             (Look::WrittenAgain { size }, _) => {
                 let since = r.settling.filter(|(before, _)| *before == size).map_or(now, |(_, since)| since);
@@ -279,9 +318,11 @@ fn in_short(counts: &Counts) -> String {
     out
 }
 
-/// Trades of files that no source names any more stop counting, such as after a wrong file name was corrected.
+/// Trades of files that no source names any more stop counting, such as after a wrong file name was corrected. Core waits
+/// for no other sources than these.
 /// Gives the names of these files.
 pub async fn forget_other_files(db: &PgPool, sources: &[Source], finder: &Finder) -> Result<Vec<String>, StoreError> {
+    database::keep_sources(db, &sources.iter().map(|s| s.name.as_str()).collect::<Vec<_>>()).await?;
     let days = &finder.day().days;
     let mut dates: Vec<Date> = days.values().map(|d| d.date).collect();
     dates.sort_unstable();

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use jiff::civil::{Date, Time};
-use kernel::ist;
+use kernel::{Segment, ist};
 use rust_decimal::Decimal;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 
@@ -11,7 +11,7 @@ use crate::adapters::file::Place;
 use crate::domain::again::{Before, difference};
 use crate::domain::line::{LeftOut, Reported};
 use crate::domain::once::{Report, who_counts};
-use crate::domain::trade::{Side, Standing, TradeChange};
+use crate::domain::trade::{Gaps, Side, Standing, TradeChange, WaitingLine};
 
 /// A file as it stands in the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -424,7 +424,7 @@ async fn store_left_out(db: &mut PgConnection, file: i64, batch: &Batch<'_>) -> 
     Ok(())
 }
 
-/// The number of the latest change of any trade, or of the lines that wait for their contract.
+/// The number of the latest change of any trade, or of what is known to be missing.
 pub async fn last_change(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT number FROM trades.last_change").fetch_one(db).await
 }
@@ -469,15 +469,70 @@ pub async fn changes(db: &mut PgConnection, from: Date, after: i64) -> Result<Ve
         .collect()
 }
 
-/// The trade IDs of the lines from `from` on that wait for their contract, once for each line.
-pub async fn waiting(db: &mut PgConnection, from: Date) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT l.waits_as_trade_id FROM trades.left_out l JOIN trades.source_file f ON f.id = l.file_id
-         WHERE f.trading_day >= $1::date AND l.waits_as_trade_id IS NOT NULL ORDER BY 1",
+/// What is known to be missing among the trades from `from` on.
+pub async fn gaps(db: &mut PgConnection, from: Date) -> Result<Gaps, sqlx::Error> {
+    let waiting: Vec<(Option<String>, String)> = sqlx::query_as(
+        "SELECT s.segment, l.waits_as_trade_id
+         FROM trades.left_out l JOIN trades.source_file f ON f.id = l.file_id LEFT JOIN trades.source s ON s.name = f.source
+         WHERE f.trading_day >= $1::date AND l.waits_as_trade_id IS NOT NULL ORDER BY 2, 1",
+    )
+    .bind(from.to_string())
+    .fetch_all(&mut *db)
+    .await?;
+    let line = |(segment, trade_id): (Option<String>, String)| {
+        let segment = segment.map(|code| code.parse().map_err(|_| unexpected("a segment", &code))).transpose()?;
+        Ok(WaitingLine { segment, trade_id })
+    };
+    let sources = sqlx::query_scalar(
+        "SELECT name FROM trades.source WHERE trading_day >= $1::date AND problem IS NOT NULL ORDER BY name",
     )
     .bind(from.to_string())
     .fetch_all(db)
-    .await
+    .await?;
+    Ok(Gaps { waiting: waiting.into_iter().map(line).collect::<Result<_, sqlx::Error>>()?, sources })
+}
+
+/// Keeps whether the trades of a source can be read. Core hears of it like of a changed trade.
+pub async fn note_source(
+    db: &PgPool,
+    name: &str,
+    segment: Segment,
+    day: Date,
+    problem: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin().await?;
+    let changed = sqlx::query(
+        "INSERT INTO trades.source AS s (name, segment, trading_day, problem) VALUES ($1, $2, $3::date, $4)
+         ON CONFLICT (name) DO UPDATE SET segment = excluded.segment, trading_day = excluded.trading_day,
+             problem = excluded.problem, updated_at = now()
+         WHERE (s.segment, s.trading_day, s.problem) IS DISTINCT FROM
+               (excluded.segment, excluded.trading_day, excluded.problem)",
+    )
+    .bind(name)
+    .bind(segment.code())
+    .bind(day.to_string())
+    .bind(problem)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() > 0 {
+        tell_core(&mut tx).await?;
+    }
+    tx.commit().await
+}
+
+/// Forgets every source but these.
+pub async fn keep_sources(db: &PgPool, names: &[&str]) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin().await?;
+    let gone = sqlx::query("DELETE FROM trades.source WHERE NOT name = ANY ($1)").bind(names).execute(&mut *tx).await?;
+    if gone.rows_affected() > 0 {
+        tell_core(&mut tx).await?;
+    }
+    tx.commit().await
+}
+
+async fn tell_core(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE trades.last_change SET number = number + 1, updated_at = now()").execute(db).await?;
+    Ok(())
 }
 
 /// A line that did not become a trade.

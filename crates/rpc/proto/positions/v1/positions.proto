@@ -25,6 +25,8 @@ message FindClientResponse {
   repeated Total totals = 6;
   // Contracts that have expired this month.
   repeated Booked booked = 7;
+  // The order systems whose trades cannot be read now. Any of them can be this client's.
+  repeated string missing_sources = 8;
 }
 
 // Prices and money are decimal texts, because a floating point number cannot hold every amount. Money is in rupees.

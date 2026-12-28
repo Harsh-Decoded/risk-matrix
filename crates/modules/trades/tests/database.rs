@@ -126,6 +126,10 @@ impl Desk {
         changes.iter().map(|c| (c.trade_id.clone(), signed(c), c.standing)).collect()
     }
 
+    async fn missing(&self) -> Vec<String> {
+        gaps(&mut self.db.acquire().await.unwrap(), DAY).await.unwrap().sources
+    }
+
     async fn last_change(&self) -> i64 {
         last_change(&mut self.db.acquire().await.unwrap()).await.unwrap()
     }
@@ -288,11 +292,12 @@ async fn t7_a_line_with_an_unknown_contract_becomes_a_trade_after_the_next_load(
         (State::Warning, "one/20261229.txt: no trade yet; 2 lines wait for their contract")
     );
     let mut db = desk.db.acquire().await.unwrap();
-    assert_eq!(waiting(&mut db, DAY).await.unwrap(), ["NEW", "NEW"]);
+    let new = || WaitingLine { segment: Some(NseFo), trade_id: "NEW".into() };
+    assert_eq!(gaps(&mut db, DAY).await.unwrap().waiting, [new(), new()]);
     desk.finder = Desk::load(&desk.db, &[future("NIFTY", 10), future("BANKNIFTY", 20), future("FINNIFTY", 30)]).await;
     desk.step(&mut one).await;
     assert_eq!(desk.changes(0).await, [is("NEW", 5, Standing::Counts)]);
-    assert_eq!(waiting(&mut db, DAY).await.unwrap(), ["NEW"]);
+    assert_eq!(gaps(&mut db, DAY).await.unwrap().waiting, [new()]);
     let listed = left_out(&mut db, DAY).await.unwrap();
     assert_eq!((listed.len(), listed[0].line), (1, 2));
 }
@@ -312,8 +317,39 @@ async fn e1_a_file_that_is_not_there_is_named_and_tried_again(db: PgPool) {
     fs::remove_file(desk.file("one")).unwrap();
     let (state, detail) = desk.step(&mut one).await;
     assert_eq!((state, detail), (State::Warning, format!("{missing}; 1 trades, the last at 09:15:01")));
+    desk.now = ist::at(DAY, 16, 0);
+    assert_eq!(desk.step(&mut one).await.0, State::Waiting, "after the close nothing more is expected");
     let nothing = one.step(None, desk.now).await.check;
     assert_eq!((nothing.state, nothing.detail.as_str()), (State::Waiting, "no trading day of NSE F&O is loaded yet"));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e1_core_learns_which_source_is_missing_once_the_market_is_open(db: PgPool) {
+    let mut desk = Desk::new(db).await;
+    let (mut one, mut two) = (desk.one(), desk.two());
+    let mut now = desk.last_change().await;
+    for (hour, folder, missing) in
+        [(8, "", &["", ""][..0]), (10, "one", &["Two"]), (16, "", &["Two"]), (17, "two", &[])]
+    {
+        desk.now = ist::at(DAY, hour, 0);
+        if !folder.is_empty() {
+            desk.write(folder, &[]);
+        }
+        desk.step(&mut one).await;
+        desk.step(&mut two).await;
+        assert_eq!(desk.missing().await, missing, "at {hour}");
+        let before = std::mem::replace(&mut now, desk.last_change().await);
+        assert_eq!(now > before, hour != 16, "core looks only when something is new, at {hour}");
+        desk.step(&mut two).await;
+        assert_eq!(desk.last_change().await, now, "the same is not said twice");
+    }
+    fs::remove_file(desk.file("one")).unwrap();
+    desk.now = ist::at(DAY, 11, 0);
+    desk.step(&mut one).await;
+    assert_eq!(desk.missing().await, ["One"]);
+    forget_other_files(&desk.db, &sources(SETTINGS).unwrap()[1..], &desk.finder).await.unwrap();
+    assert!(desk.missing().await.is_empty(), "nobody waits for a source that is not set up any more");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -361,8 +397,9 @@ async fn files_that_no_source_names_any_more_stop_counting(db: PgPool) {
     assert_eq!(forgotten, ["two/20261229.txt"]);
     assert_eq!(desk.changes(before).await, [is("B", -30, Standing::Replaced)]);
     // the source comes back
+    let before = desk.last_change().await;
     desk.step(&mut desk.two()).await;
-    assert_eq!(desk.changes(before + 1).await, [is("B", -30, Standing::Counts)]);
+    assert_eq!(desk.changes(before).await, [is("B", -30, Standing::Counts)]);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -378,7 +415,8 @@ async fn a_file_without_a_date_in_its_name_is_read_on_its_day_only(db: PgPool) {
     };
     written(ist::at(date(2026, 12, 28), 15, 30));
     let (state, detail) = desk.step(&mut one).await;
-    assert_eq!((state, detail.as_str()), (State::Waiting, "one/today.txt is still the one of 28 Dec 2026"));
+    assert_eq!((state, detail.as_str()), (State::Warning, "one/today.txt is still the one of 28 Dec 2026"));
+    assert_eq!(desk.missing().await, ["One"]);
     written(ist::at(DAY, 9, 16));
     assert_eq!(desk.step(&mut one).await.0, State::Ok);
     desk.now = ist::at(date(2026, 12, 30), 9, 16);
@@ -396,6 +434,6 @@ async fn a_full_day_is_read_in_a_few_seconds(db: PgPool) {
     let mut one = desk.one();
     while one.step(Some(&desk.finder), desk.now).await.more {}
     println!("100,000 lines in {:?}", begin.elapsed());
-    assert_eq!(desk.last_change().await, 100_000);
+    assert_eq!(desk.changes(0).await.len(), 100_000);
     assert!(begin.elapsed().as_secs() < 20);
 }

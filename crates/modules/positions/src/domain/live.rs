@@ -9,7 +9,7 @@ use kernel::Segment;
 use market_data::{Market, Slot};
 use reference::{Contract, Snapshot};
 use rust_decimal::Decimal;
-use trades::{Side, Standing, TradeChange};
+use trades::{Gaps, Side, Standing, TradeChange, WaitingLine};
 
 use crate::domain::book::{Book, ClientBook, Holding};
 use crate::domain::corrections::{Felt, corrected};
@@ -110,6 +110,7 @@ pub struct Live {
     counted: HashMap<i64, Counted>,
     /// Trades of a contract that the snapshot does not have, with the client.
     unknown: HashMap<i64, usize>,
+    missing_sources: Vec<String>,
     book: Arc<Book>,
     /// Clients whose finished book is out of date.
     touched: Vec<usize>,
@@ -122,7 +123,7 @@ impl Live {
         snapshot: Arc<Snapshot>,
         opening: &Opening,
         trades: &[TradeChange],
-        waiting: &[String],
+        gaps: &Gaps,
         before: Option<&Self>,
     ) -> Self {
         let places = snapshot.days.iter().flat_map(|(segment, day)| {
@@ -151,6 +152,7 @@ impl Live {
             total_at: HashMap::new(),
             counted: HashMap::new(),
             unknown: HashMap::new(),
+            missing_sources: Vec::new(),
             book: Arc::new(Book { snapshot: snapshot.version, ..Book::default() }),
             touched: Vec::new(),
             next_to_recount: 0,
@@ -158,7 +160,8 @@ impl Live {
         };
         out.open(opening);
         out.count(trades);
-        out.count_waiting(waiting);
+        out.count_waiting(&gaps.waiting);
+        out.missing_sources.clone_from(&gaps.sources);
         if let Some(before) = before {
             out.note_corrections(before);
         }
@@ -246,9 +249,10 @@ impl Live {
 
     /// Takes in changed trades. Says how many changed a position. A contract that nobody held before is at its price of
     /// the day before until the next call of `revalue`.
-    pub fn apply(&mut self, trades: &[TradeChange], waiting: &[String]) -> usize {
+    pub fn apply(&mut self, trades: &[TradeChange], gaps: &Gaps) -> usize {
         let changed = self.count(trades);
-        self.count_waiting(waiting);
+        self.count_waiting(&gaps.waiting);
+        self.missing_sources.clone_from(&gaps.sources);
         self.publish(None);
         changed
     }
@@ -439,10 +443,10 @@ impl Live {
         self.refresh(trade.position);
     }
 
-    fn count_waiting(&mut self, trade_ids: &[String]) {
+    fn count_waiting(&mut self, lines: &[WaitingLine]) {
         let mut waiting: HashMap<usize, u32> = HashMap::new();
-        for id in trade_ids {
-            *waiting.entry(self.client_by_trade_id(id)).or_default() += 1;
+        for line in lines {
+            *waiting.entry(self.client_by_trade_id(&line.trade_id)).or_default() += 1;
         }
         for client in self.unknown.values() {
             *waiting.entry(*client).or_default() += 1;
@@ -628,7 +632,7 @@ impl Live {
         let old = before.unwrap_or(&self.book);
         let number = old.number + 1;
         let mut changed: Vec<Arc<ClientBook>> = Vec::with_capacity(touched.len());
-        let mut any = before.is_some();
+        let mut any = before.is_some() || old.missing_sources != self.missing_sources;
         for at in touched {
             let mut new = self.client_book(at);
             match old.client(&new.client) {
@@ -646,7 +650,8 @@ impl Live {
             kept.iter().filter(|c| !changed.iter().any(|n| n.client == c.client)).cloned().collect();
         clients.extend(changed);
         clients.sort_by(|a, b| a.client.cmp(&b.client));
-        self.book = Arc::new(Book { snapshot: self.snapshot.version, number, clients });
+        let (snapshot, missing_sources) = (self.snapshot.version, self.missing_sources.clone());
+        self.book = Arc::new(Book { snapshot, number, missing_sources, clients });
     }
 
     fn client_book(&self, at: usize) -> ClientBook {
@@ -792,7 +797,7 @@ mod tests {
     }
 
     fn live(opening: &Opening, trades: &[TradeChange]) -> Live {
-        let mut out = Live::new(snapshot(clients()), opening, trades, &[], None);
+        let mut out = Live::new(snapshot(clients()), opening, trades, &Gaps::default(), None);
         out.revalue(&market());
         out
     }
@@ -840,17 +845,17 @@ mod tests {
         let mut live = live(&opening(vec![]), &some_trades());
         let repeat =
             TradeChange { standing: Standing::Repeat, ..trade(4, "T1", SHARE_FUTURE, Side::Buy, 10, dec!(111)) };
-        assert_eq!(live.apply(std::slice::from_ref(&repeat), &[]), 0);
+        assert_eq!(live.apply(std::slice::from_ref(&repeat), &Gaps::default()), 0);
         let before = Arc::clone(live.book().client("C1").unwrap());
 
         // the source that was first drops the trade, and the other one takes its place
         let dropped = TradeChange { standing: Standing::Replaced, ..some_trades()[0].clone() };
         let instead = TradeChange { standing: Standing::Counts, ..repeat };
-        assert_eq!(live.apply(&[dropped, instead.clone()], &[]), 2);
+        assert_eq!(live.apply(&[dropped, instead.clone()], &Gaps::default()), 2);
         assert_eq!(**live.book().client("C1").unwrap(), *before, "nothing changed for the client");
 
         // and then the other one drops it too
-        live.apply(&[TradeChange { standing: Standing::Replaced, ..instead }], &[]);
+        live.apply(&[TradeChange { standing: Standing::Replaced, ..instead }], &Gaps::default());
         let c1 = live.book().client("C1").unwrap();
         assert_eq!(c1.holdings.iter().map(|h| h.contract).collect::<Vec<_>>(), [GOLD]);
         assert!(c1.restated > before.restated);
@@ -862,7 +867,7 @@ mod tests {
         let before = live(&opening(lines()), &some_trades());
         let restated = |live: &Live| ["C1", "C2", "C3"].map(|c| live.book().client(c).unwrap().restated);
         let after = |opening: &Opening, trades: &[TradeChange]| {
-            restated(&Live::new(snapshot(clients()), opening, trades, &[], Some(&before)))
+            restated(&Live::new(snapshot(clients()), opening, trades, &Gaps::default(), Some(&before)))
         };
         assert_eq!(restated(&before), [0, 0, 0]);
         assert_eq!(after(&opening(lines()), &some_trades()), [0, 0, 0], "the same file again");
@@ -892,7 +897,7 @@ mod tests {
         let mut list = clients();
         list[2].trade_ids.push("T9".into());
         let opening = opening(vec![line("T9", GOLD, 1), line("C2", SHARE, 1)]);
-        let after = Live::new(snapshot(list), &opening, &trades, &[], Some(&before));
+        let after = Live::new(snapshot(list), &opening, &trades, &Gaps::default(), Some(&before));
         assert!(after.book().client("T9").is_none());
         let owner = after.book().client("C3").unwrap();
         assert_eq!((owner.pending, owner.holdings.len()), (false, 2));
@@ -903,12 +908,15 @@ mod tests {
     fn t7_a_client_with_a_line_whose_contract_is_unknown_is_not_complete() {
         let mut live = live(&opening(vec![]), &some_trades());
         assert!(live.book().client("C1").unwrap().complete);
-        live.apply(&[], &["T1B".into()]);
+        live.apply(
+            &[],
+            &Gaps { waiting: vec![WaitingLine { segment: None, trade_id: "T1B".into() }], ..Gaps::default() },
+        );
         assert!(!live.book().client("C1").unwrap().complete);
         assert!(live.book().client("C2").unwrap().complete);
-        live.apply(&[], &[]);
+        live.apply(&[], &Gaps::default());
         assert!(live.book().client("C1").unwrap().complete);
-        live.apply(&[trade(9, "T2", 999, Side::Buy, 1, dec!(1))], &[]);
+        live.apply(&[trade(9, "T2", 999, Side::Buy, 1, dec!(1))], &Gaps::default());
         assert!(!live.book().client("C2").unwrap().complete);
     }
 
@@ -939,6 +947,18 @@ mod tests {
     }
 
     #[test]
+    fn e1_a_source_that_cannot_be_read_makes_the_book_uncertain_and_changes_no_client() {
+        let mut live = live(&opening(vec![line("C1", SHARE, 100)]), &[]);
+        let before = Arc::clone(live.book());
+        live.apply(&[], &Gaps { sources: vec!["One".into()], ..Gaps::default() });
+        let after = live.book();
+        assert_eq!((&after.missing_sources[..], &after.clients), (&["One".to_string()][..], &before.clients));
+        assert!(after.number > before.number);
+        live.apply(&[], &Gaps::default());
+        assert!(live.book().missing_sources.is_empty());
+    }
+
+    #[test]
     fn e7_an_opening_line_without_a_contract_leaves_its_client_incomplete() {
         let missing = Opening { unrecognised: vec!["C1".into()], ..opening(vec![line("C2", SHARE, 1)]) };
         let live = live(&missing, &[]);
@@ -966,11 +986,11 @@ mod tests {
         let opening = opening(vec![line("C1", SHARE, 100), line("C3", INDEX_OPTION, 5)]);
         let (mut step_by_step, mut all) = (live(&opening, &[]), some_trades());
         for t in some_trades() {
-            step_by_step.apply(&[t], &[]);
+            step_by_step.apply(&[t], &Gaps::default());
             step_by_step.revalue(&market());
         }
         let dropped = TradeChange { standing: Standing::Replaced, ..all[0].clone() };
-        step_by_step.apply(std::slice::from_ref(&dropped), &[]);
+        step_by_step.apply(std::slice::from_ref(&dropped), &Gaps::default());
         all[0] = dropped;
         let again = live(&opening, &all);
         for code in ["C1", "C2", "C3"] {
@@ -985,14 +1005,14 @@ mod tests {
         let mut live = live(&opening(vec![line("C1", SHARE, 100), line("C2", SHARE, 1)]), &[]);
         let version = |live: &Live, code: &str| live.book().client(code).unwrap().version;
         let (c1, c2) = (version(&live, "C1"), version(&live, "C2"));
-        live.apply(&[trade(1, "T1", SHARE, Side::Sell, 5, dec!(100))], &[]);
+        live.apply(&[trade(1, "T1", SHARE, Side::Sell, 5, dec!(100))], &Gaps::default());
         assert!(version(&live, "C1") > c1);
         assert_eq!(version(&live, "C2"), c2);
 
         // and loading the same day again changes nobody
         let trades = [trade(1, "T1", SHARE, Side::Sell, 5, dec!(100))];
         let opening = opening(vec![line("C1", SHARE, 100), line("C2", SHARE, 1)]);
-        let again = Live::new(snapshot(clients()), &opening, &trades, &[], Some(&live));
+        let again = Live::new(snapshot(clients()), &opening, &trades, &Gaps::default(), Some(&live));
         assert_eq!(version(&again, "C1"), version(&live, "C1"));
         assert!(again.book().number > live.book().number);
     }

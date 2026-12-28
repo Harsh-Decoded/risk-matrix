@@ -1,6 +1,7 @@
 //! A trade as the rest of the system sees it.
 
 use jiff::civil::Date;
+use kernel::Segment;
 use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -35,4 +36,20 @@ pub struct TradeChange {
     pub quantity: i64,
     pub price: Decimal,
     pub standing: Standing,
+}
+
+/// A line whose contract is not known yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingLine {
+    /// `None` when nobody knows any more which source it came from.
+    pub segment: Option<Segment>,
+    pub trade_id: String,
+}
+
+/// What is known to be missing among the trades of a day.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gaps {
+    pub waiting: Vec<WaitingLine>,
+    /// The sources whose trades cannot be read although their segment has opened. Nobody can say whose trades those are.
+    pub sources: Vec<String>,
 }

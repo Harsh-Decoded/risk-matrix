@@ -82,7 +82,8 @@ Net 120. MTM of the day +1,210, of today's trades +210, of the month +2,210. Exp
 
 WHEN SOMETHING GOES WRONG
 E1  An OMS file is not there or cannot be opened: the status page names the source and the reason. The others go on, and the
-    file is tried again every second.
+    file is tried again every second. Once the segment has opened, all positions are marked as uncertain until the file can
+    be read, because nobody knows whose trades are missing.
 E2  No new trade from a source for a while: the status page shows the time of its last trade.
 E3  A line cannot be read: it is listed as left out, and the lines after it go on.
 E4  Two sources report the same trade with another client, quantity or price: the first counts, the difference is listed.
