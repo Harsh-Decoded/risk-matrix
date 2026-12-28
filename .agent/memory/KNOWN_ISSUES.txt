@@ -42,6 +42,7 @@ K-46 | NSE's lists of exposure rates (ael, F_AEL_OPT_CONTRACTS, CDSael) end with
 K-47 | While the trades of an order system are missing, saved peaks are marked as incomplete. When core starts again in that
       time, the mark stays after the trades have come | a peak that is right is shown as doubtful, for that day only | none |
       agent
+<<<<<<< HEAD
 K-50 | A limit on delta open interest can be entered, but nothing is compared with it until P-5.3 | nobody is warned |
       none; the next step of the phase | agent
 K-60 | HTTPS uses the library ring, which has no key exchange that is safe against future quantum computers, and rustls says it
@@ -50,3 +51,11 @@ K-60 | HTTPS uses the library ring, which has no key exchange that is safe again
       owner decides on the licence
 K-61 | Nothing warns before the certificate of the pages ends | browsers then refuse the pages until a new one is made |
       `openssl x509 -enddate -noout -in infra/https/certificate.pem` | agent, with the health of phase 7
+=======
+K-50 | closed 2026-12-28: a limit on delta open interest is compared with the clearing corporation's files (P-5.3)
+K-51 | A client who broke the ban rule on the last day of a contract has a base without that contract from the next day on |
+      the alert of the following days can show too much over the base | compare with the exchange's list; from the day after
+      the client goes back it is right again | agent
+K-52 | The columns of the files on delta open interest are not published. They are read by their places | a file in another
+      form is refused, or shows wrong figures | check the first real file by hand | agent, P-5.7
+>>>>>>> origin/main

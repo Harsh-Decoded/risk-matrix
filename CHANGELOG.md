@@ -36,6 +36,9 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   `limits.csv`. Core checks them twice a second and keeps one alert for as long as its reason lasts, also over a restart.
 - Funds of the clients for each day, from `funds.csv`. A client whose funds are missing, zero or below zero has an alert.
 - `alerts` lists the alerts of a day.
+- Stocks in the ban period, from the exchange's list and from the desk's own `own-bans.csv`: who holds them, who added to a
+  position, and the likely penalty. Stocks from 90 % of their market-wide limit are known as near a ban.
+- The limit on delta open interest is compared with the clearing corporation's files.
 - Sign-in with four roles, sessions that end after an hour without use and at 05:00, and an audit record that nobody can
   change. `infra/add-admin.sh` makes the first administrator.
 - The screens: sign-in, users and roles, the audit log and health. Every table can be sorted, filtered, grouped, saved as a

@@ -4,13 +4,16 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use jiff::civil::Date;
-use kernel::Segment;
-use positions::{Kind, Live, TotalOf, Totals};
+use kernel::{Check, Segment};
+use positions::{Book, Kind, Live, TotalOf, Totals};
 use reference::{Funds, Snapshot};
+use rust_decimal::Decimal;
 
 use crate::application::margins::MarginsInUse;
 use crate::domain::client::{Checked, ClientFigures, HeldPosition, OfUnderlying, Sums, check};
-use crate::domain::limit::Limits;
+use crate::domain::limit::{Limited, Limits};
+use crate::domain::open_interest::DeltaOpenInterest;
+use crate::domain::summary;
 
 /// What the checks go by besides the positions.
 pub struct Basis {
@@ -18,49 +21,88 @@ pub struct Basis {
     pub day: Date,
     pub limits: Limits,
     pub funds: Funds,
-    /// The versions of the limits and of the funds.
-    pub versions: (i64, i64),
+    pub delta_open_interest: DeltaOpenInterest,
+    pub versions: Versions,
+}
+
+impl Basis {
+    /// How the lists stand, for the status page.
+    pub fn checks(&self) -> Vec<Check> {
+        let mut out = vec![summary::of_limits(&self.limits, &self.snapshot)];
+        out.extend(self.limits.need_funds().then(|| summary::of_funds(&self.funds, self.day)));
+        if self.limits.need(Limited::DeltaOpenInterest) {
+            let previous = self.snapshot.calendar.previous_trading_day(Segment::NseFo, self.day);
+            out.push(summary::of_delta_open_interest(&self.delta_open_interest, previous));
+        }
+        out
+    }
+}
+
+/// Each rises when something in the database changes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Versions {
+    /// The limits and what is compared with them.
+    pub lists: i64,
+    pub bans: i64,
+    pub funds: i64,
 }
 
 /// What one look at the positions found.
 pub struct Round {
-    /// The positions' count of changes when they were looked at.
-    pub changes: u64,
     pub clients: Vec<(Arc<str>, Checked)>,
     /// All clients, when all were checked.
     pub everybody: Option<HashSet<Arc<str>>>,
+    pub seen: Seen,
 }
 
-/// Checks the clients whose figures changed after the count of changes was `seen`, all of them when it is zero, and those
-/// with another margin than before. The positions may have gone on to the next day since the basis was read.
-pub fn check_changed(
-    live: &Live,
-    basis: &Basis,
-    seen: u64,
-    (before, margins): (&MarginsInUse, &MarginsInUse),
-) -> Option<Round> {
+/// What a look went by, so that the next one knows what is new. The default makes everything new.
+#[derive(Clone, Default)]
+pub struct Seen {
+    /// The positions' count of changes.
+    pub changes: u64,
+    pub margins: MarginsInUse,
+    /// Whose positions are not all known.
+    pub incomplete: HashSet<Arc<str>>,
+}
+
+/// Checks the clients of whom something changed since `before`. The positions may have gone on to the next day since the
+/// basis was read, and then there is nothing to check.
+pub fn check_changed(live: &Live, basis: &Basis, before: &Seen, margins: MarginsInUse) -> Option<Round> {
     if live.day() != basis.day {
         return None;
     }
-    let changes = live.changes();
+    let book = live.book();
+    let incomplete = book.clients.iter().map(|c| &c.client).filter(|c| !has_all_positions(book, c));
+    let now = Seen { changes: live.changes(), margins, incomplete: incomplete.cloned().collect() };
     // other positions were put in place of those that were counted before
-    let seen = if changes < seen || margins.differ_for_everybody(before) { 0 } else { seen };
+    let is_all_new = now.changes < before.changes || now.margins.differ_for_everybody(&before.margins);
+    let seen = if is_all_new { 0 } else { before.changes };
     let moved: HashSet<&Arc<str>> = live.changed_since(seen).map(|(client, _)| client).collect();
-    let is_new = |client: &Arc<str>| moved.contains(client) || margins.differ_for(client, before);
+    let is_new = |client: &Arc<str>| {
+        moved.contains(client)
+            || now.margins.differ_for(client, &before.margins)
+            || now.incomplete.contains(client) != before.incomplete.contains(client)
+    };
     let checked = live.changed_since(0).filter(|(client, _)| is_new(client)).map(|(client, account)| {
-        let figures = figures(live, basis, client, margins);
+        let figures = figures(live, basis, client, &now);
         let limits = basis.limits.of_client(client, account.map(|a| &**a));
         (Arc::clone(client), check(&figures, &limits))
     });
     let clients: Vec<_> = checked.collect();
     let everybody = (seen == 0).then(|| clients.iter().map(|(who, _)| Arc::clone(who)).collect());
-    Some(Round { changes, clients, everybody })
+    Some(Round { clients, everybody, seen: now })
 }
 
-fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, margins: &MarginsInUse) -> ClientFigures<'a> {
+/// Whether every trade and every opening line of a client is in the positions. While an order system cannot be read,
+/// nobody's are certain.
+pub fn has_all_positions(book: &Book, client: &str) -> bool {
+    book.missing_sources.is_empty() && book.client(client).is_none_or(|c| c.complete)
+}
+
+fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, now: &Seen) -> ClientFigures<'a> {
     let sums = |of: TotalOf| live.total(&of).map(sums).unwrap_or_default();
     let mut segments: BTreeMap<Segment, Sums> = BTreeMap::new();
-    let mut open_interest: BTreeMap<i64, i64> = BTreeMap::new();
+    let mut open_interest: BTreeMap<i64, Decimal> = BTreeMap::new();
     let mut positions = Vec::new();
     for view in live.positions_of(client) {
         let holding = view.holding;
@@ -70,22 +112,23 @@ fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, margins: &Ma
         let (contract, segment, net) = (view.contract, view.segment, holding.net());
         segments.entry(segment).or_insert_with(|| sums(TotalOf::Segment(Arc::clone(client), segment)));
         if Kind::of(&contract.identity) != Kind::Share {
-            *open_interest.entry(contract.underlying_id).or_default() += net.saturating_abs();
+            *open_interest.entry(contract.underlying_id).or_default() += Decimal::from(net.unsigned_abs());
         }
         positions.push(HeldPosition { contract, segment, net });
     }
     let symbol = |id| live.snapshot().underlyings.get(&id).map_or("?", |u| u.symbol.as_str());
+    let of_underlying = |(id, quantity)| OfUnderlying { id, symbol: symbol(id), quantity };
+    let of_exchange = basis.delta_open_interest.clients.get(client);
     ClientFigures {
         client: Arc::clone(client),
         funds: basis.funds.by_client.get(&**client).map(|f| f.total()),
-        margin: margins.of_client(client, !positions.is_empty()),
+        misses_positions: now.incomplete.contains(client),
+        margin: now.margins.of_client(client, !positions.is_empty()),
         total: sums(TotalOf::Client(Arc::clone(client))),
         segments: segments.into_iter().collect(),
         positions,
-        open_interest: open_interest
-            .into_iter()
-            .map(|(id, quantity)| OfUnderlying { id, symbol: symbol(id), quantity })
-            .collect(),
+        open_interest: open_interest.into_iter().map(of_underlying).collect(),
+        delta_open_interest: of_exchange.into_iter().flatten().map(|(id, q)| of_underlying((*id, *q))).collect(),
     }
 }
 
@@ -110,9 +153,10 @@ mod tests {
     use reference::{
         Client, ClientFunds, ClientStatus, ClosingPrices, Contract, DayState, Identity, SegmentDay, Side, Terms,
     };
-    use rust_decimal::{Decimal, dec};
+    use rust_decimal::dec;
 
     use super::*;
+    use crate::domain::alert::Area;
     use crate::domain::limit::{Limit, Limited, Scope};
     use crate::domain::tracker::Tracker;
 
@@ -171,7 +215,18 @@ mod tests {
             limit(Limited::OpenInterest, dec!(100000)),
         ];
         let funds = Funds { of: Some(DAY), by_client: (0..clients).map(|c| (format!("C{c}"), funds)).collect() };
-        (live, market, Basis { snapshot, day: DAY, limits: Limits::new(limits), funds, versions: (1, 1) })
+        (
+            live,
+            market,
+            Basis {
+                snapshot,
+                day: DAY,
+                limits: Limits::new(limits),
+                funds,
+                delta_open_interest: DeltaOpenInterest::default(),
+                versions: Versions::default(),
+            },
+        )
     }
 
     fn quote(price: Decimal) -> Quote {
@@ -193,9 +248,8 @@ mod tests {
         market.take(Segment::NseFo, &news, ist::at(DAY, 10, 0));
     }
 
-    fn look(live: &Live, basis: &Basis, seen: u64) -> Option<Round> {
-        let margins = MarginsInUse::default();
-        check_changed(live, basis, seen, (&margins, &margins))
+    fn look(live: &Live, basis: &Basis, before: &Seen) -> Option<Round> {
+        check_changed(live, basis, before, MarginsInUse::default())
     }
 
     fn codes(round: &Round) -> Vec<&str> {
@@ -207,18 +261,35 @@ mod tests {
         // C0 holds the contracts 0 and 47, C1 the contracts 10 and 57
         let (mut live, market, mut basis) = desk(2, 100, 4);
         live.revalue(&market);
-        let first = look(&live, &basis, 0).unwrap();
+        let first = look(&live, &basis, &Seen::default()).unwrap();
         assert_eq!((codes(&first), first.everybody.as_ref().unwrap().len()), (vec!["C0", "C1"], 2));
         live.revalue(&market);
-        let nothing = look(&live, &basis, first.changes).unwrap();
+        let nothing = look(&live, &basis, &first.seen).unwrap();
         assert!(nothing.clients.is_empty() && nothing.everybody.is_none());
         price(&market, 57, dec!(20), 1);
         live.revalue(&market);
-        let second = look(&live, &basis, first.changes).unwrap();
+        let second = look(&live, &basis, &first.seen).unwrap();
         assert_eq!(codes(&second), ["C1"]);
         assert_eq!(second.clients[0].1.findings.len(), 1);
         basis.day = DAY.tomorrow().unwrap();
-        assert!(look(&live, &basis, 0).is_none(), "the positions are of another day");
+        assert!(look(&live, &basis, &Seen::default()).is_none(), "the positions are of another day");
+    }
+
+    #[test]
+    fn e3_who_missed_a_trade_is_checked_again_when_it_is_there() {
+        let (live, _, basis) = desk(2, 100, 4);
+        let mut seen = look(&live, &basis, &Seen::default()).unwrap().seen;
+        assert!(look(&live, &basis, &seen).unwrap().clients.is_empty());
+        seen.incomplete.insert("C1".into());
+        assert_eq!(codes(&look(&live, &basis, &seen).unwrap()), ["C1"]);
+    }
+
+    #[test]
+    fn e3_while_an_order_system_cannot_be_read_nobody_s_positions_are_certain() {
+        let mut book = Book::from_holdings(1, [("C1", vec![])]);
+        assert!(has_all_positions(&book, "C1") && has_all_positions(&book, "C2"));
+        book.missing_sources.push("One".into());
+        assert!(!has_all_positions(&book, "C1") && !has_all_positions(&book, "C2"));
     }
 
     #[test]
@@ -234,7 +305,7 @@ mod tests {
         let (mut live, market, basis) = desk(500, contracts, 50_000);
         live.revalue(&market);
         let now = ist::at(DAY, 10, 0);
-        let (mut tracker, mut seen) = (Tracker::default(), 0);
+        let (mut tracker, mut seen) = (Tracker::default(), Seen::default());
         let (mut longest, mut alerts) = (Duration::ZERO, 0);
         for round in 0..20 {
             for id in (round..contracts).step_by(20) {
@@ -242,11 +313,11 @@ mod tests {
             }
             let started = Instant::now();
             assert_eq!(live.revalue(&market), 50_000 / 20);
-            let found = look(&live, &basis, seen).unwrap();
-            seen = found.changes;
+            let found = look(&live, &basis, &seen).unwrap();
+            seen = found.seen;
             assert!(found.clients.len() > 100);
             for (who, checked) in found.clients {
-                alerts += tracker.see(&who, checked, now).len();
+                alerts += tracker.see(Area::Client, &who, checked, now).len();
             }
             tracker.settle(now);
             longest = longest.max(started.elapsed());

@@ -6,24 +6,12 @@ use jiff::civil::Date;
 use kernel::{Check, State};
 use reference::{Funds, Snapshot, in_words};
 
-use crate::domain::alert::Severity;
+use crate::domain::alert::{Area, Severity};
 use crate::domain::limit::Limits;
+use crate::domain::open_interest::DeltaOpenInterest;
 use crate::domain::tracker::Tracker;
 
-pub fn checks(limits: &Limits, funds: &Funds, snapshot: &Snapshot, day: Date, tracker: &Tracker) -> Vec<Check> {
-    let mut out = vec![of_limits(limits, snapshot)];
-    out.extend(limits.need_funds().then(|| of_funds(funds, day)));
-    out.push(of_alerts(tracker));
-    let unsure = tracker.unsure();
-    if unsure > 0 {
-        let detail =
-            format!("{unsure} clients have a price, a margin or funds missing, so a broken limit can go unseen");
-        out.push(Check::new("Checks of limits", State::Warning, detail));
-    }
-    out
-}
-
-fn of_limits(limits: &Limits, snapshot: &Snapshot) -> Check {
+pub fn of_limits(limits: &Limits, snapshot: &Snapshot) -> Check {
     if limits.is_empty() {
         return Check::new("Limits", State::Warning, "none are entered, so nobody is checked");
     }
@@ -39,7 +27,7 @@ fn of_limits(limits: &Limits, snapshot: &Snapshot) -> Check {
     }
 }
 
-fn of_funds(funds: &Funds, day: Date) -> Check {
+pub fn of_funds(funds: &Funds, day: Date) -> Check {
     let (state, detail) = match funds.of {
         None => (State::Warning, "none are entered, so nobody's margin and loss can be checked".to_string()),
         Some(of) if of < day => {
@@ -50,11 +38,42 @@ fn of_funds(funds: &Funds, day: Date) -> Check {
     Check::new("Funds", state, detail)
 }
 
-/// What a client does is no fault of the system, so the state is good whatever is open.
-fn of_alerts(tracker: &Tracker) -> Check {
+/// `previous` is the trading day before, whose end the newest lists are of.
+pub fn of_delta_open_interest(lists: &DeltaOpenInterest, previous: Date) -> Check {
+    const NAME: &str = "Delta open interest";
+    let detail = match lists.of {
+        None => "no list of the exchange is loaded, so the limit on it is not checked".to_string(),
+        Some(of) if of < previous => format!("that of {} is in use, because there is no newer list", in_words(of)),
+        Some(of) if lists.unknown > 0 => {
+            format!("{}; {} lines are of clients or stocks that nobody knows", in_words(of), lists.unknown)
+        }
+        Some(of) => {
+            return Check::new(NAME, State::Ok, format!("{}, {} clients", in_words(of), lists.clients.len()));
+        }
+    };
+    Check::new(NAME, State::Warning, detail)
+}
+
+/// How many are open, and how many clients cannot be checked in full.
+pub fn of_alerts(tracker: &Tracker) -> Vec<Check> {
     let breaches = tracker.open().filter(|a| a.severity == Severity::Breach).count();
     let warnings = tracker.open().count() - breaches;
-    Check::new("Alerts", State::Ok, format!("{breaches} breaches and {warnings} warnings are open"))
+    // what a client does is no fault of the system, so the state is good whatever is open
+    let mut out =
+        vec![Check::new("Alerts", State::Ok, format!("{breaches} breaches and {warnings} warnings are open"))];
+    let unsure = tracker.unsure(Area::Client);
+    if unsure > 0 {
+        let detail = format!(
+            "{unsure} clients have a position, a price, a margin or funds missing, so a broken limit can go unseen"
+        );
+        out.push(Check::new("Checks of limits", State::Warning, detail));
+    }
+    let unsure = tracker.unsure(Area::Bans);
+    if unsure > 0 {
+        let detail = format!("{unsure} clients have a position or a delta missing, so more can be held than allowed");
+        out.push(Check::new("Checks of banned stocks", State::Warning, detail));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -90,25 +109,33 @@ mod tests {
         }))
     }
 
-    fn lines(limits: &Limits, funds: Funds) -> Vec<(String, State, String)> {
-        let checks = checks(limits, &funds, &snapshot(), DAY, &Tracker::default());
-        checks.into_iter().map(|c| (c.name, c.state, c.detail)).collect()
-    }
-
     #[test]
     fn r2_the_status_page_names_the_date_of_old_funds() {
         let of = |day| Funds { of: Some(day), by_client: [("C1".to_string(), ClientFunds::default())].into() };
-        let limits = limits(&[("C1", Limited::Loss)]);
-        let old = lines(&limits, of(date(2026, 12, 28)));
-        assert_eq!((&old[1].1, old[1].2.contains("28 Dec 2026")), (&State::Warning, true));
-        assert_eq!(lines(&limits, of(DAY))[1].1, State::Ok);
-        assert_eq!(lines(&limits, Funds::default())[1].1, State::Warning);
+        let old = of_funds(&of(date(2026, 12, 28)), DAY);
+        assert_eq!((old.state, old.detail.contains("28 Dec 2026")), (State::Warning, true));
+        assert_eq!(of_funds(&of(DAY), DAY).state, State::Ok);
+        assert_eq!(of_funds(&Funds::default(), DAY).state, State::Warning);
     }
 
     #[test]
     fn e1_the_status_page_names_a_limit_for_nobody_we_know() {
-        let all = lines(&limits(&[("C1", Limited::NetExposure), ("C7", Limited::NetExposure)]), Funds::default());
-        assert_eq!((all[0].1, all[0].2.contains("client C7"), all.len()), (State::Warning, true, 2));
-        assert_eq!(lines(&Limits::default(), Funds::default())[0].1, State::Warning);
+        let of = |limits: &Limits| of_limits(limits, &snapshot());
+        let check = of(&limits(&[("C1", Limited::NetExposure), ("C7", Limited::NetExposure)]));
+        assert_eq!((check.state, check.detail.contains("client C7")), (State::Warning, true));
+        assert_eq!(of(&limits(&[("C1", Limited::NetExposure)])).state, State::Ok);
+        assert_eq!(of(&Limits::default()).state, State::Warning);
+    }
+
+    #[test]
+    fn r24_the_status_page_says_when_the_list_is_missing_or_old() {
+        let state = |of, unknown| {
+            let lists = DeltaOpenInterest { of, unknown, ..DeltaOpenInterest::default() };
+            of_delta_open_interest(&lists, date(2026, 12, 28)).state
+        };
+        assert_eq!(state(None, 0), State::Warning);
+        assert_eq!(state(Some(date(2026, 12, 24)), 0), State::Warning);
+        assert_eq!([state(Some(date(2026, 12, 28)), 0), state(Some(DAY), 0)], [State::Ok; 2]);
+        assert_eq!(state(Some(DAY), 2), State::Warning);
     }
 }

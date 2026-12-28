@@ -2,6 +2,7 @@
 
 use jiff::civil::Date;
 use kernel::{Exchange, Segment};
+use limits::Member;
 use margin::DayFile;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -13,6 +14,14 @@ pub enum Input {
     Limits,
     /// What the clients have with the broker.
     Funds,
+    /// The exchange's stocks in the ban period.
+    BanList,
+    /// Stocks that the desk bans by itself.
+    OwnBans,
+    /// Of every stock with futures and options.
+    OpenInterest,
+    /// Of every client, as a member gets it from the clearing corporation.
+    DeltaOpenInterest(Member),
     Contracts(Segment),
     ClosingPrices(Segment),
     IndexCloses(Exchange),
@@ -31,6 +40,10 @@ impl Input {
             Self::OtherNames => "other names".into(),
             Self::Limits => "limits".into(),
             Self::Funds => "funds".into(),
+            Self::BanList => "ban list".into(),
+            Self::OwnBans => "own bans".into(),
+            Self::OpenInterest => "open interest".into(),
+            Self::DeltaOpenInterest(m) => format!("delta open interest {}", m.code()),
             Self::Contracts(s) => format!("contracts {}", s.code()),
             Self::ClosingPrices(s) => format!("closing prices {}", s.code()),
             Self::IndexCloses(e) => format!("index closes {}", e.code()),
@@ -47,6 +60,10 @@ impl Input {
             Self::OtherNames => "Other names of contracts".into(),
             Self::Limits => "Limits".into(),
             Self::Funds => "Funds".into(),
+            Self::BanList => "Stocks in the ban period".into(),
+            Self::OwnBans => "Stocks banned by the desk".into(),
+            Self::OpenInterest => "Market open interest".into(),
+            Self::DeltaOpenInterest(m) => format!("Delta OI, {} member", m.code()),
             Self::Contracts(s) => format!("{s} contracts"),
             Self::ClosingPrices(s) => format!("{s} closing prices"),
             Self::IndexCloses(e) => format!("{} index closing values", e.code()),
@@ -57,7 +74,8 @@ impl Input {
 
     /// Lists that hold until a newer one comes. They lie next to the folders of the days and not in them.
     pub fn is_standing(self) -> bool {
-        matches!(self, Self::Holidays | Self::BrokerAccounts | Self::Clients | Self::OtherNames | Self::Limits)
+        use Input::*;
+        matches!(self, Holidays | BrokerAccounts | Clients | OtherNames | Limits | OwnBans)
     }
 
     /// Whether one line that cannot be read stops the whole file. A client whose limit is left out would have none.
@@ -75,7 +93,9 @@ impl Input {
         match self {
             // the exchanges publish the contracts of a day on the evening before, or in its early morning
             Self::Contracts(_) => (previous, day),
-            Self::Opening | Self::Funds => (day, day),
+            Self::Opening | Self::Funds | Self::BanList => (day, day),
+            // the clearing corporation counts at the end of a day, and can do so during the day too
+            Self::DeltaOpenInterest(_) => (previous, day),
             // until the day has its own, the last ones of the trading day before are in use
             Self::Margin(_) => (previous, day),
             _ => (previous, previous),
@@ -91,7 +111,7 @@ enum Order {
 }
 
 /// What stands before and after the date in a file's name, in small letters.
-const DATED: [(&str, &str, Order, Input); 13] = {
+const DATED: [(&str, &str, Order, Input); 15] = {
     use Order::{DayFirst, YearFirst};
     use Segment::*;
     [
@@ -108,6 +128,8 @@ const DATED: [(&str, &str, Order, Input); 13] = {
         ("bhavcopy_mcx_co_0_0_0_", "_f_0000.csv", YearFirst, Input::ClosingPrices(Mcx)),
         ("ind_close_all_", ".csv", DayFirst, Input::IndexCloses(Exchange::Nse)),
         ("dailyindexfile", ".csv", DayFirst, Input::IndexCloses(Exchange::Mcx)),
+        ("fo_secban_", ".csv", DayFirst, Input::BanList),
+        ("combineoi_", ".csv", DayFirst, Input::OpenInterest),
     ]
 };
 
@@ -121,11 +143,19 @@ pub fn recognise(file_name: &str) -> Option<(Input, Option<Date>)> {
         "other-names.csv" => return Some((Input::OtherNames, None)),
         "limits.csv" => return Some((Input::Limits, None)),
         "funds.csv" => return Some((Input::Funds, None)),
+        "own-bans.csv" => return Some((Input::OwnBans, None)),
         n if n.starts_with("holidays") && n.ends_with(".json") => return Some((Input::Holidays, None)),
         _ => {}
     }
     if let Some((file, date)) = margin::recognise(&name) {
         return Some((Input::Margin(file), Some(date)));
+    }
+    for (before, member) in [("f_cm_deloi_", Member::Clearing), ("f_tm_deloi_", Member::Trading)] {
+        if let Some(rest) = name.strip_prefix(before).and_then(|n| n.strip_suffix(".csv")) {
+            // the member's number can stand before the date
+            let digits = rest.rsplit('_').next().unwrap_or(rest);
+            return Some((Input::DeltaOpenInterest(member), Some(read_date(digits, Order::DayFirst)?)));
+        }
     }
     DATED.iter().find_map(|(before, after, order, input)| {
         let digits = name.strip_prefix(before)?.strip_suffix(after)?;
@@ -163,11 +193,18 @@ mod tests {
             ("holidays-2027.json", Input::Holidays, None),
             ("limits.csv", Input::Limits, None),
             ("Funds.csv", Input::Funds, None),
+            ("fo_secban_29122026.csv", Input::BanList, day),
+            ("combineoi_29122026.csv", Input::OpenInterest, day),
+            ("own-bans.csv", Input::OwnBans, None),
+            ("F_CM_DELOI_29122026.csv", Input::DeltaOpenInterest(Member::Clearing), day),
+            ("F_TM_DELOI_M1234_29122026.CSV", Input::DeltaOpenInterest(Member::Trading), day),
             ("C_VAR1_29122026_2.DAT", Input::Margin(DayFile { kind: margin::FileKind::CashRates, edition: 2 }), day),
         ] {
             assert_eq!(recognise(name), Some((input, date)), "{name}");
         }
-        for name in ["NSE_CM_security_31022026.csv", "NSE_CM_security_.csv", "clients (1).csv", "notes.txt"] {
+        for name in
+            ["NSE_CM_security_31022026.csv", "NSE_CM_security_.csv", "clients (1).csv", "F_CM_DELOI_1.csv", "notes.txt"]
+        {
             assert_eq!(recognise(name), None, "{name}");
         }
     }

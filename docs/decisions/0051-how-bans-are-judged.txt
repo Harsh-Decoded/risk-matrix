@@ -1,0 +1,38 @@
+DECISION 0051: How positions in banned stocks are judged
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The base of a banned stock is stored as positions, contract by contract, and not as one number. Base and present
+   position are then counted with the same deltas on every later day.
+2. The deltas are those of the SPAN file that the exchange makes at 14:00. During the day they are the newest known ones:
+   today's file, or else that of the day before. An option that no file has counts with our own delta, and the alert says
+   that it is an estimate.
+3. The day before is judged in the morning from the opening positions, only with the deltas of that day's own file. Without
+   that file nobody is judged, and the status page says so.
+4. A contract that ended takes its share of the position with it. That is no violation, and neither is it one to have moved
+   into a later contract before.
+5. Clients of one broker account are one, because they share its tax number.
+6. A stock that the desk bans by itself is treated the same way, without the exchange's penalty.
+7. The base of a day is worked out again whenever the day is loaded, so a corrected file corrects it.
+8. When the base is missing because the program did not run, the last one counts if the stock was banned ever since.
+   Otherwise the base is what was carried into the day.
+9. The limit on delta open interest is compared with the clearing corporation's figure of the day before. The status page
+   mentions a missing list only when somebody has such a limit.
+
+OPTIONS CONSIDERED:
+Storing the base as one number in futures; waiting for a separate file of deltas; comparing each day only with the day
+before.
+
+WHY:
+One number in futures goes stale with every move of the price. The exchange compares both positions with the same deltas, so
+that only trades can break the rule. Every SPAN file is stored anyway, and its deltas are the ones the exchange uses.
+Comparing only with the day before forgives a violation after one day.
+
+CONSEQUENCES:
+Bases take one row for each banned stock and day. A client who broke the rule on the last day of a contract has a base
+without that contract from the next day on, which can be too small (K-51).
+
+REVISIT WHEN:
+A real day's list of violations from the exchange differs from ours.

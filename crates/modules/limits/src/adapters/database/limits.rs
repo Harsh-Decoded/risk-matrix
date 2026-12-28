@@ -1,0 +1,95 @@
+//! The limits that the desk enters.
+
+use kernel::Segment;
+use rust_decimal::Decimal;
+use sqlx::PgConnection;
+
+use super::{raise_version, unexpected};
+use crate::domain::limit::{Limit, Limited, Scope};
+use crate::domain::limit_line::LimitLine;
+
+/// Puts this list in the place of the earlier one.
+pub async fn store_limits(db: &mut PgConnection, lines: &[LimitLine]) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM limits.client_limit").execute(&mut *db).await?;
+    insert(db, lines).await?;
+    raise_version(db).await
+}
+
+/// Puts this line in the place of the one that there is for the same.
+pub async fn save_limits(db: &mut PgConnection, line: &LimitLine) -> Result<(), sqlx::Error> {
+    delete(db, &line.scope, line.segment).await?;
+    insert(db, std::slice::from_ref(line)).await?;
+    raise_version(db).await
+}
+
+/// False when there was no such line.
+pub async fn remove_limits(
+    db: &mut PgConnection,
+    scope: &Scope,
+    segment: Option<Segment>,
+) -> Result<bool, sqlx::Error> {
+    let was_there = delete(db, scope, segment).await?;
+    raise_version(db).await?;
+    Ok(was_there)
+}
+
+fn codes(scope: &Scope) -> (Option<&str>, Option<&str>) {
+    match scope {
+        Scope::Client(code) => (Some(code), None),
+        Scope::BrokerAccount(code) => (None, Some(code)),
+        Scope::Everyone => (None, None),
+    }
+}
+
+async fn delete(db: &mut PgConnection, scope: &Scope, segment: Option<Segment>) -> Result<bool, sqlx::Error> {
+    let (client, account) = codes(scope);
+    let done = sqlx::query(
+        "DELETE FROM limits.client_limit WHERE client IS NOT DISTINCT FROM $1
+         AND broker_account IS NOT DISTINCT FROM $2 AND segment IS NOT DISTINCT FROM $3",
+    )
+    .bind(client)
+    .bind(account)
+    .bind(segment.map(Segment::code))
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+async fn insert(db: &mut PgConnection, lines: &[LimitLine]) -> Result<(), sqlx::Error> {
+    let limits: Vec<Limit> = lines.iter().flat_map(LimitLine::limits).collect();
+    sqlx::query(
+        "INSERT INTO limits.client_limit (client, broker_account, segment, limited, amount, warn_percent)
+         SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]::limits.limited[], $5::numeric[],
+                              $6::numeric[])",
+    )
+    .bind(limits.iter().map(|l| codes(&l.scope).0).collect::<Vec<_>>())
+    .bind(limits.iter().map(|l| codes(&l.scope).1).collect::<Vec<_>>())
+    .bind(limits.iter().map(|l| l.segment.map(Segment::code)).collect::<Vec<_>>())
+    .bind(limits.iter().map(|l| l.limited.code()).collect::<Vec<_>>())
+    .bind(limits.iter().map(|l| l.amount).collect::<Vec<_>>())
+    .bind(limits.iter().map(|l| l.warn_percent).collect::<Vec<_>>())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// All lines, sorted by whom they are for.
+pub async fn read_limits(db: &mut PgConnection) -> Result<Vec<LimitLine>, sqlx::Error> {
+    type Row = (Option<String>, Option<String>, Option<String>, String, Decimal, Decimal);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT client, broker_account, segment, limited::text, amount, warn_percent FROM limits.client_limit",
+    )
+    .fetch_all(db)
+    .await?;
+    let limits = rows.into_iter().map(|(client, account, segment, limited, amount, warn_percent)| {
+        let scope = match (client, account) {
+            (Some(code), _) => Scope::Client(code),
+            (None, Some(code)) => Scope::BrokerAccount(code),
+            (None, None) => Scope::Everyone,
+        };
+        let segment = segment.map(|s| s.parse().map_err(|_| unexpected("a segment", &s))).transpose()?;
+        let limited = Limited::from_code(&limited).ok_or_else(|| unexpected("a limited figure", &limited))?;
+        Ok(Limit { scope, segment, limited, amount, warn_percent })
+    });
+    Ok(LimitLine::of(limits.collect::<Result<Vec<_>, sqlx::Error>>()?))
+}

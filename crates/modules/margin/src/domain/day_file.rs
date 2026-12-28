@@ -218,6 +218,15 @@ pub fn first_of_the_day<'f>(newest_first: &[&'f StoredFile], day: Date) -> Optio
     newest_first.iter().rfind(|f| f.made_on == day).or(newest_first.first()).copied()
 }
 
+/// The SPAN file that positions in the ban period are judged by: the one made at 14:00, which is the fourth of the day.
+/// Before that it is the newest one, and without it the first one after it.
+pub fn for_the_ban_period(files: &[StoredFile], kind: FileKind, day: Date) -> Option<&StoredFile> {
+    let at_14 = kind.first_edition()? + 3;
+    let of_the_day = || files.iter().filter(move |f| f.file.kind == kind && f.made_on == day);
+    let until_then = of_the_day().filter(|f| f.file.edition <= at_14).max_by_key(|f| f.file.edition);
+    until_then.or_else(|| of_the_day().min_by_key(|f| f.file.edition))
+}
+
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
@@ -227,6 +236,23 @@ mod tests {
     const FRIDAY: Date = date(2027, 1, 1);
     const MONDAY: Date = date(2027, 1, 4);
     const NSE: FileKind = FileKind::Span(Segment::NseFo);
+
+    #[test]
+    fn the_ban_period_goes_by_the_file_of_14_00() {
+        let file = |edition| StoredFile {
+            file: DayFile { kind: NSE, edition },
+            made_on: MONDAY,
+            name: String::new(),
+            hash: edition.to_string(),
+        };
+        let chosen = |editions: &[u8]| {
+            let files: Vec<_> = editions.iter().map(|e| file(*e)).collect();
+            for_the_ban_period(&files, NSE, MONDAY).map(|f| f.file.edition)
+        };
+        assert_eq!(chosen(&[1, 2, 3, 4, 5, AFTER_CLOSE]), Some(4));
+        assert_eq!((chosen(&[1, 2]), chosen(&[AFTER_CLOSE, 5]), chosen(&[])), (Some(2), Some(5), None));
+        assert_eq!(for_the_ban_period(&[file(4)], NSE, FRIDAY), None);
+    }
 
     #[test]
     fn files_are_known_by_the_names_the_exchanges_give_them() {
