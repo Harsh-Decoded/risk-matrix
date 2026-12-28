@@ -10,10 +10,66 @@ use sqlx::{Connection, PgConnection};
 use super::clients::read_clients;
 use super::codes::{self, Code};
 use super::contracts::{ContractRow, read_underlyings};
+use super::other_names::read_other_names;
 use super::{days, to_date};
 use crate::domain::closing::ClosingPrices;
 use crate::domain::contract::Terms;
 use crate::domain::snapshot::{Contract, DayState, SegmentDay, Snapshot};
+
+/// The columns of a `Row`.
+macro_rules! columns {
+    () => {
+        "c.id, c.kind::text, c.underlying_id, c.symbol, c.series, c.expiry::text, c.strike, c.side::text,
+         v.token, v.name, v.lot_size, v.multiplier, v.tick_size, v.units, v.asset_code,
+         p.contract_id IS NOT NULL AS has_closing, p.close, p.previous_close, p.settlement, p.underlying_price,
+         p.open_interest"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    #[sqlx(flatten)]
+    contract: ContractRow,
+    token: i64,
+    name: Option<String>,
+    lot_size: i64,
+    multiplier: Decimal,
+    tick_size: Option<Decimal>,
+    units: Decimal,
+    asset_code: Option<String>,
+    has_closing: bool,
+    close: Option<Decimal>,
+    previous_close: Option<Decimal>,
+    settlement: Option<Decimal>,
+    underlying_price: Option<Decimal>,
+    open_interest: Option<i64>,
+}
+
+impl Row {
+    fn contract(mut self) -> Result<Contract, sqlx::Error> {
+        Ok(Contract {
+            id: self.contract.id,
+            underlying_id: self.contract.underlying_id,
+            identity: self.contract.identity()?,
+            terms: Terms {
+                token: self.token,
+                name: self.name,
+                lot_size: self.lot_size,
+                multiplier: self.multiplier,
+                tick_size: self.tick_size,
+                units: self.units,
+                asset_code: self.asset_code,
+            },
+            closing: self.has_closing.then_some(ClosingPrices {
+                close: self.close,
+                previous_close: self.previous_close,
+                settlement: self.settlement,
+                underlying: self.underlying_price,
+                open_interest: self.open_interest,
+            }),
+        })
+    }
+}
 
 /// The latest loaded day of each segment, up to `today`. All of it is read at one moment, so a load that ends
 /// meanwhile cannot mix two days.
@@ -38,8 +94,9 @@ pub async fn read_snapshot(db: &mut PgConnection, today: Date) -> Result<Snapsho
     }
     let underlyings = read_underlyings(&mut tx).await?.into_iter().collect();
     let clients = read_clients(&mut tx).await?;
+    let other_names = read_other_names(&mut tx).await?;
     tx.commit().await?;
-    Ok(Snapshot { version, calendar, days: segments, underlyings, clients })
+    Ok(Snapshot { version, calendar, days: segments, underlyings, clients, other_names })
 }
 
 async fn read_contracts(
@@ -48,58 +105,49 @@ async fn read_contracts(
     date: Date,
     closes_of: Date,
 ) -> Result<Vec<Contract>, sqlx::Error> {
-    #[derive(sqlx::FromRow)]
-    struct Row {
-        #[sqlx(flatten)]
-        contract: ContractRow,
-        token: i64,
-        name: Option<String>,
-        lot_size: i64,
-        multiplier: Decimal,
-        tick_size: Option<Decimal>,
-        has_closing: bool,
-        close: Option<Decimal>,
-        previous_close: Option<Decimal>,
-        settlement: Option<Decimal>,
-        underlying_price: Option<Decimal>,
-        open_interest: Option<i64>,
-    }
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT c.id, c.kind::text, c.underlying_id, c.symbol, c.series, c.expiry::text, c.strike, c.side::text,
-                v.token, v.name, v.lot_size, v.multiplier, v.tick_size, p.contract_id IS NOT NULL AS has_closing,
-                p.close, p.previous_close, p.settlement, p.underlying_price, p.open_interest
+    let rows: Vec<Row> = sqlx::query_as(concat!(
+        "SELECT ",
+        columns!(),
+        "
          FROM reference.contract_version v
          JOIN reference.contract c ON c.id = v.contract_id
          LEFT JOIN reference.daily_close p ON p.contract_id = c.id AND p.trade_date = $3::date
          WHERE v.segment = $1::reference.segment AND v.first_day <= $2::date
-               AND (v.last_day IS NULL OR v.last_day >= $2::date)",
-    )
+               AND (v.last_day IS NULL OR v.last_day >= $2::date)"
+    ))
     .bind(segment.code())
     .bind(date.to_string())
     .bind(closes_of.to_string())
     .fetch_all(db)
     .await?;
-    rows.into_iter()
-        .map(|mut r| {
-            Ok(Contract {
-                id: r.contract.id,
-                underlying_id: r.contract.underlying_id,
-                identity: r.contract.identity()?,
-                terms: Terms {
-                    token: r.token,
-                    name: r.name,
-                    lot_size: r.lot_size,
-                    multiplier: r.multiplier,
-                    tick_size: r.tick_size,
-                },
-                closing: r.has_closing.then_some(ClosingPrices {
-                    close: r.close,
-                    previous_close: r.previous_close,
-                    settlement: r.settlement,
-                    underlying: r.underlying_price,
-                    open_interest: r.open_interest,
-                }),
-            })
-        })
-        .collect()
+    rows.into_iter().map(Row::contract).collect()
+}
+
+/// The contracts that expired from `since` to the day before `day`, each with the closing prices of its last day.
+pub async fn read_expired(
+    db: &mut PgConnection,
+    since: Date,
+    day: Date,
+    other_names: HashMap<(Segment, String), String>,
+) -> Result<Snapshot, sqlx::Error> {
+    let mut days = HashMap::new();
+    for segment in Segment::ALL {
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT DISTINCT ON (c.id) ",
+            columns!(),
+            " FROM reference.contract c
+              JOIN reference.contract_version v ON v.contract_id = c.id
+              LEFT JOIN reference.daily_close p ON p.contract_id = c.id AND p.trade_date = c.expiry
+              WHERE c.segment = $1::reference.segment AND c.expiry >= $2::date AND c.expiry < $3::date
+              ORDER BY c.id, v.first_day DESC"
+        ))
+        .bind(segment.code())
+        .bind(since.to_string())
+        .bind(day.to_string())
+        .fetch_all(&mut *db)
+        .await?;
+        let contracts = rows.into_iter().map(Row::contract).collect::<Result<_, _>>()?;
+        days.insert(segment, SegmentDay::new(day, DayState::Closed, contracts));
+    }
+    Ok(Snapshot { days, other_names, ..Snapshot::default() })
 }

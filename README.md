@@ -5,12 +5,12 @@ Docker containers on a Linux server.
 
 ## Where it stands
 
-Phase 1 of 8, the day snapshot. One command loads a trading day for six segments: contracts, closing prices, holidays
-and clients. Core holds the finished day in memory. It is tested with made-up files only; a real day follows.
+Phases 1 to 4 of 8 are built or being built: the day snapshot, live prices with Greeks, trades with positions and MTM, and
+margins. Limits, screens, the end of the day and the switch-over follow. So far the results are seen on the status page and
+through commands.
 
-All containers start, watch each other and recover from faults. The price receivers join the exchange feeds and count
-what arrives; they do not read prices yet. Receiving real prices from NSE, BSE and MCX is not tried yet, because it
-needs the Linux server.
+Everything is tested with made-up files and packets. A real trading day, real exchange lines and the Linux server itself are
+still to be tried, see [.agent/memory/KNOWN_ISSUES.txt](.agent/memory/KNOWN_ISSUES.txt).
 
 ## Start it
 
@@ -25,7 +25,7 @@ docker compose exec web app status
 ```
 
 The status page is on <http://127.0.0.1:8080>. Next: [loading a trading day](docs/runbooks/loading-a-day.md) and
-[preparing a real server](docs/runbooks/server.md).
+[preparing a real server](docs/runbooks/server.md), then [trades and positions](docs/runbooks/trades-and-positions.md).
 
 ## Work on it
 

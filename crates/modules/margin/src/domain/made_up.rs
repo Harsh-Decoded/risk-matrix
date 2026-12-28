@@ -165,7 +165,15 @@ impl Day {
             self.underlyings.len() - 1
         });
         let id = self.contracts.len() as i64 + 1;
-        let terms = Terms { token: id, name: None, lot_size: 1, multiplier, tick_size: None };
+        let terms = Terms {
+            token: id,
+            name: None,
+            lot_size: 1,
+            multiplier,
+            tick_size: None,
+            units: Decimal::ONE,
+            asset_code: None,
+        };
         let contract = Contract { id, identity, terms, underlying_id: place as i64 + 1, closing: None };
         self.contracts.push((segment, contract));
         id

@@ -20,6 +20,12 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   `app margin` shows the margin of any list of positions step by step.
 - Margins of broker accounts on their clients' netted positions, tomorrow's margin, the day's peak and margins at random
   moments. They are calculated and tested, and wait for the live positions.
+- Trades from the files that the order systems write all day. Each source is described in a settings file. Every line becomes
+  a trade or is listed with its reason, and a trade that two systems report counts once.
+- Opening positions from the broker's file, loaded with the day.
+- Live positions with MTM of the day, of today's trades and of the month, cost, value, exposure and Greeks, and their totals
+  per client, segment, kind, underlying and broker account.
+- `positions` prints what a client holds and gained, and `left-out` every line that did not become a trade or a position.
 - One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.

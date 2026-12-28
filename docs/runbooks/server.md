@@ -24,7 +24,9 @@ with test packets.
    together with the description of its price line. A new version takes effect when core starts again.
 5. Connect the office shares on the server itself, for example with `mount.cifs` and a credentials file that only root
    can read. Put each below `APP_SHARES_DIR` and name it in `APP_FOLDERS`. The programs read them and never write.
-6. Start:
+6. Describe the files of the order systems and the broker's opening file:
+   [trades and positions](trades-and-positions.md).
+7. Start:
 
    ```sh
    cd infra && docker compose up -d --build

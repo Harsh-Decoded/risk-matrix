@@ -1,5 +1,7 @@
 //! What an exchange says about a contract, in one form for all segments.
 
+use std::fmt;
+
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
@@ -45,6 +47,17 @@ impl Identity {
         }
     }
 
+    /// The same contract under another symbol.
+    pub fn with_symbol(&self, symbol: &str) -> Self {
+        let mut out = self.clone();
+        match &mut out {
+            Self::Cash { symbol: s, .. } | Self::Future { symbol: s, .. } | Self::Option { symbol: s, .. } => {
+                *s = symbol.into();
+            }
+        }
+        out
+    }
+
     pub fn series(&self) -> Option<&str> {
         match self {
             Self::Cash { series, .. } => series.as_deref(),
@@ -56,6 +69,25 @@ impl Identity {
         match self {
             Self::Cash { .. } => None,
             Self::Future { expiry, .. } | Self::Option { expiry, .. } => Some(*expiry),
+        }
+    }
+}
+
+/// `ONE BE`, `INDEX 29 Dec 2026 future`, `INDEX 29 Dec 2026 25000 call`
+impl fmt::Display for Identity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let day = |expiry: &Date| expiry.strftime("%d %b %Y");
+        match self {
+            Self::Cash { symbol, series: None } => write!(f, "{symbol}"),
+            Self::Cash { symbol, series: Some(series) } => write!(f, "{symbol} {series}"),
+            Self::Future { symbol, expiry } => write!(f, "{symbol} {} future", day(expiry)),
+            Self::Option { symbol, expiry, strike, side } => {
+                let side = match side {
+                    Side::Call => "call",
+                    Side::Put => "put",
+                };
+                write!(f, "{symbol} {} {} {side}", day(expiry), strike.normalize())
+            }
         }
     }
 }
@@ -73,6 +105,10 @@ pub struct Terms {
     /// What quantity 1 gains when the price rises by 1. So a gain is price change × quantity × multiplier everywhere.
     pub multiplier: Decimal,
     pub tick_size: Option<Decimal>,
+    /// How many trading units quantity 1 is, such as 30 for a lot of 30 kg on MCX. Some order systems count them.
+    pub units: Decimal,
+    /// BSE's other name for the symbol of a future or an option, which some order systems write.
+    pub asset_code: Option<String>,
 }
 
 /// How a contract file names what a contract depends on.

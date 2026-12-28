@@ -1,0 +1,22 @@
+[package]
+name = "positions"
+description = "Positions module: opening positions, live book, valuation, MTM, client totals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel.workspace = true
+market-data.workspace = true
+reference.workspace = true
+trades.workspace = true
+csv.workspace = true
+jiff.workspace = true
+rust_decimal.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true

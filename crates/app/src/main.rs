@@ -5,14 +5,19 @@ mod check_recording;
 mod core;
 mod day;
 mod intake;
+mod left_out;
 mod load_day;
 mod margin_of;
 mod margins;
 mod migrate;
 mod node;
+mod order_systems;
+mod positions;
 mod settings;
+mod show_positions;
 mod show_prices;
 mod status;
+mod table;
 mod web;
 
 use std::path::PathBuf;
@@ -48,6 +53,16 @@ enum Command {
         /// Load files that are much shorter than the last ones or have many lines that cannot be read
         #[arg(long)]
         accept_doubtful: bool,
+    },
+    /// Show what a client holds, what it is worth and what it gained
+    Positions {
+        /// The code of a client or a broker account, or an ID that somebody trades under
+        code: String,
+    },
+    /// List what did not become a trade or a position, and trades that two order systems report differently
+    LeftOut {
+        /// Such as 2026-12-29. Without it: the newest loaded day
+        day: Option<Date>,
     },
     /// Show the prices, volatilities and Greeks that core holds for a name
     ShowPrices {
@@ -102,6 +117,8 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::LoadDay { day, accept_doubtful } => load_day::run(&site, day, accept_doubtful).await,
         Command::Margin { tomorrow, first_file } => margin_of::run(&site, tomorrow, first_file).await,
+        Command::Positions { code } => show_positions::print(&site, code).await,
+        Command::LeftOut { day } => left_out::print(&site, day).await,
         Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,
         Command::CheckRecording { segment, file } => check_recording::run(&site, segment, &file).await,
         Command::Status { role } => Ok(status::print(&site, role).await),

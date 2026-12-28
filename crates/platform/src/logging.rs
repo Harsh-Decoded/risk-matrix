@@ -165,7 +165,7 @@ impl Line {
 
 /// Hides everything of a PAN but its last four characters. No line should have one. This is for the message of a
 /// library or a line of a file that nobody thought of.
-fn without_pans(line: String) -> String {
+pub fn without_pans(line: String) -> String {
     const LENGTH: usize = 10;
     let is_pan = |bytes: &[u8]| {
         let (letters, rest) = bytes.split_at(5);

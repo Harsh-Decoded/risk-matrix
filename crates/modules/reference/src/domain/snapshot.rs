@@ -64,6 +64,8 @@ pub struct Snapshot {
     pub days: HashMap<Segment, SegmentDay>,
     pub underlyings: HashMap<i64, Underlying>,
     pub clients: Vec<Client>,
+    /// What others call a symbol of the exchange, such as an index.
+    pub other_names: HashMap<(Segment, String), String>,
 }
 
 impl Snapshot {
@@ -118,7 +120,15 @@ mod tests {
         let contract = Contract {
             id: 1,
             identity: Identity::Future { symbol: "NIFTY".into(), expiry: date(2026, 12, 29) },
-            terms: Terms { token: 55, name: None, lot_size: 65, multiplier: Decimal::ONE, tick_size: None },
+            terms: Terms {
+                token: 55,
+                name: None,
+                lot_size: 65,
+                multiplier: Decimal::ONE,
+                tick_size: None,
+                units: Decimal::ONE,
+                asset_code: None,
+            },
             underlying_id: 1,
             closing: None,
         };

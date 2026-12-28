@@ -34,7 +34,15 @@ fn option(symbol: &str, expiry: Date, strike: Decimal, side: Side) -> Identity {
 
 /// Its token is its number plus 1000.
 fn contract(id: i64, underlying_id: i64, identity: Identity) -> Contract {
-    let terms = Terms { token: id + 1000, name: None, lot_size: 1, multiplier: dec!(1), tick_size: None };
+    let terms = Terms {
+        token: id + 1000,
+        name: None,
+        lot_size: 1,
+        multiplier: dec!(1),
+        tick_size: None,
+        units: dec!(1),
+        asset_code: None,
+    };
     Contract { id, identity, terms, underlying_id, closing: None }
 }
 

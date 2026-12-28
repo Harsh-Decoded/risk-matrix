@@ -1,0 +1,98 @@
+# Where each order system writes its trades, and how. Copy this file to infra/settings/oms-sources.txt, write down your
+# own systems, and restart intake. The three below are made up. Lines that begin with # are remarks.
+#
+# Every source begins with its name in brackets. The status page shows it under this name.
+#
+#   segment        NSECM, NSEFO, NSECD, BSECM, BSEFO or MCX. A system that writes several has one source for each.
+#   file           a folder of APP_FOLDERS, then / and the file. The date in it is written with %Y (2026), %y (26),
+#                  %m (12), %b (Dec) and %d (29). A name without a date is read when it was written on the trading day.
+#   header lines   how many lines at the top are no trades. Without it: 0
+#   quantity in    price units:   what the price is for, such as 100 for one gold lot with a price for 10 grams
+#                  trading units: what a lot is made of, such as 30 for one lot of 30 kg
+#                  Without it:    what the exchange counts: shares, lots on MCX, contracts in currency
+#
+#   separator      comma, semicolon, tab, pipe or one character. Without it: comma
+#   fields         a line has at least so many fields
+#
+# The first column is 1. "31 or 32" takes the first of the two that is not empty. "12 + 13" puts the two together with a
+# space between them. "1 before _" takes the text up to the first _
+#
+#   trade number   the exchange's number of the trade. With it, a trade that two systems report counts once
+#   trade id       the client code that was traded under, as in the client list
+#   side           the column that says buy or sell
+#   buy, sell      what it says then. Several words: B or BUY. Also: filled, empty
+#   quantity
+#   price          "10 / 100" when it is written in paise
+#   time           the column, then "as" and how it is written: %H:%M:%S, %d %b %Y %H:%M:%S, %I:%M:%S %p, or
+#                  "seconds since 1980". With a date, trades of another day are left out
+#
+# At least one of these says which contract it is. They are tried in this order:
+#
+#   token          the exchange's number of the contract
+#   name           the exchange's name of it, such as INDEX26DEC25000CE
+#   symbol         with series for shares, and with expiry, strike and option type for futures and options.
+#                  expiry is written like time: "7 as %d%b%Y". strike can be in paise: "8 / 100".
+#                  call, put and future are the words of the option type. Without them: CE, PE and XX. Empty is a future
+#
+# A file with lines of two kinds has a second layout after a line with only "or". It begins again with separator.
+
+[Dealers futures and options]
+segment = NSEFO
+file = oms-1/%Y%m%d/trades_fo.txt
+fields = 12
+trade number = 1
+trade id = 2
+side = 3
+buy = 1
+sell = 2
+quantity = 4
+price = 5
+time = 6 as %d %b %Y %H:%M:%S
+token = 7
+symbol = 8
+expiry = 9 as %d%b%Y
+strike = 10
+option type = 11
+
+[Dealers cash]
+segment = NSECM
+file = oms-1/%Y%m%d/trades_cm.txt
+header lines = 1
+separator = pipe
+fields = 9
+trade number = 1
+trade id = 2
+side = 3
+buy = B
+sell = S
+quantity = 4
+price = 5
+time = 6 + 7 as %d/%m/%Y %H:%M:%S
+symbol = 8
+series = 9
+
+[Commodities]
+segment = MCX
+file = oms-2/MCX_%d%m%Y.csv
+quantity in = trading units
+fields = 9
+trade number = 1 before _
+trade id = 2 or 3
+# the buyer stands in column 2 and the seller in column 3
+side = 2
+buy = filled
+sell = empty
+quantity = 4
+price = 5 / 100
+time = 6 as %H:%M:%S
+name = 7
+or
+separator = semicolon
+fields = 6
+trade id = 1
+side = 2
+buy = BUY
+sell = SELL
+quantity = 3
+price = 4
+token = 5

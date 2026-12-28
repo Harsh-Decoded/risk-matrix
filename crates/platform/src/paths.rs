@@ -46,8 +46,12 @@ impl Paths {
     }
 
     /// Folders of other machines, one below this for each.
+    pub fn shares(&self) -> PathBuf {
+        self.root.join("shares")
+    }
+
     pub fn share(&self, name: &str) -> PathBuf {
-        self.root.join("shares").join(name)
+        self.shares().join(name)
     }
 
     pub fn root(&self) -> &Path {

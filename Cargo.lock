@@ -86,12 +86,14 @@ dependencies = [
  "margin",
  "market-data",
  "platform",
+ "positions",
  "reference",
  "rpc",
  "rust_decimal",
  "tokio",
  "tonic",
  "tracing",
+ "trades",
 ]
 
 [[package]]
@@ -436,6 +438,7 @@ dependencies = [
  "jiff",
  "kernel",
  "margin",
+ "positions",
  "reference",
  "rust_decimal",
  "sha2",
@@ -1431,6 +1434,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
 dependencies = [
  "portable-atomic",
+]
+
+[[package]]
+name = "positions"
+version = "0.1.0"
+dependencies = [
+ "csv",
+ "jiff",
+ "kernel",
+ "market-data",
+ "reference",
+ "rust_decimal",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "trades",
 ]
 
 [[package]]
@@ -2484,6 +2503,21 @@ dependencies = [
  "thread_local",
  "tracing-core",
  "tracing-serde",
+]
+
+[[package]]
+name = "trades"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "kernel",
+ "reference",
+ "rust_decimal",
+ "sha2",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

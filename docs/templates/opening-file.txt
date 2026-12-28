@@ -1,0 +1,46 @@
+# How the broker's file of opening positions is written. Copy this file to infra/settings/opening-file.txt and write down
+# your own columns. load-day reads it every time. The file below is made up. Lines that begin with # are remarks.
+#
+#   file           the name of the file in the folder of the day, with the date of the day it opens: %d%m%Y is 29122026,
+#                  %Y%m%d is 20261229
+#   header lines   how many lines at the top are no positions. Without it: 0
+#   separator      comma, semicolon, tab, pipe or one character. Without it: comma
+#   fields         a line has at least so many fields
+#   quantity in    price units:   what the price is for, such as 100 for one gold lot with a price for 10 grams
+#                  trading units: what a lot is made of, such as 30 for one lot of 30 kg
+#                  Without it:    what the exchange counts: shares, lots on MCX, contracts in currency
+#   segments       where a contract is looked for, one after the other: NSECM, NSEFO, NSECD, BSECM, BSEFO, MCX.
+#                  A line without an expiry is looked for in NSECM and BSECM, all others in the rest
+#
+# The first column is 1. "3 or 4" takes the first of the two that is not empty.
+#
+#   client         the client code, as in the client list
+#   symbol, series
+#   expiry         the column, then "as" and how it is written. A spreadsheet that saves the file may change that, so
+#                  several ways can stand here
+#   no expiry      a date that stands for no expiry, such as 01-01-2000
+#   strike         "5 / 100" when it is written in paise
+#   option type    call, put and future are its words. Without them: CE, PE and XX. Empty is a future
+#   share          an option type that says that the line is a share. Without it: EQ
+#
+# Quantities and amounts of the month so far, with the position of the last month's end as bought or sold:
+#
+#   bought, sold               quantities
+#   bought value, sold value   amounts: price × quantity
+
+file = opening_%d%m%Y.csv
+header lines = 1
+fields = 10
+quantity in = price units
+segments = NSEFO, NSECM, BSECM, BSEFO, MCX, NSECD
+client = 1
+symbol = 2
+series = 3
+expiry = 4 as %d-%b-%Y or %d-%b-%y or %d-%m-%Y or %d/%m/%Y
+no expiry = 01-01-2000
+strike = 5
+option type = 6
+bought = 7
+bought value = 8
+sold = 9
+sold value = 10

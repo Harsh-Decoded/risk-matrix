@@ -1,6 +1,5 @@
 //! Reading a CSV file by its column names, so that a file with its columns in another order still reads.
 
-use std::borrow::Cow;
 use std::str::FromStr;
 
 use csv::StringRecord;
@@ -39,10 +38,7 @@ impl Table {
     }
 
     pub fn unnamed(bytes: &[u8]) -> Result<Self, FileProblem> {
-        let text = match String::from_utf8_lossy(bytes) {
-            Cow::Borrowed(t) => t.trim_start_matches('\u{feff}').to_string(),
-            Cow::Owned(t) => t,
-        };
+        let text = text(bytes);
         if text.trim().is_empty() { Err(FileProblem::Empty) } else { Ok(Self { text, names: None }) }
     }
 
@@ -144,6 +140,20 @@ impl Row<'_> {
     }
 }
 
+/// Most files are in UTF-8. A line that is not comes from a program that writes one byte for each character, and a space
+/// that does not break is a space. Every line ends in one character, because the CSV reader counts lines wrongly otherwise.
+pub fn text(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes);
+    let mut out = String::with_capacity(bytes.len());
+    for line in bytes.split_inclusive(|b| *b == b'\n') {
+        match std::str::from_utf8(line) {
+            Ok(line) => out.push_str(line),
+            Err(_) => out.extend(line.iter().map(|b| char::from(*b))),
+        }
+    }
+    out.replace('\u{a0}', " ").replace("\r\n", "\n")
+}
+
 pub fn decimal(text: &str) -> Option<Decimal> {
     Decimal::from_str(text).or_else(|_| Decimal::from_scientific(text)).ok()
 }
@@ -151,7 +161,8 @@ pub fn decimal(text: &str) -> Option<Decimal> {
 /// Every way in which the exchanges write a date in full.
 pub fn date(text: &str) -> Option<Date> {
     const FORMS: [&str; 6] = ["%Y-%m-%d", "%d-%b-%Y", "%d-%m-%Y", "%d%m%Y", "%d %b %Y", "%d/%m/%Y"];
-    FORMS.iter().find_map(|form| Date::strptime(form, text).ok())
+    // %Y reads 26 as a year too
+    FORMS.iter().find_map(|form| Date::strptime(form, text).ok()).filter(|d| d.year() >= 1900)
 }
 
 #[cfg(test)]
@@ -167,9 +178,15 @@ mod tests {
         {
             assert_eq!(date(text), Some(day(2026, 12, 31)), "{text}");
         }
-        for bad in ["", "31-02-2026", "2026", "tomorrow"] {
+        for bad in ["", "31-02-2026", "31-12-26", "2026", "tomorrow"] {
             assert_eq!(date(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_line_in_an_old_character_set_does_not_lose_its_names() {
+        assert_eq!(text(b"\xef\xbb\xbfACME\xa0,1\nCAF\xc9,2\n"), "ACME ,1\nCAF\u{c9},2\n");
+        assert_eq!(text("\u{feff}ACME\u{a0},1\nCAF\u{c9},2\n".as_bytes()), "ACME ,1\nCAF\u{c9},2\n");
     }
 
     #[test]

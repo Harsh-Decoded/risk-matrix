@@ -13,4 +13,10 @@ Closing prices    The exchange's file of closing and settlement prices of a day 
 Broker account    An account that groups clients under a parent broker or the firm's own account.
 Trade ID          The code under which a client's trades arrive.
 PAN               The Indian tax number of a person or company. Personal data.
+OMS               Order management system: where dealers and clients send orders, and which writes the trades into files.
+OMS source        One kind of file of one order system, for one segment. The desk describes each in oms-sources.txt.
+Opening file      The broker's file with the positions that a day starts from and the amounts of the month so far.
+Pending client    A code or trade ID that traded or holds something and is not in the client list yet.
+MTM               What positions gained at present prices, before they are closed.
+Exposure          What a position is worth, whether it is bought or sold.
 BOD, EOD          Beginning of day, end of day.
