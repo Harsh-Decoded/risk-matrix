@@ -9,7 +9,7 @@ use kernel::{Check, State};
 use sqlx::migrate::Migrator;
 pub use sqlx::postgres::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{AssertSqlSafe, Connection, PgConnection};
+use sqlx::{AssertSqlSafe, ConnectOptions, Connection, PgConnection};
 
 static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
@@ -24,7 +24,10 @@ pub struct Login {
 
 /// `host` is a host name, or the folder of the database's local socket.
 pub fn owner_login(host: &str, password_file: &Path) -> Result<Login> {
-    login(host, OWNER, password_file)
+    let mut login = login(host, OWNER, password_file)?;
+    // the owner sets the programs' password, and a logged statement would show it
+    login.options = login.options.disable_statement_logging();
+    Ok(login)
 }
 
 pub fn app_login(host: &str, password_file: &Path) -> Result<Login> {

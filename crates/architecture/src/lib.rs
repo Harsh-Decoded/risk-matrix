@@ -111,18 +111,39 @@ pub fn impure_name(source: &str) -> Option<&'static str> {
     NOT_PURE.into_iter().find(|name| code.contains(name))
 }
 
-/// Lines with a log entry that has no event name, counted from 1.
-pub fn entries_without_event(source: &str) -> Vec<usize> {
+/// What is wrong with the log entries in `source`, with the line of each, counted from 1.
+pub fn log_entry_problems(source: &str) -> Vec<(usize, String)> {
     const ENTRIES: [&str; 5] = ["trace!(", "debug!(", "info!(", "warn!(", "error!("];
+    /// Every line has these already.
+    const TAKEN: [&str; 8] =
+        ["timestamp", "level", "service", "version", "environment", "trace_id", "library", "message"];
     let mut out = Vec::new();
     for (at, _) in source.match_indices("tracing::") {
         let entry = &source[at + "tracing::".len()..];
         let Some(inside) = ENTRIES.iter().find_map(|name| entry.strip_prefix(name)) else { continue };
+        let line = source[..at].matches('\n').count() + 1;
         if !inside.trim_start().starts_with("event = \"") {
-            out.push(source[..at].matches('\n').count() + 1);
+            out.push((line, "must start with event = \"...\"".into()));
+        }
+        let fields = inside.split(");").next().unwrap_or_default();
+        for name in TAKEN.into_iter().filter(|name| has_field(fields, name)) {
+            out.push((line, format!("needs another name for its field {name}, which every line has")));
         }
     }
     out
+}
+
+/// Fields are written as `name = value`, `%name` or `?name`.
+fn has_field(fields: &str, name: &str) -> bool {
+    fields.match_indices(name).any(|(at, _)| {
+        let before = fields[..at].chars().next_back();
+        let after = fields[at + name.len()..].trim_start();
+        match before {
+            Some('%' | '?') => after.starts_with(','),
+            Some(c) if c.is_whitespace() => after.starts_with('=') && !after.starts_with("=="),
+            _ => false,
+        }
+    })
 }
 
 /// The first line of `text` that names the product, in any of the ways a name of several words is written.
@@ -202,8 +223,20 @@ mod tests {
     #[test]
     fn a_log_entry_starts_with_the_name_of_its_event() {
         let good = "tracing::info!(event = \"day.loaded\", \"loaded\");\ntracing::error!(\n    event = \"x\",\n);";
-        assert!(entries_without_event(good).is_empty());
-        assert_eq!(entries_without_event("let x = 1;\n    tracing::warn!(\"slow\");"), [2]);
+        assert!(log_entry_problems(good).is_empty());
+        let lines = |source| log_entry_problems(source).into_iter().map(|(line, _)| line).collect::<Vec<_>>();
+        assert_eq!(lines("let x = 1;\n    tracing::warn!(\"slow\");"), [2]);
+    }
+
+    #[test]
+    fn a_log_entry_uses_no_name_that_every_line_has() {
+        let entry = |field: &str| format!("tracing::info!(event = \"x\", {field}, \"a level\");");
+        for bad in ["version = 3", "level = %l", "%service", "?trace_id"] {
+            assert_eq!(log_entry_problems(&entry(bad)).len(), 1, "{bad}");
+        }
+        for fine in ["schema_version = 3", "price = %p.level", "same = a.version == b"] {
+            assert!(log_entry_problems(&entry(fine)).is_empty(), "{fine}");
+        }
     }
 
     #[test]

@@ -110,8 +110,9 @@ docker compose up -d            # starts again where it stopped
 
 - **A program crashes**: Docker starts it again by itself. `docker compose ps` shows how long each has been running.
 - **The server restarts**: all containers start again with Docker.
-- **The database is lost**: run `docker compose up -d` for an empty one, then restore a backup or load the latest day
-  again, see [loading a day](loading-a-day.md).
+- **The database is lost**: run `docker compose up -d` for an empty one. Then put a backup back with the steps under
+  "Going back to the version before", from stopping the programs on, or load the latest day again, see
+  [loading a day](loading-a-day.md).
 
 Who to call when a line, a share or the server itself fails is to be filled in by the owner on the server. Names and phone
 numbers do not belong in this public repository.
