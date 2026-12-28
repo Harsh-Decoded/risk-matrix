@@ -1,18 +1,18 @@
 //! What one unit of a contract's currency is worth in rupees.
 
 use kernel::Segment;
-use reference::{Contract, Snapshot};
+use reference::Snapshot;
 use rust_decimal::{Decimal, dec};
 
 const RUPEE: &str = "INR";
 
 /// Everything is quoted in rupees but a few currency pairs, such as EURUSD. For those it is the reference rate of the day
 /// before, which every contract on that currency carries. `None` when it is not known.
-pub fn rupees_per_unit(snapshot: &Snapshot, segment: Segment, contract: &Contract) -> Option<Decimal> {
+pub fn rupees_per_unit(snapshot: &Snapshot, segment: Segment, symbol: &str) -> Option<Decimal> {
     if segment != Segment::NseCurrency {
         return Some(Decimal::ONE);
     }
-    match quoted_in(contract.identity.symbol()) {
+    match quoted_in(symbol) {
         // the exchange lists interest rate futures in this segment too, and those are in rupees
         None | Some(RUPEE) => Some(Decimal::ONE),
         Some(currency) => reference_rate(snapshot, currency),
@@ -40,7 +40,7 @@ fn reference_rate(snapshot: &Snapshot, currency: &str) -> Option<Decimal> {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
-    use reference::{ClosingPrices, DayState, Identity, SegmentDay, Terms};
+    use reference::{ClosingPrices, Contract, DayState, Identity, SegmentDay, Terms};
 
     use super::*;
 
@@ -76,11 +76,10 @@ mod tests {
         let snapshot = Snapshot { days: [(Segment::NseCurrency, day)].into(), ..Snapshot::default() };
         let rate = |at: usize| {
             let contract = &snapshot.days[&Segment::NseCurrency].contracts()[at];
-            rupees_per_unit(&snapshot, Segment::NseCurrency, contract)
+            rupees_per_unit(&snapshot, Segment::NseCurrency, contract.identity.symbol())
         };
         assert_eq!((rate(0), rate(2), rate(3)), (Some(dec!(1)), Some(dec!(84.5)), Some(dec!(0.55))));
         assert_eq!(rate(5), None, "no rate is no rate, and not one");
-        let elsewhere = future(7, "ABCUSD", None);
-        assert_eq!(rupees_per_unit(&snapshot, Segment::NseCash, &elsewhere), Some(Decimal::ONE));
+        assert_eq!(rupees_per_unit(&snapshot, Segment::NseCash, "ABCUSD"), Some(Decimal::ONE));
     }
 }

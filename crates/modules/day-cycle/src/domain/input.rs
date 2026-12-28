@@ -12,6 +12,8 @@ pub enum Input {
     Contracts(Segment),
     ClosingPrices(Segment),
     IndexCloses(Exchange),
+    /// The broker's file, under the name that the desk's settings give.
+    Opening,
 }
 
 impl Input {
@@ -25,6 +27,7 @@ impl Input {
             Self::Contracts(s) => format!("contracts {}", s.code()),
             Self::ClosingPrices(s) => format!("closing prices {}", s.code()),
             Self::IndexCloses(e) => format!("index closes {}", e.code()),
+            Self::Opening => "opening positions".into(),
         }
     }
 
@@ -37,6 +40,7 @@ impl Input {
             Self::Contracts(s) => format!("{s} contracts"),
             Self::ClosingPrices(s) => format!("{s} closing prices"),
             Self::IndexCloses(e) => format!("{} index closing values", e.code()),
+            Self::Opening => "Opening positions".into(),
         }
     }
 
@@ -50,6 +54,7 @@ impl Input {
         match self {
             // the exchanges publish the contracts of a day on the evening before, or in its early morning
             Self::Contracts(_) => (previous, day),
+            Self::Opening => (day, day),
             _ => (previous, previous),
         }
     }

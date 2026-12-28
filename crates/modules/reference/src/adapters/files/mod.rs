@@ -13,6 +13,8 @@ pub mod nse;
 pub mod other_names;
 mod table;
 
+pub use table::text;
+
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::Hash;

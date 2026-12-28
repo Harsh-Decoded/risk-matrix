@@ -1,14 +1,18 @@
 //! Where the order systems write their trades and how, as the settings file of the desk says it.
 
-use std::fmt;
 use std::str::FromStr;
 
 use jiff::civil::Date;
 use kernel::Segment;
-use reference::Side as OptionSide;
+use reference::{Identity, Side as OptionSide, Terms};
+use rust_decimal::Decimal;
 
 use crate::domain::columns::{Amount, Columns, When};
+use crate::domain::entries::{Entries, Problem};
 use crate::domain::trade::Side;
+
+/// More than all shares of the largest company. Money that is counted from less than this always fits its columns.
+const TOO_MANY: Decimal = Decimal::from_parts(0xD4A5_1000, 0xE8, 0, false, 0);
 
 /// One order system's file of one segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,19 +132,6 @@ impl Source {
     }
 }
 
-/// Something in the settings that cannot be used.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Problem {
-    pub line: usize,
-    pub what: String,
-}
-
-impl fmt::Display for Problem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "line {}: {}", self.line, self.what)
-    }
-}
-
 /// Reads the settings of all sources. The file is refused as a whole, because a source that is left out would mean
 /// trades that nobody sees.
 pub fn sources(text: &str) -> Result<Vec<Source>, Vec<Problem>> {
@@ -168,23 +159,11 @@ pub fn sources(text: &str) -> Result<Vec<Source>, Vec<Problem>> {
     if problems.is_empty() { Ok(out) } else { Err(problems) }
 }
 
-struct Entry {
-    line: usize,
-    key: String,
-    value: String,
-    used: bool,
-}
-
-/// The entries of one layout. Those of the first one also say where the file is.
-struct Part {
-    line: usize,
-    entries: Vec<Entry>,
-}
-
 struct Block {
     line: usize,
     name: String,
-    parts: Vec<Part>,
+    /// The entries of each layout. Those of the first one also say where the file is.
+    parts: Vec<Entries>,
 }
 
 fn blocks(text: &str) -> (Vec<Block>, Vec<Problem>) {
@@ -198,7 +177,7 @@ fn blocks(text: &str) -> (Vec<Block>, Vec<Problem>) {
             if name.is_empty() {
                 problems.push(Problem { line, what: "the source has no name".into() });
             }
-            out.push(Block { line, name: name.into(), parts: vec![Part { line, entries: Vec::new() }] });
+            out.push(Block { line, name: name.into(), parts: vec![Entries::new(line)] });
             continue;
         }
         let Some(block) = out.last_mut() else {
@@ -207,71 +186,33 @@ fn blocks(text: &str) -> (Vec<Block>, Vec<Problem>) {
             continue;
         };
         if raw == "or" {
-            block.parts.push(Part { line, entries: Vec::new() });
+            block.parts.push(Entries::new(line));
             continue;
         }
         let part = block.parts.last_mut().expect("a block starts with one part");
-        match raw.split_once('=').map(|(key, value)| (key.trim().to_string(), value.trim().to_string())) {
-            Some((_, value)) if value.is_empty() => {
-                problems.push(Problem { line, what: "the value is missing".into() })
-            }
-            Some((key, _)) if part.entries.iter().any(|e| e.key == key) => {
-                problems.push(Problem { line, what: format!("{key} is there twice") });
-            }
-            Some((key, value)) => part.entries.push(Entry { line, key, value, used: false }),
-            None => problems.push(Problem { line, what: format!("{raw:?} is not a name, = and a value") }),
-        }
+        problems.extend(part.add(line, raw).err());
     }
     (out, problems)
 }
 
-impl Part {
-    fn text(&mut self, key: &str) -> Option<(usize, String)> {
-        let entry = self.entries.iter_mut().find(|e| e.key == key)?;
-        entry.used = true;
-        Some((entry.line, entry.value.clone()))
-    }
-
-    fn maybe<T: FromStr<Err: fmt::Display>>(&mut self, key: &str) -> Result<Option<T>, Problem> {
-        let Some((line, text)) = self.text(key) else { return Ok(None) };
-        text.parse().map(Some).map_err(|e: T::Err| Problem { line, what: format!("{key}: {e}") })
-    }
-
-    fn need<T: FromStr<Err: fmt::Display>>(&mut self, key: &str) -> Result<T, Problem> {
-        self.maybe(key)?.ok_or_else(|| Problem { line: self.line, what: format!("{key} is missing") })
-    }
-
-    fn separator(&mut self) -> Result<char, Problem> {
-        let (line, text) = self.text("separator").unwrap_or((self.line, "comma".into()));
-        match text.as_str() {
-            "comma" => Ok(','),
-            "semicolon" => Ok(';'),
-            "tab" => Ok('\t'),
-            "pipe" => Ok('|'),
-            one => one.parse().map_err(|_| {
-                let what = "separator: comma, semicolon, tab, pipe or one character".into();
-                Problem { line, what }
-            }),
-        }
-    }
-
-    fn layout(&mut self, segment: Segment) -> Result<Layout, Problem> {
-        let out = Layout {
-            separator: self.separator()?,
-            fields: self.need("fields")?,
-            trade_number: self.maybe("trade number")?,
-            trade_id: self.need("trade id")?,
-            side: self.need("side")?,
-            buy: self.need("buy")?,
-            sell: self.need("sell")?,
-            quantity: self.need("quantity")?,
-            price: self.need("price")?,
-            time: self.maybe("time")?,
-            token: self.maybe("token")?,
-            name: self.maybe("name")?,
-            terms: self.terms(segment)?,
+impl Layout {
+    fn from_settings(part: &mut Entries, segment: Segment) -> Result<Self, Problem> {
+        let out = Self {
+            separator: part.separator()?,
+            fields: part.need("fields")?,
+            trade_number: part.maybe("trade number")?,
+            trade_id: part.need("trade id")?,
+            side: part.need("side")?,
+            buy: part.need("buy")?,
+            sell: part.need("sell")?,
+            quantity: part.need("quantity")?,
+            price: part.need("price")?,
+            time: part.maybe("time")?,
+            token: part.maybe("token")?,
+            name: part.maybe("name")?,
+            terms: TermColumns::from_settings(part, segment)?,
         };
-        let problem = |what: String| Err(Problem { line: self.line, what });
+        let problem = |what: String| Err(Problem { line: part.line, what });
         if out.buy.is_like(&out.sell) {
             return problem("buy and sell mean the same".into());
         }
@@ -284,24 +225,16 @@ impl Part {
         }
         Ok(out)
     }
+}
 
-    fn terms(&mut self, segment: Segment) -> Result<Option<TermColumns>, Problem> {
-        let Some(symbol) = self.maybe("symbol")? else { return Ok(None) };
+impl TermColumns {
+    fn from_settings(part: &mut Entries, segment: Segment) -> Result<Option<Self>, Problem> {
+        let Some(symbol) = part.maybe("symbol")? else { return Ok(None) };
         if matches!(segment, Segment::NseCash | Segment::BseCash) {
-            return Ok(Some(TermColumns { symbol, series: self.maybe("series")?, expiry: None, option: None }));
+            return Ok(Some(Self { symbol, series: part.maybe("series")?, expiry: None, option: None }));
         }
-        let expiry = Some(self.need("expiry")?);
-        let option = match self.maybe("option type")? {
-            None => None,
-            Some(kind) => Some(OptionColumns {
-                strike: self.need("strike")?,
-                kind,
-                call: self.maybe("call")?.unwrap_or_else(|| Word::OneOf(vec!["CE".into()])),
-                put: self.maybe("put")?.unwrap_or_else(|| Word::OneOf(vec!["PE".into()])),
-                future: self.maybe("future")?.unwrap_or_else(|| Word::OneOf(vec!["XX".into()])),
-            }),
-        };
-        Ok(Some(TermColumns { symbol, series: None, expiry, option }))
+        let expiry = Some(part.need("expiry")?);
+        Ok(Some(Self { symbol, series: None, expiry, option: OptionColumns::from_settings(part)? }))
     }
 }
 
@@ -326,7 +259,7 @@ impl Block {
         let mut problems = Vec::new();
         let mut layouts = Vec::new();
         for part in &mut self.parts {
-            match part.layout(segment) {
+            match Layout::from_settings(part, segment) {
                 Ok(layout) => layouts.push(layout),
                 Err(p) => problems.push(p),
             }
@@ -350,18 +283,31 @@ impl Block {
 
     /// All but the name, which changes nothing in what is read.
     fn words(&self) -> String {
-        let part = |p: &Part| {
-            let mut lines: Vec<String> = p.entries.iter().map(|e| format!("{}={}", e.key, e.value)).collect();
-            lines.sort();
-            lines.join("\n")
-        };
-        self.parts.iter().map(part).collect::<Vec<_>>().join("\nor\n")
+        self.parts.iter().map(Entries::words).collect::<Vec<_>>().join("\nor\n")
     }
 
     /// A misspelled name must not go unnoticed.
     fn leftovers(&self) -> Vec<Problem> {
-        let entries = self.parts.iter().flat_map(|p| &p.entries).filter(|e| !e.used);
-        entries.map(|e| Problem { line: e.line, what: format!("{:?} means nothing here", e.key) }).collect()
+        self.parts.iter().flat_map(Entries::leftovers).collect()
+    }
+}
+
+impl Unit {
+    /// The quantity as the exchange counts it. The error says why there is none.
+    pub fn to_exchange(self, quantity: Decimal, terms: &Terms) -> Result<i64, String> {
+        let each = match self {
+            Self::AsExchange => Decimal::ONE,
+            Self::PriceUnits => terms.multiplier,
+            Self::TradingUnits => terms.units,
+        };
+        let counted = quantity / each;
+        if counted.abs() >= TOO_MANY {
+            return Err(format!("the quantity {quantity} cannot be right"));
+        }
+        i64::try_from(counted).ok().filter(|_| counted.is_integer()).ok_or_else(|| match self {
+            Self::AsExchange => format!("the quantity {quantity} is not a whole number"),
+            _ => format!("the quantity {quantity} is not whole lots of {}", each.normalize()),
+        })
     }
 }
 
@@ -411,8 +357,26 @@ impl Layout {
 }
 
 impl OptionColumns {
+    /// `None` when the settings have no column for the option type.
+    pub fn from_settings(part: &mut Entries) -> Result<Option<Self>, Problem> {
+        let Some(kind) = part.maybe("option type")? else { return Ok(None) };
+        let mut words = |key: &str, usual: &str| -> Result<Word, Problem> {
+            Ok(part.maybe(key)?.unwrap_or_else(|| Word::OneOf(vec![usual.into()])))
+        };
+        let (call, put, future) = (words("call", "CE")?, words("put", "PE")?, words("future", "XX")?);
+        Ok(Some(Self { strike: part.need("strike")?, kind, call, put, future }))
+    }
+
+    /// The future or the option that the fields name.
+    pub fn read(&self, symbol: String, expiry: Date, fields: &[&str]) -> Result<Identity, String> {
+        let Some(side) = self.side_of(fields)? else { return Ok(Identity::Future { symbol, expiry }) };
+        let strike = self.strike.read(fields).ok().flatten().filter(|s| *s > Decimal::ZERO);
+        let strike = strike.ok_or("the strike is not a number above zero")?;
+        Ok(Identity::Option { symbol, expiry, strike: strike.normalize(), side })
+    }
+
     /// `Ok(None)` for a future.
-    pub fn side_of(&self, fields: &[&str]) -> Result<Option<OptionSide>, String> {
+    fn side_of(&self, fields: &[&str]) -> Result<Option<OptionSide>, String> {
         let text = self.kind.read(fields);
         let text = text.as_deref();
         match text {

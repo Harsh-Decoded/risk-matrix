@@ -8,5 +8,12 @@ pub use adapters::database::{
     Disagreement, LineLeftOut, StoreError, changes, disagreements, last_change, left_out, waiting,
 };
 pub use application::follower::{Follower, Step, forget_other_files};
-pub use domain::source::{Problem, Source, sources};
+pub use domain::source::{Source, sources};
 pub use domain::trade::{Side, Standing, TradeChange};
+
+/// How the settings of the desk name the columns of a file. The broker's opening file is described with the same words.
+pub mod settings {
+    pub use crate::domain::columns::{Amount, Columns, When, number};
+    pub use crate::domain::entries::{Entries, Problem};
+    pub use crate::domain::source::{OptionColumns, Unit, Word};
+}

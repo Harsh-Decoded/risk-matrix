@@ -7,12 +7,15 @@ use std::time::Duration;
 use day_cycle::{LoadError, Outcome, Report, load_day};
 use jiff::civil::{Date, date};
 use kernel::Segment::{self, BseCash, Mcx, NseCash, NseCurrency, NseFo};
+use positions::{Layout, read_opening};
 use reference::{DayState, Snapshot, read_snapshot};
-use rust_decimal::dec;
+use rust_decimal::{Decimal, dec};
 use sqlx::PgPool;
 
 const MONDAY: Date = date(2026, 12, 28);
 const TUESDAY: Date = date(2026, 12, 29);
+
+const NO_OPENING: &str = "no settings say how the broker writes the opening positions, so there are none";
 
 /// A folder of made-up files that is gone when the test is over.
 struct Files(PathBuf);
@@ -142,7 +145,7 @@ async fn load(pool: &PgPool, files: &Files, day: Date) -> Report {
 }
 
 async fn try_load(pool: &PgPool, files: &Files, day: Date, accept_doubtful: bool) -> Result<Report, LoadError> {
-    load_day(&mut pool.acquire().await.unwrap(), &files.0, day, accept_doubtful).await
+    load_day(&mut pool.acquire().await.unwrap(), &files.0, day, accept_doubtful, None).await
 }
 
 async fn read(pool: &PgPool, today: Date) -> Snapshot {
@@ -196,7 +199,7 @@ async fn a_whole_day_loads_for_all_segments_and_every_line_is_counted(pool: PgPo
     let prices = about(&report, "NSE F&O closing prices");
     assert!(prices.contains("loaded 1 of 2 lines") && prices.contains("1 left out"), "{report}");
     assert_eq!(report.unused, ["notes.txt: not a file we know"]);
-    assert!(report.warnings.is_empty());
+    assert_eq!(report.warnings, [NO_OPENING]);
 
     let day = read(&pool, TUESDAY).await;
     let close = |segment, token| {
@@ -365,7 +368,7 @@ async fn a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
     let mut stopped = 0;
     for after in (0..).map(|n| Duration::from_millis(4 * n)) {
         let mut own = pool.acquire().await.unwrap().detach();
-        let result = tokio::time::timeout(after, load_day(&mut own, &files.0, TUESDAY, false)).await;
+        let result = tokio::time::timeout(after, load_day(&mut own, &files.0, TUESDAY, false, None)).await;
         match result {
             // the server learns a moment later that the connection is gone, and with it the lock
             Ok(Err(LoadError::Busy)) => continue,
@@ -402,7 +405,7 @@ async fn a_holiday_closes_its_segments_and_moves_the_day_of_the_closing_prices(p
     // Monday was a holiday for shares, so Thursday's closing prices are wanted
     files.holidays("28-Dec-2026");
     let report = load(&pool, &files, TUESDAY).await;
-    assert!(report.warnings.is_empty(), "{report}");
+    assert_eq!(report.warnings, [NO_OPENING]);
     assert_eq!(state(&report, NseCash), DayState::ReadyWithGaps);
     let prices = about(&report, "NSE cash closing prices");
     assert!(prices.contains("it is for 28 Dec 2026 and not for 25 Dec 2026"), "{report}");
@@ -451,4 +454,144 @@ async fn two_loads_do_not_run_at_the_same_time(pool: PgPool) {
     assert!(matches!(try_load(&pool, &files, TUESDAY, false).await, Err(LoadError::Busy)));
     sqlx::query("SELECT pg_advisory_unlock(1)").execute(&mut *other).await.unwrap();
     assert!(try_load(&pool, &files, TUESDAY, false).await.is_ok());
+}
+
+/// How the made-up broker writes the opening positions.
+const OPENING: &str = "
+    file = open_%d%m%Y.csv
+    fields = 10
+    client = 1
+    symbol = 2
+    series = 3
+    expiry = 4 as %d-%m-%Y
+    strike = 5
+    option type = 6
+    bought = 7
+    bought value = 8
+    sold = 9
+    sold value = 10";
+
+async fn load_with_opening(pool: &PgPool, files: &Files, accept_doubtful: bool) -> Report {
+    let layout = Layout::read(OPENING).unwrap();
+    let mut db = pool.acquire().await.unwrap();
+    load_day(&mut db, &files.0, TUESDAY, accept_doubtful, Some(&layout)).await.unwrap()
+}
+
+/// Of Tuesday: who holds how many, and what they cost.
+async fn held(pool: &PgPool) -> Vec<(String, i64, Decimal)> {
+    let opening = read_opening(&mut pool.acquire().await.unwrap(), TUESDAY).await.unwrap();
+    opening.map_or(vec![], |o| o.lines.into_iter().map(|l| (l.client, l.quantity, l.cost)).collect())
+}
+
+async fn load_number(pool: &PgPool) -> Option<i64> {
+    positions::opening_load(&mut pool.acquire().await.unwrap(), TUESDAY).await.unwrap()
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn o1_the_broker_s_file_opens_the_day_that_its_name_carries(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    files.put(TUESDAY, "open_28122026.csv", "C1,ACME,EQ,,,,1,100,,\n");
+    let report = load_with_opening(&pool, &files, false).await;
+    assert!(about(&report, "Opening positions").contains("it is for 28 Dec 2026 and not for 29 Dec 2026"), "{report}");
+    assert_eq!(held(&pool).await, []);
+
+    let all = "C1,ACME,EQ,,,,5,500,,\nC1,NIFTY,,29-12-2026,25000,CE,,,65,130\nC2,GOLD,,31-12-2026,,,1,150000,,\n";
+    files.put(TUESDAY, "open_29122026.csv", all);
+    let report = load_with_opening(&pool, &files, false).await;
+    assert!(about(&report, "Opening positions").contains("loaded 3 of 3 lines (open_29122026.csv)"), "{report}");
+    let expected = [("C1", 5, dec!(500)), ("C1", -65, dec!(-130)), ("C2", 1, dec!(150000))];
+    assert_eq!(held(&pool).await, expected.map(|(client, quantity, cost)| (client.to_string(), quantity, cost)));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn o5_a_corrected_file_replaces_the_earlier_one_and_the_same_file_changes_nothing(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    files.put(TUESDAY, "open_29122026.csv", "C1,ACME,EQ,,,,5,500,,\nC2,ACME,EQ,,,,1,100,,\n");
+    load_with_opening(&pool, &files, false).await;
+    let first = load_number(&pool).await;
+    let report = load_with_opening(&pool, &files, false).await;
+    assert!(report.files.iter().all(|f| f.outcome == Outcome::Unchanged), "{report}");
+    assert_eq!(load_number(&pool).await, first);
+
+    files.put(TUESDAY, "open_29122026.csv", "C1,ACME,EQ,,,,6,600,,\n");
+    let report = load_with_opening(&pool, &files, false).await;
+    assert!(about(&report, "Opening positions").contains("loaded 1 of 1 lines"), "{report}");
+    assert_ne!(load_number(&pool).await, first);
+    assert_eq!(held(&pool).await, [("C1".to_string(), 6, dec!(600))]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e5_a_missing_opening_file_is_named(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    let report = load_with_opening(&pool, &files, false).await;
+    assert!(about(&report, "Opening positions").contains("missing") && !report.is_good(), "{report}");
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(report.warnings.contains(&NO_OPENING.to_string()), "{report}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e6_a_doubtful_opening_file_is_refused_until_a_person_accepts_it(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    files.put(TUESDAY, "open_29122026.csv", "C1,ACME,EQ,,,,5,500,,\nC2,ACME,EQ,,,,many,100,,\n");
+    let report = load_with_opening(&pool, &files, false).await;
+    let opening = about(&report, "Opening positions");
+    assert!(opening.contains("REFUSED") && opening.contains("1 of its 2 lines cannot be read"), "{report}");
+    assert!(opening.contains("the bought quantity is not a number (first on line 2)"), "{report}");
+    assert_eq!(held(&pool).await, []);
+
+    let report = load_with_opening(&pool, &files, true).await;
+    assert!(about(&report, "Opening positions").contains("accepted by hand"), "{report}");
+    let report = load_with_opening(&pool, &files, false).await;
+    assert!(about(&report, "Opening positions").contains("the same as before"), "accepted once is enough\n{report}");
+    assert_eq!(held(&pool).await, [("C1".to_string(), 5, dec!(500))]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e7_a_position_without_a_contract_is_listed_until_the_contract_comes(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    files.remove(TUESDAY, "MCXScrips.bcp");
+    files.put(TUESDAY, "open_29122026.csv", "C1,ACME,EQ,,,,5,500,,\nC2,GOLD,,31-12-2026,,,1,150000,,\n");
+    let report = load_with_opening(&pool, &files, false).await;
+    let line = "line 2 left out: client C2, GOLD 31 Dec 2026 future: no contract has this name";
+    assert!(about(&report, "Opening positions").contains(line), "{report}");
+    assert!(about(&report, "Opening positions").contains("loaded 1 of 2 lines"), "{report}");
+    let opening = read_opening(&mut pool.acquire().await.unwrap(), TUESDAY).await.unwrap().unwrap();
+    assert_eq!(opening.unrecognised, ["C2"]);
+
+    files.put(TUESDAY, "MCXScrips.bcp", &mcx("7"));
+    let report = load_with_opening(&pool, &files, false).await;
+    assert!(about(&report, "Opening positions").contains("loaded 2 of 2 lines"), "{report}");
+    assert_eq!(held(&pool).await.len(), 2);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn o4_a_contract_that_has_expired_is_booked_at_the_prices_of_its_last_day(pool: PgPool) {
+    let files = Files::new();
+    // the option ends on Monday, and Tuesday's load brings the closing prices of that day
+    files.put(
+        MONDAY,
+        "NSE_FO_contract_28122026.csv",
+        "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl\n\
+         90,1,OPTIDX,NIFTY,1482935400,2480000,CE,65,5\n",
+    );
+    load(&pool, &files, MONDAY).await;
+    files.whole_day(TUESDAY, MONDAY);
+    files.closing(TUESDAY, ("NSE", "FO"), MONDAY, &["90,,NIFTY,,2026-12-28,24800.00,CE,101,1,24900,0,65"]);
+    files.put(TUESDAY, "open_29122026.csv", "C1,NIFTY,,28-12-2026,24800,CE,65,650,,\n");
+    let report = load_with_opening(&pool, &files, false).await;
+    assert!(about(&report, "Opening positions").contains("loaded 1 of 1 lines"), "{report}");
+    let opening = read_opening(&mut pool.acquire().await.unwrap(), TUESDAY).await.unwrap().unwrap();
+    assert_eq!(opening.lines, []);
+    assert_eq!((opening.booked[0].client.as_str(), opening.booked[0].amount), ("C1", dec!(5850)), "65 × 100 less 650");
 }

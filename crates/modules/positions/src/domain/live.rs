@@ -475,7 +475,8 @@ impl Live {
         let basis = Basis {
             // without zeros at the end, or long products would be rounded and the totals no longer exact
             multiplier: contract.terms.multiplier.normalize(),
-            rupees_per_unit: rupees_per_unit(&self.snapshot, segment, contract).map(|rate| rate.normalize()),
+            rupees_per_unit: rupees_per_unit(&self.snapshot, segment, contract.identity.symbol())
+                .map(|rate| rate.normalize()),
             previous: previous_price(contract).map(|p| p.price),
             open: day.date >= self.day,
             kind: Kind::of(&contract.identity),

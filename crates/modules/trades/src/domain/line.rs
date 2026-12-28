@@ -6,7 +6,7 @@ use reference::{Contract, Finder, Identity, in_words};
 use rust_decimal::Decimal;
 
 use crate::domain::columns::number;
-use crate::domain::source::{Layout, Source, TermColumns, Unit};
+use crate::domain::source::{Layout, Source, TermColumns};
 use crate::domain::trade::Side;
 
 /// The decimals of a price that the database keeps.
@@ -124,7 +124,7 @@ impl Source {
                 LeftOut { reason, waits_as: Some(trade_id.clone()) }
             }
         })?;
-        let quantity = self.as_the_exchange_counts(quantity, contract)?;
+        let quantity = self.counts_in.to_exchange(quantity, &contract.terms).map_err(LeftOut::because)?;
         Ok(Reported {
             contract: contract.id,
             trade_number,
@@ -133,21 +133,6 @@ impl Source {
             quantity,
             price: price.round_dp(STORED).normalize(),
             at,
-        })
-    }
-
-    fn as_the_exchange_counts(&self, quantity: Decimal, contract: &Contract) -> Result<i64, LeftOut> {
-        let each = match self.counts_in {
-            Unit::AsExchange => Decimal::ONE,
-            Unit::PriceUnits => contract.terms.multiplier,
-            Unit::TradingUnits => contract.terms.units,
-        };
-        let counted = quantity / each;
-        i64::try_from(counted).ok().filter(|_| counted.is_integer()).ok_or_else(|| {
-            LeftOut::because(match self.counts_in {
-                Unit::AsExchange => format!("the quantity {quantity} is not a whole number"),
-                _ => format!("the quantity {quantity} is not whole lots of {}", each.normalize()),
-            })
         })
     }
 }
@@ -193,11 +178,10 @@ fn identity(terms: &TermColumns, fields: &[&str]) -> Result<Identity, String> {
         return Ok(Identity::Cash { symbol, series: terms.series.as_ref().and_then(|s| s.read(fields)) });
     };
     let expiry = expiry.read(fields).0.ok_or("the expiry is not a date")?;
-    let Some(option) = &terms.option else { return Ok(Identity::Future { symbol, expiry }) };
-    let Some(side) = option.side_of(fields)? else { return Ok(Identity::Future { symbol, expiry }) };
-    let strike = option.strike.read(fields).ok().flatten().filter(|s| *s > Decimal::ZERO);
-    let strike = strike.ok_or("the strike is not a number above zero")?;
-    Ok(Identity::Option { symbol, expiry, strike: strike.normalize(), side })
+    match &terms.option {
+        Some(option) => option.read(symbol, expiry, fields),
+        None => Ok(Identity::Future { symbol, expiry }),
+    }
 }
 
 #[cfg(test)]
@@ -296,6 +280,7 @@ mod tests {
         assert_eq!(changed(",2,", ",,"), "nothing says buy or sell");
         assert_eq!(changed(",50,", ",0,"), "the quantity is not a number above zero");
         assert_eq!(changed(",50,", ",0.5,"), "the quantity 0.5 is not a whole number");
+        assert_eq!(changed(",50,", ",1000000000000,"), "the quantity 1000000000000 cannot be right");
         assert_eq!(changed("12345", "x"), "the price is not a number");
         assert_eq!(changed("12345", "123456789012"), "the price 1234567890.12 cannot be right");
         assert_eq!(changed("77", &"7".repeat(101)), "the trade number is longer than 100 characters");

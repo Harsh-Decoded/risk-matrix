@@ -52,6 +52,8 @@ impl Columns {
     }
 }
 
+const FIRST_YEAR: i16 = 1900;
+
 /// How a file writes a date or a time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimeForm {
@@ -68,7 +70,7 @@ impl FromStr for TimeForm {
         let text = text.trim();
         if let Some(year) = text.strip_prefix("seconds since ") {
             return match year.trim().parse() {
-                Ok(year @ 1900..=2100) => Ok(Self::Seconds(year)),
+                Ok(year @ FIRST_YEAR..=2100) => Ok(Self::Seconds(year)),
                 _ => Err(format!("{year:?} is not a year")),
             };
         }
@@ -87,6 +89,10 @@ impl TimeForm {
         match self {
             Self::Text(form) => {
                 let read: BrokenDownTime = strtime::parse(form, text).ok()?;
+                // %Y reads 26 as a year too, and another form may know better
+                if read.year().is_some_and(|y| y < FIRST_YEAR) {
+                    return None;
+                }
                 let has_time = read.hour().is_some();
                 Some((read.to_date().ok(), if has_time { read.to_time().ok() } else { None }))
             }

@@ -85,6 +85,7 @@ dependencies = [
  "kernel",
  "market-data",
  "platform",
+ "positions",
  "reference",
  "rpc",
  "tokio",
@@ -434,6 +435,7 @@ dependencies = [
  "flate2",
  "jiff",
  "kernel",
+ "positions",
  "reference",
  "rust_decimal",
  "sha2",
@@ -1427,11 +1429,13 @@ dependencies = [
 name = "positions"
 version = "0.1.0"
 dependencies = [
+ "csv",
  "jiff",
  "kernel",
  "market-data",
  "reference",
  "rust_decimal",
+ "sqlx",
  "trades",
 ]
 

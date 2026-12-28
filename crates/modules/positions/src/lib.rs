@@ -1,9 +1,14 @@
 //! Positions module: who holds what, what it is worth, and what it gained.
 
+mod adapters;
 mod domain;
 
+pub use adapters::broker_file::read as read_broker_file;
+pub use adapters::database::{opening_left_out, opening_load, read_opening, store_opening};
 pub use domain::book::{Book, ClientBook, Holding};
+pub use domain::broker_file::{BrokerLine, Layout};
 pub use domain::figures::{Basis, Figures, Kind, Mark, Money, Sensitivity, Totals};
 pub use domain::live::{Live, PositionView, TotalOf};
+pub use domain::matching::{LeftOut, Matching, Opened};
 pub use domain::opening::{Booked, Opening, OpeningLine};
 pub use domain::price::{PriceSource, ValuationPrice, valuation_price};

@@ -50,10 +50,15 @@ pub struct Report {
 }
 
 impl Report {
-    /// Whether every segment that trades can be calculated and no file was refused.
+    /// Whether everything that trades can be calculated and no file was refused.
     pub fn is_good(&self) -> bool {
-        self.segments.iter().all(|s| s.state != DayState::NotReady)
-            && self.files.iter().all(|f| f.outcome != Outcome::Refused)
+        let is_good = |f: &FileReport| match f.outcome {
+            Outcome::Refused => false,
+            // no position is known without the opening ones
+            Outcome::Missing | Outcome::Waiting => f.input != Input::Opening,
+            Outcome::Loaded { .. } | Outcome::Unchanged => true,
+        };
+        self.segments.iter().all(|s| s.state != DayState::NotReady) && self.files.iter().all(is_good)
     }
 }
 

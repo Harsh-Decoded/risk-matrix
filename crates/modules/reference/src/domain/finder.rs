@@ -65,11 +65,20 @@ impl Finder {
     /// Exactly this contract, or else the one that the list of other names or the exchange's asset codes lead to. A
     /// share without a series is the one in the usual series, or the only one there is.
     pub fn by_identity(&self, segment: Segment, identity: &Identity) -> Option<&Contract> {
-        self.exactly(segment, identity).or_else(|| {
-            let other = self.day.other_names.get(&(segment, identity.symbol().to_string()));
-            let symbol = other.or_else(|| self.names.get(&segment)?.asset_codes.get(identity.symbol()))?;
-            self.exactly(segment, &identity.with_symbol(symbol))
-        })
+        self.exactly(segment, identity)
+            .or_else(|| self.exactly(segment, &identity.with_symbol(self.other_symbol(segment, identity.symbol())?)))
+    }
+
+    /// The exchange's symbol for a name that others use.
+    pub fn other_symbol(&self, segment: Segment, name: &str) -> Option<&str> {
+        let other = self.day.other_names.get(&(segment, name.to_string()));
+        other.or_else(|| self.names.get(&segment)?.asset_codes.get(name)).map(String::as_str)
+    }
+
+    /// A share in every series that the segment lists.
+    pub fn series_of(&self, segment: Segment, symbol: &str) -> impl Iterator<Item = &Contract> {
+        let all = self.names.get(&segment).and_then(|n| n.by_symbol.get(symbol));
+        all.into_iter().flatten().filter_map(move |at| self.contract(segment, *at))
     }
 
     fn exactly(&self, segment: Segment, identity: &Identity) -> Option<&Contract> {
