@@ -23,6 +23,10 @@ impl Holding {
     pub fn net(&self) -> i64 {
         self.carried + self.bought - self.sold
     }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        (self.carried, self.bought, self.sold) == (0, 0, 0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +43,14 @@ pub struct ClientBook {
     pub complete: bool,
     /// Sorted by contract.
     pub holdings: Vec<Holding>,
+}
+
+impl ClientBook {
+    /// Whatever its version is.
+    pub(crate) fn says_the_same_as(&self, other: &Self) -> bool {
+        (self.pending, self.restated, self.complete) == (other.pending, other.restated, other.complete)
+            && self.holdings == other.holdings
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

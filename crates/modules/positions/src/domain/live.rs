@@ -1,0 +1,910 @@
+//! The positions of all clients while the market is open. A trade or a price changes only the positions it touches: their
+//! old figures are taken out of every total and the new ones put in.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use jiff::civil::Date;
+use kernel::Segment;
+use reference::{Contract, Identity, Snapshot};
+use rust_decimal::Decimal;
+use trades::{Side, Standing, TradeChange};
+
+use crate::domain::book::{Book, ClientBook, Holding};
+use crate::domain::figures::{Basis, Carried, Figures, Mark, Totals};
+use crate::domain::market::{Market, Slot};
+use crate::domain::opening::Opening;
+use crate::domain::price::{previous_price, valuation_price};
+use crate::domain::rupees::rupees_per_unit;
+
+/// What a total adds up.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum TotalOf {
+    Client(Arc<str>),
+    /// Of a client in one segment.
+    Segment(Arc<str>, Segment),
+    /// Of a client in everything that depends on one underlying.
+    Underlying(Arc<str>, i64),
+    BrokerAccount(Arc<str>),
+}
+
+/// One position with its figures, for whoever shows it.
+#[derive(Debug, Clone, Copy)]
+pub struct PositionView<'a> {
+    pub contract: &'a Contract,
+    pub segment: Segment,
+    pub holding: &'a Holding,
+    pub carried: Carried,
+    pub mark: &'a Mark,
+    pub figures: &'a Figures,
+}
+
+struct ClientState {
+    code: Arc<str>,
+    pending: bool,
+    broker_account: Option<Arc<str>>,
+    positions: Vec<usize>,
+    booked: Decimal,
+    /// Lines of this client whose contract nobody recognised, by where they come from.
+    unrecognised: u32,
+    waiting: u32,
+    replaced: u64,
+    moved: u64,
+}
+
+struct ContractState {
+    segment: Segment,
+    /// Place in the snapshot's segment.
+    place: usize,
+    basis: Basis,
+    slot: Option<Slot>,
+    /// The market's count of changes when the mark was made.
+    seen: Option<u64>,
+    mark: Mark,
+    positions: Vec<usize>,
+}
+
+struct Position {
+    contract: usize,
+    holding: Holding,
+    carried: Carried,
+    figures: Figures,
+    totals: Vec<usize>,
+}
+
+struct Counted {
+    position: usize,
+    side: Side,
+    quantity: i64,
+    value: Decimal,
+}
+
+pub struct Live {
+    snapshot: Arc<Snapshot>,
+    day: Date,
+    load: u64,
+    /// Where each contract stands in the snapshot.
+    places: HashMap<i64, (Segment, usize)>,
+    by_code: HashMap<String, usize>,
+    by_trade_id: HashMap<String, usize>,
+    clients: Vec<ClientState>,
+    contracts: Vec<ContractState>,
+    contract_at: HashMap<i64, usize>,
+    positions: Vec<Position>,
+    position_at: HashMap<(usize, usize), usize>,
+    totals: Vec<(TotalOf, Totals)>,
+    total_at: HashMap<TotalOf, usize>,
+    /// The trades that count, by their id.
+    counted: HashMap<i64, Counted>,
+    /// Trades of a contract that the snapshot does not have, with the client.
+    unknown: HashMap<i64, usize>,
+    book: Arc<Book>,
+    /// Clients whose finished book is out of date.
+    touched: Vec<usize>,
+    next_to_recount: usize,
+}
+
+impl Live {
+    /// `before` is what this replaces, so that readers see which clients really changed.
+    pub fn new(
+        snapshot: Arc<Snapshot>,
+        opening: &Opening,
+        trades: &[TradeChange],
+        waiting: &[String],
+        before: Option<&Self>,
+    ) -> Self {
+        let places = snapshot.days.iter().flat_map(|(segment, day)| {
+            day.contracts().iter().enumerate().map(move |(place, c)| (c.id, (*segment, place)))
+        });
+        let places = places.collect();
+        let codes = || snapshot.clients.iter().enumerate();
+        let by_code = codes().map(|(at, c)| (c.code.clone(), at)).collect();
+        let by_trade_id = codes().flat_map(|(at, c)| c.trade_ids.iter().map(move |id| (id.clone(), at))).collect();
+        let clients = snapshot
+            .clients
+            .iter()
+            .map(|c| ClientState::new(&c.code, false, c.broker_account.as_deref().map(Arc::from)))
+            .collect();
+        let mut out = Self {
+            day: opening.day,
+            load: opening.load,
+            places,
+            by_code,
+            by_trade_id,
+            clients,
+            contracts: Vec::new(),
+            contract_at: HashMap::new(),
+            positions: Vec::new(),
+            position_at: HashMap::new(),
+            totals: Vec::new(),
+            total_at: HashMap::new(),
+            counted: HashMap::new(),
+            unknown: HashMap::new(),
+            book: Arc::new(Book { snapshot: snapshot.version, ..Book::default() }),
+            touched: Vec::new(),
+            next_to_recount: 0,
+            snapshot,
+        };
+        out.open(opening);
+        out.count(trades);
+        out.count_waiting(waiting);
+        if let Some(before) = before {
+            out.note_moves(before);
+        }
+        out.publish(before.map(|b| &*b.book));
+        out
+    }
+
+    pub fn snapshot(&self) -> &Arc<Snapshot> {
+        &self.snapshot
+    }
+
+    pub fn day(&self) -> Date {
+        self.day
+    }
+
+    /// The finished book. It is replaced as a whole when a quantity changes.
+    pub fn book(&self) -> &Arc<Book> {
+        &self.book
+    }
+
+    pub fn total(&self, of: &TotalOf) -> Option<&Totals> {
+        self.total_at.get(of).map(|at| &self.totals[*at].1)
+    }
+
+    /// All totals of a client, in a fixed order.
+    pub fn totals_of(&self, client: &str) -> Vec<(&TotalOf, &Totals)> {
+        let is_mine = |of: &TotalOf| match of {
+            TotalOf::Client(c) | TotalOf::Segment(c, _) | TotalOf::Underlying(c, _) => **c == *client,
+            TotalOf::BrokerAccount(_) => false,
+        };
+        // a trade that was taken back leaves an empty total behind
+        let says_something = |t: &Totals| *t != Totals::default();
+        let totals = self.totals.iter().filter(|(of, t)| is_mine(of) && says_something(t));
+        let mut out: Vec<_> = totals.map(|(of, t)| (of, t)).collect();
+        out.sort_by_key(|(of, _)| *of);
+        out
+    }
+
+    /// The positions of a client, sorted by contract.
+    pub fn positions_of(&self, client: &str) -> Vec<PositionView<'_>> {
+        let Some(at) = self.by_code.get(client) else { return Vec::new() };
+        let mut out: Vec<_> = self.clients[*at].positions.iter().map(|p| self.view(*p)).collect();
+        out.sort_by_key(|v| v.contract.id);
+        out
+    }
+
+    /// The contracts with an option position, so that somebody calculates their Greeks.
+    pub fn options(&self) -> Vec<i64> {
+        let mut out: Vec<i64> =
+            self.contract_at.iter().filter(|(_, at)| self.contracts[**at].basis.is_option).map(|(id, _)| *id).collect();
+        out.sort_unstable();
+        out
+    }
+
+    pub fn len(&self) -> usize {
+        self.positions.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.positions.is_empty()
+    }
+
+    /// Takes in changed trades. Says how many changed a position. A contract that nobody held before is at its price of
+    /// the day before until the next call of `revalue`.
+    pub fn apply(&mut self, trades: &[TradeChange], waiting: &[String]) -> usize {
+        let changed = self.count(trades);
+        self.count_waiting(waiting);
+        self.publish(None);
+        changed
+    }
+
+    /// Takes in changed prices. Says how many positions have other figures now.
+    pub fn revalue(&mut self, market: &Market) -> usize {
+        let mut changed = 0;
+        for at in 0..self.contracts.len() {
+            let state = &mut self.contracts[at];
+            let contract = &self.snapshot.days[&state.segment].contracts()[state.place];
+            if state.slot.is_none() {
+                state.slot = market.slot(contract.id);
+            }
+            let count = state.slot.map(|slot| market.changes(slot));
+            if state.seen.is_some() && state.seen == count {
+                continue;
+            }
+            state.seen = count;
+            let quote = state.slot.map(|slot| market.quote(slot)).unwrap_or_default();
+            let mark = Mark { price: valuation_price(contract, &quote), greeks: quote.greeks };
+            if mark == state.mark {
+                continue;
+            }
+            state.mark = mark;
+            for i in 0..self.contracts[at].positions.len() {
+                self.refresh(self.contracts[at].positions[i]);
+                changed += 1;
+            }
+        }
+        changed
+    }
+
+    /// Forgets where the prices were, for a market that was built anew.
+    pub fn forget_slots(&mut self) {
+        for c in &mut self.contracts {
+            (c.slot, c.seen) = (None, None);
+        }
+    }
+
+    /// Adds up the totals of the next `clients` clients again from their positions and corrects what differs. Says which
+    /// totals were wrong. A broker account is checked when the round is complete.
+    pub fn recount(&mut self, clients: usize) -> Vec<TotalOf> {
+        let mut wrong = Vec::new();
+        for _ in 0..clients.min(self.clients.len()) {
+            let mut sums: BTreeMap<usize, Totals> = BTreeMap::new();
+            let client = &self.clients[self.next_to_recount];
+            for p in &client.positions {
+                let position = &self.positions[*p];
+                let figures = self.figures_of(position);
+                for total in &position.totals {
+                    *sums.entry(*total).or_default() += &Totals::from(&figures);
+                }
+            }
+            if let Some(at) = self.total_at.get(&TotalOf::Client(Arc::clone(&client.code))) {
+                sums.entry(*at).or_default().month_mtm += client.booked;
+            }
+            sums.retain(|at, _| !matches!(self.totals[*at].0, TotalOf::BrokerAccount(_)));
+            self.correct(sums, &mut wrong);
+            self.next_to_recount += 1;
+            if self.next_to_recount == self.clients.len() {
+                self.next_to_recount = 0;
+                self.recount_accounts(&mut wrong);
+            }
+        }
+        wrong
+    }
+
+    fn recount_accounts(&mut self, wrong: &mut Vec<TotalOf>) {
+        let mut sums: BTreeMap<usize, Totals> = BTreeMap::new();
+        for client in &self.clients {
+            let Some(account) = &client.broker_account else { continue };
+            let account = self.total_at.get(&TotalOf::BrokerAccount(Arc::clone(account)));
+            let own = self.total(&TotalOf::Client(Arc::clone(&client.code)));
+            if let (Some(account), Some(own)) = (account, own) {
+                *sums.entry(*account).or_default() += own;
+            }
+        }
+        self.correct(sums, wrong);
+    }
+
+    fn correct(&mut self, sums: BTreeMap<usize, Totals>, wrong: &mut Vec<TotalOf>) {
+        for (at, sum) in sums {
+            let (of, held) = &mut self.totals[at];
+            if *held != sum {
+                *held = sum;
+                wrong.push(of.clone());
+            }
+        }
+    }
+
+    fn view(&self, position: usize) -> PositionView<'_> {
+        let p = &self.positions[position];
+        let c = &self.contracts[p.contract];
+        PositionView {
+            contract: &self.snapshot.days[&c.segment].contracts()[c.place],
+            segment: c.segment,
+            holding: &p.holding,
+            carried: p.carried,
+            mark: &c.mark,
+            figures: &p.figures,
+        }
+    }
+
+    fn open(&mut self, opening: &Opening) {
+        for line in &opening.lines {
+            let client = self.client_by_code(&line.client);
+            let Some(contract) = self.contract(line.contract) else {
+                self.clients[client].unrecognised += 1;
+                self.touched.push(client);
+                continue;
+            };
+            let at = self.position(client, contract);
+            let position = &mut self.positions[at];
+            position.holding.carried += line.bought - line.sold;
+            position.carried.bought_amount += line.bought_amount;
+            position.carried.sold_amount += line.sold_amount;
+            self.refresh(at);
+        }
+        for (client, amount) in &opening.booked {
+            let client = self.client_by_code(client);
+            self.clients[client].booked += *amount;
+            for total in self.common_totals(client) {
+                self.totals[total].1.month_mtm += *amount;
+            }
+        }
+        for client in &opening.unrecognised {
+            let client = self.client_by_code(client);
+            self.clients[client].unrecognised += 1;
+            self.touched.push(client);
+        }
+    }
+
+    fn count(&mut self, trades: &[TradeChange]) -> usize {
+        let mut changed = 0;
+        // what the opening positions contain already must not come on top again
+        let day = self.day;
+        for trade in trades.iter().filter(|t| t.day >= day) {
+            let counts = trade.standing == Standing::Counts;
+            if trade.standing == Standing::Replaced {
+                let client = self.client_by_trade_id(&trade.trade_id);
+                self.clients[client].replaced += 1;
+                self.touched.push(client);
+            }
+            match (counts, self.counted.remove(&trade.id)) {
+                (true, Some(same)) => {
+                    self.counted.insert(trade.id, same);
+                }
+                (true, None) => changed += usize::from(self.add(trade)),
+                (false, Some(old)) => {
+                    self.trade(&old, -1);
+                    changed += 1;
+                }
+                (false, None) => {
+                    self.unknown.remove(&trade.id);
+                }
+            }
+        }
+        changed
+    }
+
+    fn add(&mut self, trade: &TradeChange) -> bool {
+        let client = self.client_by_trade_id(&trade.trade_id);
+        let Some(contract) = self.contract(trade.contract) else {
+            self.unknown.insert(trade.id, client);
+            self.touched.push(client);
+            return false;
+        };
+        let position = self.position(client, contract);
+        let value = trade.price * Decimal::from(trade.quantity);
+        let counted = Counted { position, side: trade.side, quantity: trade.quantity, value };
+        self.trade(&counted, 1);
+        self.counted.insert(trade.id, counted);
+        true
+    }
+
+    /// Puts a trade into its position, or takes it out with -1.
+    fn trade(&mut self, trade: &Counted, sign: i64) {
+        let holding = &mut self.positions[trade.position].holding;
+        let (quantity, value) = (trade.quantity * sign, trade.value * Decimal::from(sign));
+        match trade.side {
+            Side::Buy => {
+                holding.bought += quantity;
+                holding.bought_value += value;
+            }
+            Side::Sell => {
+                holding.sold += quantity;
+                holding.sold_value += value;
+            }
+        }
+        self.refresh(trade.position);
+    }
+
+    fn count_waiting(&mut self, trade_ids: &[String]) {
+        let mut waiting: HashMap<usize, u32> = HashMap::new();
+        for id in trade_ids {
+            *waiting.entry(self.client_by_trade_id(id)).or_default() += 1;
+        }
+        for client in self.unknown.values() {
+            *waiting.entry(*client).or_default() += 1;
+        }
+        for (at, client) in self.clients.iter_mut().enumerate() {
+            let now = waiting.get(&at).copied().unwrap_or(0);
+            if client.waiting != now {
+                client.waiting = now;
+                self.touched.push(at);
+            }
+        }
+    }
+
+    /// Calculates the figures of a position again and carries the difference into its totals.
+    fn refresh(&mut self, at: usize) {
+        let figures = self.figures_of(&self.positions[at]);
+        let position = &mut self.positions[at];
+        let (old, new) = (Totals::from(&position.figures), Totals::from(&figures));
+        position.figures = figures;
+        for total in &position.totals {
+            let sum = &mut self.totals[*total].1;
+            *sum -= &old;
+            *sum += &new;
+        }
+    }
+
+    fn figures_of(&self, position: &Position) -> Figures {
+        let contract = &self.contracts[position.contract];
+        Figures::new(&position.holding, position.carried, &contract.basis, &contract.mark)
+    }
+
+    fn client_by_code(&mut self, code: &str) -> usize {
+        match self.by_code.get(code).or_else(|| self.by_trade_id.get(code)) {
+            Some(at) => *at,
+            None => self.pending(code),
+        }
+    }
+
+    fn client_by_trade_id(&mut self, id: &str) -> usize {
+        match self.by_trade_id.get(id).or_else(|| self.by_code.get(id)) {
+            Some(at) => *at,
+            None => self.pending(id),
+        }
+    }
+
+    fn pending(&mut self, code: &str) -> usize {
+        self.clients.push(ClientState::new(code, true, None));
+        let at = self.clients.len() - 1;
+        self.by_code.insert(code.to_string(), at);
+        at
+    }
+
+    fn contract(&mut self, id: i64) -> Option<usize> {
+        if let Some(at) = self.contract_at.get(&id) {
+            return Some(*at);
+        }
+        let (segment, place) = *self.places.get(&id)?;
+        let day = &self.snapshot.days[&segment];
+        let contract = &day.contracts()[place];
+        let basis = Basis {
+            multiplier: contract.terms.multiplier,
+            rupees_per_unit: rupees_per_unit(&self.snapshot, segment, contract),
+            previous: previous_price(contract).map(|p| p.price),
+            open: day.date >= self.day,
+            is_option: matches!(contract.identity, Identity::Option { .. }),
+        };
+        // until the market is looked at for the first time, the day before is all that is known
+        let mark = Mark { price: previous_price(contract), greeks: None };
+        self.contracts.push(ContractState {
+            segment,
+            place,
+            basis,
+            slot: None,
+            seen: None,
+            mark,
+            positions: Vec::new(),
+        });
+        let at = self.contracts.len() - 1;
+        self.contract_at.insert(id, at);
+        Some(at)
+    }
+
+    fn position(&mut self, client: usize, contract: usize) -> usize {
+        self.touched.push(client);
+        if let Some(at) = self.position_at.get(&(client, contract)) {
+            return *at;
+        }
+        let state = &self.contracts[contract];
+        let (segment, place) = (state.segment, state.place);
+        let of = &self.snapshot.days[&segment].contracts()[place];
+        let (id, underlying) = (of.id, of.underlying_id);
+        let code = Arc::clone(&self.clients[client].code);
+        let mut totals = self.common_totals(client);
+        totals.push(self.total_place(TotalOf::Segment(Arc::clone(&code), segment)));
+        totals.push(self.total_place(TotalOf::Underlying(code, underlying)));
+        // a position without any quantity adds nothing, whatever its price is
+        let figures = Figures::flat();
+        let holding = Holding { contract: id, ..Holding::default() };
+        self.positions.push(Position { contract, holding, carried: Carried::default(), figures, totals });
+        let at = self.positions.len() - 1;
+        self.position_at.insert((client, contract), at);
+        self.clients[client].positions.push(at);
+        self.contracts[contract].positions.push(at);
+        at
+    }
+
+    /// The totals that everything of a client belongs to.
+    fn common_totals(&mut self, client: usize) -> Vec<usize> {
+        let (code, account) = (Arc::clone(&self.clients[client].code), self.clients[client].broker_account.clone());
+        let mut out = vec![self.total_place(TotalOf::Client(code))];
+        out.extend(account.map(|a| self.total_place(TotalOf::BrokerAccount(a))));
+        out
+    }
+
+    fn total_place(&mut self, of: TotalOf) -> usize {
+        *self.total_at.entry(of).or_insert_with_key(|of| {
+            self.totals.push((of.clone(), Totals::default()));
+            self.totals.len() - 1
+        })
+    }
+
+    /// Finds the clients that hold trades or opening positions which were with another client before.
+    fn note_moves(&mut self, before: &Self) {
+        if before.day != self.day {
+            return;
+        }
+        let mut moved: Vec<usize> = Vec::new();
+        for (id, new) in &self.counted {
+            let Some(old) = before.counted.get(id) else { continue };
+            let (from, to) = (before.owner(old.position), self.owner(new.position));
+            if before.clients[from].code != self.clients[to].code {
+                moved.push(to);
+                moved.extend(self.by_code.get(&*before.clients[from].code));
+            }
+        }
+        for claimed in before.clients.iter().filter(|c| c.pending) {
+            moved.extend(self.by_trade_id.get(&*claimed.code));
+        }
+        moved.sort_unstable();
+        moved.dedup();
+        for (at, client) in self.clients.iter_mut().enumerate() {
+            let old = before.by_code.get(&*client.code).map_or(0, |b| before.clients[*b].moved);
+            client.moved = old + u64::from(moved.binary_search(&at).is_ok());
+        }
+    }
+
+    fn owner(&self, position: usize) -> usize {
+        // every position has its client's own total first
+        let TotalOf::Client(code) = &self.totals[self.positions[position].totals[0]].0 else {
+            unreachable!("the first total of a position is that of its client");
+        };
+        self.by_code[&**code]
+    }
+
+    /// Makes the finished book for everyone whose holdings changed.
+    fn publish(&mut self, before: Option<&Book>) {
+        let mut touched = std::mem::take(&mut self.touched);
+        touched.sort_unstable();
+        touched.dedup();
+        let old = before.unwrap_or(&self.book);
+        let number = old.number + 1;
+        let mut changed: Vec<Arc<ClientBook>> = Vec::with_capacity(touched.len());
+        let mut any = before.is_some();
+        for at in touched {
+            let mut new = self.client_book(at);
+            match old.client(&new.client) {
+                Some(same) if new.says_the_same_as(same) => new.version = same.version,
+                _ => (new.version, any) = (number, true),
+            }
+            changed.push(Arc::new(new));
+        }
+        if !any {
+            return;
+        }
+        // after a new day nobody is taken over: every client with a position was touched
+        let kept = if before.is_some() { &[][..] } else { &old.clients[..] };
+        let mut clients: Vec<_> =
+            kept.iter().filter(|c| !changed.iter().any(|n| n.client == c.client)).cloned().collect();
+        clients.extend(changed);
+        clients.sort_by(|a, b| a.client.cmp(&b.client));
+        self.book = Arc::new(Book { snapshot: self.snapshot.version, number, clients });
+    }
+
+    fn client_book(&self, at: usize) -> ClientBook {
+        let c = &self.clients[at];
+        let holdings = c.positions.iter().map(|p| &self.positions[*p].holding);
+        // a trade that was taken back can leave nothing behind
+        let mut holdings: Vec<Holding> = holdings.filter(|h| !h.is_empty()).cloned().collect();
+        holdings.sort_by_key(|h| h.contract);
+        ClientBook {
+            client: Arc::clone(&c.code),
+            pending: c.pending,
+            version: 0,
+            restated: self.load + c.replaced + c.moved,
+            complete: c.unrecognised + c.waiting == 0,
+            holdings,
+        }
+    }
+}
+
+impl ClientState {
+    fn new(code: &str, pending: bool, broker_account: Option<Arc<str>>) -> Self {
+        Self {
+            code: code.into(),
+            pending,
+            broker_account,
+            positions: Vec::new(),
+            booked: Decimal::ZERO,
+            unrecognised: 0,
+            waiting: 0,
+            replaced: 0,
+            moved: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+    use reference::{Client, ClientStatus, ClosingPrices, DayState, SegmentDay, Side as OptionSide, Terms};
+    use rust_decimal::dec;
+
+    use super::*;
+    use crate::domain::market::Quote;
+    use crate::domain::opening::OpeningLine;
+
+    const DAY: Date = date(2026, 12, 29);
+    const SHARE: i64 = 10;
+    const SHARE_FUTURE: i64 = 11;
+    const INDEX_OPTION: i64 = 12;
+    const GOLD: i64 = 20;
+    /// The underlying of the share and its future.
+    const COMPANY: i64 = 1;
+
+    fn contract(id: i64, underlying_id: i64, identity: Identity, multiplier: Decimal) -> Contract {
+        let previous = Some(dec!(100));
+        Contract {
+            id,
+            identity,
+            terms: Terms { token: id, name: None, lot_size: 1, multiplier, tick_size: None },
+            underlying_id,
+            closing: Some(ClosingPrices { close: previous, settlement: previous, ..ClosingPrices::default() }),
+        }
+    }
+
+    fn client(code: &str, trade_ids: &[&str], account: Option<&str>) -> Client {
+        Client {
+            code: code.into(),
+            name: code.into(),
+            status: ClientStatus::Open,
+            pan: None,
+            broker_account: account.map(String::from),
+            trade_ids: trade_ids.iter().map(|t| t.to_string()).collect(),
+        }
+    }
+
+    fn snapshot(clients: Vec<Client>) -> Arc<Snapshot> {
+        let expiry = date(2027, 1, 27);
+        let one = Decimal::ONE;
+        let cash = contract(SHARE, COMPANY, Identity::Cash { symbol: "SHARE".into(), series: None }, one);
+        let future = contract(SHARE_FUTURE, COMPANY, Identity::Future { symbol: "SHARE".into(), expiry }, one);
+        let option = Identity::Option { symbol: "INDEX".into(), expiry, strike: dec!(25000), side: OptionSide::Call };
+        let option = contract(INDEX_OPTION, 2, option, one);
+        let gold = contract(GOLD, 3, Identity::Future { symbol: "GOLD".into(), expiry }, dec!(100));
+        let day = |contracts| SegmentDay::new(DAY, DayState::Ready, contracts);
+        let days = [
+            (Segment::NseCash, day(vec![cash])),
+            (Segment::NseFo, day(vec![future, option])),
+            (Segment::Mcx, day(vec![gold])),
+        ];
+        Arc::new(Snapshot { version: 5, days: days.into(), clients, ..Snapshot::default() })
+    }
+
+    fn clients() -> Vec<Client> {
+        vec![client("C1", &["T1", "T1B"], Some("HOUSE")), client("C2", &["T2"], Some("HOUSE")), client("C3", &[], None)]
+    }
+
+    fn line(client: &str, contract: i64, bought: i64, sold: i64) -> OpeningLine {
+        let amount = |quantity: i64| Decimal::from(quantity * 90);
+        let (bought_amount, sold_amount) = (amount(bought), amount(sold));
+        OpeningLine { client: client.into(), contract, bought, sold, bought_amount, sold_amount }
+    }
+
+    fn opening(lines: Vec<OpeningLine>) -> Opening {
+        Opening { day: DAY, load: 1, lines, booked: vec![], unrecognised: vec![] }
+    }
+
+    fn trade(id: i64, trade_id: &str, contract: i64, side: Side, quantity: i64, price: Decimal) -> TradeChange {
+        let standing = Standing::Counts;
+        TradeChange { number: id, id, day: DAY, contract, trade_id: trade_id.into(), side, quantity, price, standing }
+    }
+
+    fn last(price: Decimal) -> Quote {
+        Quote { last: Some(price), traded_today: true, ..Quote::default() }
+    }
+
+    fn market() -> Market {
+        Market::made_up([
+            (SHARE, last(dec!(110))),
+            (SHARE_FUTURE, last(dec!(112))),
+            (INDEX_OPTION, last(dec!(95))),
+            (GOLD, last(dec!(101))),
+        ])
+    }
+
+    fn some_trades() -> Vec<TradeChange> {
+        vec![
+            trade(1, "T1", SHARE_FUTURE, Side::Buy, 10, dec!(111)),
+            trade(2, "T2", SHARE_FUTURE, Side::Sell, 10, dec!(111)),
+            trade(3, "T1B", GOLD, Side::Buy, 2, dec!(100.5)),
+        ]
+    }
+
+    fn live(opening: &Opening, trades: &[TradeChange]) -> Live {
+        let mut out = Live::new(snapshot(clients()), opening, trades, &[], None);
+        out.revalue(&market());
+        out
+    }
+
+    fn of_client(code: &str) -> TotalOf {
+        TotalOf::Client(code.into())
+    }
+
+    fn day_mtm(live: &Live, of: TotalOf) -> Decimal {
+        live.total(&of).unwrap_or_else(|| panic!("no total of {of:?}")).day_mtm
+    }
+
+    #[test]
+    fn totals_add_up_per_underlying_segment_client_and_broker_account() {
+        let live = live(&opening(vec![line("C1", SHARE, 100, 0), line("C1", INDEX_OPTION, 0, 20)]), &some_trades());
+        // 100 shares gained 10 each, 10 futures 1 each, 2 lots of gold half a rupee × 100, the sold option 5 each
+        let c1 = |of: fn(Arc<str>) -> TotalOf| day_mtm(&live, of("C1".into()));
+        assert_eq!(c1(|c| TotalOf::Underlying(c, COMPANY)), dec!(1010));
+        assert_eq!(c1(|c| TotalOf::Segment(c, Segment::NseFo)), dec!(110));
+        assert_eq!(c1(|c| TotalOf::Segment(c, Segment::Mcx)), dec!(100));
+        assert_eq!(c1(TotalOf::Client), dec!(1210));
+        assert_eq!(day_mtm(&live, of_client("C2")), dec!(-10));
+        assert_eq!(day_mtm(&live, TotalOf::BrokerAccount("HOUSE".into())), dec!(1200));
+        assert_eq!(live.total(&of_client("C1")).unwrap().premium, dec!(-1900));
+    }
+
+    #[test]
+    fn a_price_changes_the_positions_in_its_contract_and_nothing_else() {
+        let mut live = live(&opening(vec![line("C1", SHARE, 100, 0)]), &some_trades());
+        let mut market = market();
+        let book = Arc::clone(live.book());
+        assert_eq!(live.revalue(&market), 0);
+        market.set(SHARE_FUTURE, last(dec!(115)));
+        assert_eq!(live.revalue(&market), 2);
+        assert_eq!(day_mtm(&live, of_client("C2")), dec!(-40));
+        assert_eq!(day_mtm(&live, TotalOf::BrokerAccount("HOUSE".into())), dec!(1100));
+        assert!(Arc::ptr_eq(&book, live.book()), "a price is not a change of the book");
+    }
+
+    #[test]
+    fn t3_t5_only_a_trade_that_counts_is_in_the_position() {
+        let mut live = live(&opening(vec![]), &some_trades());
+        let repeat =
+            TradeChange { standing: Standing::Repeat, ..trade(4, "T1", SHARE_FUTURE, Side::Buy, 10, dec!(111)) };
+        assert_eq!(live.apply(std::slice::from_ref(&repeat), &[]), 0);
+        let before = live.book().client("C1").unwrap().restated;
+
+        // the source that was first drops the trade, and the other one takes its place
+        let dropped = TradeChange { standing: Standing::Replaced, ..some_trades()[0].clone() };
+        let instead = TradeChange { standing: Standing::Counts, ..repeat };
+        assert_eq!(live.apply(&[dropped, instead], &[]), 2);
+        let c1 = live.book().client("C1").unwrap();
+        assert_eq!((c1.holdings[0].contract, c1.holdings[0].bought), (SHARE_FUTURE, 10));
+        assert_ne!(c1.restated, before);
+    }
+
+    #[test]
+    fn t6_an_unknown_trade_id_is_a_pending_client_until_the_list_names_the_owner() {
+        let trades = [trade(1, "T9", SHARE, Side::Buy, 5, dec!(100))];
+        let before = live(&opening(vec![line("T9", GOLD, 1, 0)]), &trades);
+        let pending = before.book().client("T9").unwrap();
+        assert!(pending.pending);
+        assert_eq!(pending.holdings.len(), 2);
+
+        let mut list = clients();
+        list[2].trade_ids.push("T9".into());
+        let opening = opening(vec![line("T9", GOLD, 1, 0), line("C2", SHARE, 1, 0)]);
+        let after = Live::new(snapshot(list), &opening, &trades, &[], Some(&before));
+        assert!(after.book().client("T9").is_none());
+        let owner = after.book().client("C3").unwrap();
+        assert_eq!((owner.pending, owner.holdings.len()), (false, 2));
+        assert_ne!(owner.restated, after.book().client("C2").unwrap().restated);
+    }
+
+    #[test]
+    fn t7_a_client_with_a_line_whose_contract_is_unknown_is_not_complete() {
+        let mut live = live(&opening(vec![]), &some_trades());
+        assert!(live.book().client("C1").unwrap().complete);
+        live.apply(&[], &["T1B".into()]);
+        assert!(!live.book().client("C1").unwrap().complete);
+        assert!(live.book().client("C2").unwrap().complete);
+        live.apply(&[], &[]);
+        assert!(live.book().client("C1").unwrap().complete);
+        live.apply(&[trade(9, "T2", 999, Side::Buy, 1, dec!(1))], &[]);
+        assert!(!live.book().client("C2").unwrap().complete);
+    }
+
+    #[test]
+    fn o1_trades_from_before_the_opening_are_in_it_already() {
+        let early = TradeChange { day: date(2026, 12, 28), ..some_trades()[0].clone() };
+        let live = live(&opening(vec![line("C1", SHARE_FUTURE, 10, 0)]), &[early]);
+        assert_eq!(live.book().client("C1").unwrap().holdings[0].net(), 10);
+    }
+
+    #[test]
+    fn o3_several_lines_for_one_client_and_contract_are_added_up() {
+        let live =
+            live(&opening(vec![line("C1", SHARE, 100, 0), line("C1", SHARE, 20, 50), line("T1", SHARE, 5, 0)]), &[]);
+        assert_eq!(live.len(), 1);
+        assert_eq!(live.book().client("C1").unwrap().holdings[0].carried, 75);
+        // 75 are worth 110 now, and 125 bought and 50 sold at 90 each
+        assert_eq!(live.total(&of_client("C1")).unwrap().month_mtm, dec!(1500));
+    }
+
+    #[test]
+    fn o4_what_was_booked_this_month_counts_for_the_client_and_the_broker_account() {
+        let booked = Opening { booked: vec![("C2".into(), dec!(-750))], ..opening(vec![line("C2", SHARE, 10, 0)]) };
+        let live = live(&booked, &[]);
+        assert_eq!(live.total(&of_client("C2")).unwrap().month_mtm, dec!(-550));
+        assert_eq!(live.total(&TotalOf::BrokerAccount("HOUSE".into())).unwrap().month_mtm, dec!(-550));
+        assert_eq!(live.total(&TotalOf::Segment("C2".into(), Segment::NseCash)).unwrap().month_mtm, dec!(200));
+        assert_eq!(live.total(&of_client("C2")).unwrap().day_mtm, dec!(100));
+    }
+
+    #[test]
+    fn e7_an_opening_line_without_a_contract_leaves_its_client_incomplete() {
+        let missing = Opening { unrecognised: vec!["C1".into()], ..opening(vec![line("C2", SHARE, 1, 0)]) };
+        let live = live(&missing, &[]);
+        assert!(!live.book().client("C1").unwrap().complete);
+        assert!(live.book().client("C2").unwrap().complete);
+    }
+
+    #[test]
+    fn m5_a_total_that_is_wrong_is_found_and_corrected() {
+        let opening = Opening { booked: vec![("C1".into(), dec!(7))], ..opening(vec![line("C1", SHARE, 100, 0)]) };
+        let mut live = live(&opening, &some_trades());
+        assert_eq!(live.recount(100), [], "nothing is wrong");
+        let right = *live.total(&of_client("C1")).unwrap();
+        for of in [of_client("C1"), TotalOf::BrokerAccount("HOUSE".into())] {
+            let at = live.total_at[&of];
+            live.totals[at].1.day_mtm += dec!(0.01);
+        }
+        assert_eq!(live.recount(100), [of_client("C1"), TotalOf::BrokerAccount("HOUSE".into())]);
+        assert_eq!(live.total(&of_client("C1")), Some(&right));
+        assert_eq!(live.recount(100), []);
+    }
+
+    #[test]
+    fn e9_after_a_restart_everything_is_as_before() {
+        let opening = opening(vec![line("C1", SHARE, 100, 0), line("C3", INDEX_OPTION, 5, 0)]);
+        let (mut step_by_step, mut all) = (live(&opening, &[]), some_trades());
+        for t in some_trades() {
+            step_by_step.apply(&[t], &[]);
+            step_by_step.revalue(&market());
+        }
+        let dropped = TradeChange { standing: Standing::Replaced, ..all[0].clone() };
+        step_by_step.apply(std::slice::from_ref(&dropped), &[]);
+        all[0] = dropped;
+        let again = live(&opening, &all);
+        for code in ["C1", "C2", "C3"] {
+            assert_eq!(step_by_step.totals_of(code), again.totals_of(code));
+            let (one, other) = (step_by_step.book().client(code).unwrap(), again.book().client(code).unwrap());
+            assert!(one.says_the_same_as(other), "{one:?} and {other:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_client_who_changed_has_a_new_version() {
+        let mut live = live(&opening(vec![line("C1", SHARE, 100, 0), line("C2", SHARE, 1, 0)]), &[]);
+        let version = |live: &Live, code: &str| live.book().client(code).unwrap().version;
+        let (c1, c2) = (version(&live, "C1"), version(&live, "C2"));
+        live.apply(&[trade(1, "T1", SHARE, Side::Sell, 5, dec!(100))], &[]);
+        assert!(version(&live, "C1") > c1);
+        assert_eq!(version(&live, "C2"), c2);
+
+        // and loading the same day again changes nobody
+        let trades = [trade(1, "T1", SHARE, Side::Sell, 5, dec!(100))];
+        let opening = opening(vec![line("C1", SHARE, 100, 0), line("C2", SHARE, 1, 0)]);
+        let again = Live::new(snapshot(clients()), &opening, &trades, &[], Some(&live));
+        assert_eq!(version(&again, "C1"), version(&live, "C1"));
+        assert!(again.book().number > live.book().number);
+    }
+
+    #[test]
+    fn a_position_that_is_closed_within_the_day_keeps_its_gain() {
+        let trades = [trade(1, "T1", SHARE, Side::Buy, 5, dec!(100)), trade(2, "T1", SHARE, Side::Sell, 5, dec!(103))];
+        let live = live(&opening(vec![]), &trades);
+        let total = live.total(&of_client("C1")).unwrap();
+        assert_eq!((total.day_mtm, total.exposure, total.turnover), (dec!(15), dec!(0), dec!(1015)));
+        assert_eq!(live.positions_of("C1").len(), 1);
+    }
+}

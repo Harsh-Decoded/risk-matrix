@@ -1,0 +1,14 @@
+[package]
+name = "trades"
+description = "Trades module: files of the order systems, matching, each trade once"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff.workspace = true
+rust_decimal.workspace = true

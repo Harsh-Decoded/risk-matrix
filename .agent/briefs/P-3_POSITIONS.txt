@@ -18,9 +18,11 @@ HOW IT IS USED
 5. "positions <client>" prints a client's positions and totals. "left-out" lists every line that did not become a trade.
 
 CHOICES (decision 0030)
-C1  The broker's opening file is missing: the day starts from the system's own closing positions of the evening before, with
-    a warning. If those are missing too, there are no position figures until the file arrives. The own closing positions
-    come with phase 7; until then the day waits.
+C1  The broker's opening file always opens the day: it alone holds the corrections the broker makes after the close and the
+    amounts of the month. If it is missing, there are no position, margin or limit figures until it arrives, and the status
+    page says so. The system's own closing positions are never added to it and never take its place by themselves. They
+    come with phase 7 and have three uses: they are compared with the broker's file every morning, a person can start a day
+    from them when the file does not come, and the MTM of each closed day is kept from them.
 C2  No standby. One calculation program runs. If it stops, figures freeze until it is back, in 30 seconds at most.
 C3  Office shares with the OMS files are connected once, on the Linux server.
 C4  The same trade from two OMS sources counts once. It is recognised by segment, day, contract, exchange trade number, and

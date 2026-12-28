@@ -1426,6 +1426,7 @@ dependencies = [
  "kernel",
  "reference",
  "rust_decimal",
+ "trades",
 ]
 
 [[package]]
@@ -2486,6 +2487,14 @@ dependencies = [
  "tracing-core",
  "tracing-log",
  "tracing-serde",
+]
+
+[[package]]
+name = "trades"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "rust_decimal",
 ]
 
 [[package]]

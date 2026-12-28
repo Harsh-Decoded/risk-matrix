@@ -12,5 +12,6 @@ workspace = true
 [dependencies]
 kernel.workspace = true
 reference.workspace = true
+trades.workspace = true
 jiff.workspace = true
 rust_decimal.workspace = true
