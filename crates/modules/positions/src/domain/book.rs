@@ -36,8 +36,8 @@ pub struct ClientBook {
     pub pending: bool,
     /// The number of the book in which this client last changed.
     pub version: u64,
-    /// Differs from before when the past was corrected and not only added to: other opening positions, a trade that
-    /// was replaced, or one that moved to another client.
+    /// Rises when the past was corrected and not only added to: other opening positions, a trade that was taken back and
+    /// that no other source has, or one that moved to another client. It counts from the start of the program.
     pub restated: u64,
     /// False when something of this client is known to be missing, such as a contract nobody recognised.
     pub complete: bool,

@@ -1,7 +1,7 @@
 //! The positions of all clients while the market is open. A trade or a price changes only the positions it touches: their
 //! old figures are taken out of every total and the new ones put in.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use jiff::civil::Date;
@@ -12,6 +12,7 @@ use rust_decimal::Decimal;
 use trades::{Side, Standing, TradeChange};
 
 use crate::domain::book::{Book, ClientBook, Holding};
+use crate::domain::corrections::{Felt, corrected};
 use crate::domain::figures::{Basis, Figures, Kind, Mark, Sensitivity, Totals};
 use crate::domain::opening::{Booked, Opening};
 use crate::domain::price::{previous_price, valuation_price};
@@ -60,8 +61,8 @@ struct ClientState {
     /// Lines of this client whose contract nobody recognised, by where they come from.
     unrecognised: u32,
     waiting: u32,
-    replaced: u64,
-    moved: u64,
+    /// How often the past of this client was corrected.
+    restated: u64,
 }
 
 struct ContractState {
@@ -94,7 +95,6 @@ struct Counted {
 pub struct Live {
     snapshot: Arc<Snapshot>,
     day: Date,
-    load: u64,
     /// Where each contract stands in the snapshot.
     places: HashMap<i64, (Segment, usize)>,
     by_code: HashMap<String, usize>,
@@ -139,7 +139,6 @@ impl Live {
             .collect();
         let mut out = Self {
             day: opening.day,
-            load: opening.load,
             places,
             by_code,
             by_trade_id,
@@ -161,7 +160,7 @@ impl Live {
         out.count(trades);
         out.count_waiting(waiting);
         if let Some(before) = before {
-            out.note_moves(before);
+            out.note_corrections(before);
         }
         out.publish(before.map(|b| &*b.book));
         out
@@ -376,28 +375,34 @@ impl Live {
 
     fn count(&mut self, trades: &[TradeChange]) -> usize {
         let mut changed = 0;
+        let (mut gone, mut new) = (Vec::new(), Vec::new());
         // what the opening positions contain already must not come on top again
         let day = self.day;
         for trade in trades.iter().filter(|t| t.day >= day) {
             let counts = trade.standing == Standing::Counts;
-            if trade.standing == Standing::Replaced {
-                let client = self.client_by_trade_id(&trade.trade_id);
-                self.clients[client].replaced += 1;
-                self.touched.push(client);
-            }
             match (counts, self.counted.remove(&trade.id)) {
                 (true, Some(same)) => {
                     self.counted.insert(trade.id, same);
                 }
-                (true, None) => changed += usize::from(self.add(trade)),
+                (true, None) => {
+                    if self.add(trade) {
+                        new.push(self.felt(&self.counted[&trade.id]));
+                        changed += 1;
+                    }
+                }
                 (false, Some(old)) => {
                     self.trade(&old, -1);
+                    gone.push(self.felt(&old));
+                    self.touched.push(self.owner(old.position));
                     changed += 1;
                 }
                 (false, None) => {
                     self.unknown.remove(&trade.id);
                 }
             }
+        }
+        for client in corrected(gone, new) {
+            self.clients[self.by_code[&*client]].restated += 1;
         }
         changed
     }
@@ -562,28 +567,48 @@ impl Live {
         })
     }
 
-    /// Finds the clients that hold trades or opening positions which were with another client before.
-    fn note_moves(&mut self, before: &Self) {
-        if before.day != self.day {
-            return;
-        }
-        let mut moved: Vec<usize> = Vec::new();
-        for (id, new) in &self.counted {
-            let Some(old) = before.counted.get(id) else { continue };
-            let (from, to) = (before.owner(old.position), self.owner(new.position));
-            if before.clients[from].code != self.clients[to].code {
-                moved.push(to);
-                moved.extend(self.by_code.get(&*before.clients[from].code));
+    /// Finds the clients whose past is another one than it was before.
+    fn note_corrections(&mut self, before: &Self) {
+        let mut found = HashSet::new();
+        if before.day == self.day {
+            let gone = before.counted.iter().filter(|(id, _)| !self.counted.contains_key(id));
+            let new = self.counted.iter().filter(|(id, _)| !before.counted.contains_key(id));
+            found = corrected(gone.map(|(_, t)| before.felt(t)).collect(), new.map(|(_, t)| self.felt(t)).collect());
+            for (id, new) in &self.counted {
+                let Some(old) = before.counted.get(id) else { continue };
+                let (from, to) = (before.owner(old.position), self.owner(new.position));
+                let (from, to) = (&before.clients[from].code, &self.clients[to].code);
+                if from != to {
+                    // this was the trade of `to` all the time
+                    found.extend([Arc::clone(from), Arc::clone(to)]);
+                }
             }
         }
-        for claimed in before.clients.iter().filter(|c| c.pending) {
-            moved.extend(self.by_trade_id.get(&*claimed.code));
+        for at in 0..self.clients.len() {
+            let code = &self.clients[at].code;
+            let Some(old) = before.by_code.get(&**code).copied() else { continue };
+            let is_corrected = before.day != self.day || found.contains(code) || before.opened(old) != self.opened(at);
+            self.clients[at].restated = before.clients[old].restated + u64::from(is_corrected);
         }
-        moved.sort_unstable();
-        moved.dedup();
-        for (at, client) in self.clients.iter_mut().enumerate() {
-            let old = before.by_code.get(&*client.code).map_or(0, |b| before.clients[*b].moved);
-            client.moved = old + u64::from(moved.binary_search(&at).is_ok());
+    }
+
+    /// What the client brought into the day, and how many lines of it nobody recognised.
+    fn opened(&self, client: usize) -> (u32, Vec<(i64, i64)>) {
+        let client = &self.clients[client];
+        let holdings = client.positions.iter().map(|p| &self.positions[*p].holding);
+        let mut carried: Vec<_> = holdings.filter(|h| h.carried != 0).map(|h| (h.contract, h.carried)).collect();
+        carried.sort_unstable();
+        (client.unrecognised, carried)
+    }
+
+    fn felt(&self, trade: &Counted) -> Felt {
+        let position = &self.positions[trade.position];
+        Felt {
+            client: Arc::clone(&self.clients[self.owner(trade.position)].code),
+            contract: position.holding.contract,
+            side: trade.side,
+            quantity: trade.quantity,
+            value: trade.value,
         }
     }
 
@@ -634,7 +659,7 @@ impl Live {
             client: Arc::clone(&c.code),
             pending: c.pending,
             version: 0,
-            restated: self.load + c.replaced + c.moved,
+            restated: c.restated,
             complete: c.unrecognised + c.waiting == 0,
             holdings,
         }
@@ -651,8 +676,7 @@ impl ClientState {
             booked: Vec::new(),
             unrecognised: 0,
             waiting: 0,
-            replaced: 0,
-            moved: 0,
+            restated: 0,
         }
     }
 }
@@ -737,7 +761,7 @@ mod tests {
     }
 
     fn opening(lines: Vec<OpeningLine>) -> Opening {
-        Opening { day: DAY, load: 1, lines, booked: vec![], unrecognised: vec![] }
+        Opening { day: DAY, lines, booked: vec![], unrecognised: vec![] }
     }
 
     fn trade(id: i64, trade_id: &str, contract: i64, side: Side, quantity: i64, price: Decimal) -> TradeChange {
@@ -817,21 +841,50 @@ mod tests {
         let repeat =
             TradeChange { standing: Standing::Repeat, ..trade(4, "T1", SHARE_FUTURE, Side::Buy, 10, dec!(111)) };
         assert_eq!(live.apply(std::slice::from_ref(&repeat), &[]), 0);
-        let before = live.book().client("C1").unwrap().restated;
+        let before = Arc::clone(live.book().client("C1").unwrap());
 
         // the source that was first drops the trade, and the other one takes its place
         let dropped = TradeChange { standing: Standing::Replaced, ..some_trades()[0].clone() };
         let instead = TradeChange { standing: Standing::Counts, ..repeat };
-        assert_eq!(live.apply(&[dropped, instead], &[]), 2);
+        assert_eq!(live.apply(&[dropped, instead.clone()], &[]), 2);
+        assert_eq!(**live.book().client("C1").unwrap(), *before, "nothing changed for the client");
+
+        // and then the other one drops it too
+        live.apply(&[TradeChange { standing: Standing::Replaced, ..instead }], &[]);
         let c1 = live.book().client("C1").unwrap();
-        assert_eq!((c1.holdings[0].contract, c1.holdings[0].bought), (SHARE_FUTURE, 10));
-        assert_ne!(c1.restated, before);
+        assert_eq!(c1.holdings.iter().map(|h| h.contract).collect::<Vec<_>>(), [GOLD]);
+        assert!(c1.restated > before.restated);
+    }
+
+    #[test]
+    fn o5_a_corrected_opening_line_restates_its_client_and_nobody_else() {
+        let lines = || vec![line("C1", SHARE, 100), line("C2", SHARE, 1), line("C3", GOLD, 1)];
+        let before = live(&opening(lines()), &some_trades());
+        let restated = |live: &Live| ["C1", "C2", "C3"].map(|c| live.book().client(c).unwrap().restated);
+        let after = |opening: &Opening, trades: &[TradeChange]| {
+            restated(&Live::new(snapshot(clients()), opening, trades, &[], Some(&before)))
+        };
+        assert_eq!(restated(&before), [0, 0, 0]);
+        assert_eq!(after(&opening(lines()), &some_trades()), [0, 0, 0], "the same file again");
+        let mut corrected = lines();
+        corrected[0].quantity = 90;
+        assert_eq!(after(&opening(corrected), &some_trades()), [1, 0, 0]);
+        let unknown = Opening { unrecognised: vec!["C2".into()], ..opening(lines()) };
+        assert_eq!(after(&unknown, &some_trades()), [0, 1, 0]);
+
+        let mut trades = some_trades();
+        trades.push(trade(4, "C3", SHARE, Side::Buy, 1, dec!(100)));
+        assert_eq!(after(&opening(lines()), &trades), [0, 0, 0], "a new trade corrects nothing");
+        trades[1].standing = Standing::Replaced;
+        assert_eq!(after(&opening(lines()), &trades), [0, 1, 0]);
+        let another_day = Opening { day: DAY.tomorrow().unwrap(), ..opening(lines()) };
+        assert_eq!(after(&another_day, &[]), [1, 1, 1]);
     }
 
     #[test]
     fn t6_an_unknown_trade_id_is_a_pending_client_until_the_list_names_the_owner() {
         let trades = [trade(1, "T9", SHARE, Side::Buy, 5, dec!(100))];
-        let before = live(&opening(vec![line("T9", GOLD, 1)]), &trades);
+        let before = live(&opening(vec![line("T9", GOLD, 1), line("C2", SHARE, 1)]), &trades);
         let pending = before.book().client("T9").unwrap();
         assert!(pending.pending);
         assert_eq!(pending.holdings.len(), 2);
@@ -843,7 +896,7 @@ mod tests {
         assert!(after.book().client("T9").is_none());
         let owner = after.book().client("C3").unwrap();
         assert_eq!((owner.pending, owner.holdings.len()), (false, 2));
-        assert_ne!(owner.restated, after.book().client("C2").unwrap().restated);
+        assert_eq!((owner.restated, after.book().client("C2").unwrap().restated), (1, 0));
     }
 
     #[test]
@@ -923,7 +976,7 @@ mod tests {
         for code in ["C1", "C2", "C3"] {
             assert_eq!(step_by_step.totals_of(code), again.totals_of(code));
             let (one, other) = (step_by_step.book().client(code).unwrap(), again.book().client(code).unwrap());
-            assert!(one.says_the_same_as(other), "{one:?} and {other:?}");
+            assert_eq!((&one.holdings, one.complete), (&other.holdings, other.complete));
         }
     }
 

@@ -1,5 +1,6 @@
 pub mod book;
 pub mod broker_file;
+pub mod corrections;
 pub mod figures;
 pub mod live;
 pub mod matching;

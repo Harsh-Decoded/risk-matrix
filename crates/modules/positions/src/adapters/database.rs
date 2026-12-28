@@ -64,7 +64,9 @@ pub async fn opening_load(db: &mut PgConnection, day: Date) -> Result<Option<i64
 
 /// The caller reads all of it at one moment.
 pub async fn read_opening(db: &mut PgConnection, day: Date) -> Result<Option<Opening>, sqlx::Error> {
-    let Some(load) = opening_load(db, day).await? else { return Ok(None) };
+    if opening_load(db, day).await?.is_none() {
+        return Ok(None);
+    }
     let of = day.to_string();
     let lines: Vec<(String, i64, i64, Decimal)> = sqlx::query_as(
         "SELECT client, contract_id, quantity, cost FROM positions.opening_line
@@ -89,7 +91,6 @@ pub async fn read_opening(db: &mut PgConnection, day: Date) -> Result<Option<Ope
     let gain = |(client, contract, amount)| Booked { client, contract, amount };
     Ok(Some(Opening {
         day,
-        load: load.unsigned_abs(),
         lines: lines.into_iter().map(line).collect(),
         booked: booked.into_iter().map(gain).collect(),
         unrecognised,

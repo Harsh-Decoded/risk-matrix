@@ -281,7 +281,6 @@ mod tests {
         });
         let opening = Opening {
             day: today,
-            load: 1,
             lines: vec![OpeningLine { client: "C1".into(), contract: 1, quantity: 100, cost: dec!(19000) }],
             booked: vec![positions::Booked { client: "C1".into(), contract: "OLD".into(), amount: dec!(5) }],
             unrecognised: vec![],
