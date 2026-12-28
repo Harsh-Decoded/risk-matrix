@@ -16,6 +16,8 @@ NO. | DATE | TITLE | STATUS
 0012 | 2026-12-28 | The repository follows the engineering standard | accepted
 0020 | 2026-12-28 | How options are measured, how silence is judged, how logs are written | accepted
 0021 | 2026-12-28 | One price table for each loaded day | accepted
+0022 | 2026-12-28 | Today's prices are saved in a file and not in the database | accepted
+0023 | 2026-12-28 | MCX's list of messages stays outside the repository | accepted
 
 Numbers 0013 to 0019 are not used. Phases 2, 3 and 4 were built at the same time: 0020 to 0029 belong to prices, 0030 to
 0039 to positions, 0040 to 0049 to margin.

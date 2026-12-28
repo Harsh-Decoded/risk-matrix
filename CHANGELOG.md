@@ -16,6 +16,7 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - `show-prices` prints the prices, volatilities and Greeks that core holds for a name.
 - `check-recording` compares a recorded session of an exchange line with that day's closing prices.
 - Trading hours and expiry moments of every segment. A segment that is silent for 30 seconds in trading hours has failed.
+- One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.
 

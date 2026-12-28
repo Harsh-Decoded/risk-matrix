@@ -1,5 +1,17 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (prices)   TASKS: P-2.1 to P-2.9
+DONE: Live prices of all six segments, volatility and Greeks, prices saved for a restart, the commands show-prices and
+  check-recording, logs as in decision 0020, the weekly bot for library updates. Every rule and every error case of the
+  brief has a test. The readers of BSE and MCX were also run on a few real packets, which are not in this repository, and
+  gave the prices known for them. Measured on the release build: 6 million price changes a second, the Greeks of 5,000
+  options in 4 milliseconds, a save of 60,000 prices in 21 milliseconds. scripts/check.sh and scripts/smoke.sh pass.
+IN PROGRESS: nothing.
+NEXT STEP: P-2.10, one recorded session of every line, compared with check-recording, as soon as the server is there (Q-20).
+BLOCKERS / WAITING ON: Q-20. The bot starts when main is GitHub's default branch (K-5).
+DECISIONS MADE: 0020 to 0023.
+NOTES: Greeks exist only for the options named in Market::want_greeks. The positions module has to name its options there.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (day snapshot)   TASKS: P-1.8
 DONE: The repository compared with the standard, section by section. Modules moved to crates/modules with domain, application
   and adapters inside, deploy/ became infra/, runbooks have a folder, the brief carries its tracker id. Added: licence,

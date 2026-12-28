@@ -95,6 +95,32 @@ together with its entry in `day_cycle.input_file`, so a load can stop anywhere a
 - **Core reads a finished day at once.** The last step of a load raises `reference.data_version`. Core looks at it every
   two seconds and reads the whole day in one database snapshot, so it never sees half a load.
 
+## Prices
+
+`market-data` turns the packets of six exchange lines into one price table, which positions, margin and limits read.
+
+```mermaid
+flowchart LR
+  line([Exchange line]) --> thread[A thread for each line]
+  thread -- packet --> reader[Reader of NSE, BSE or MCX]
+  reader -- news --> market[(Price table of the day)]
+  market -- once a second --> greeks[Volatility and Greeks]
+  greeks --> market
+  market -- every ten seconds --> file[(File for a restart)]
+```
+
+- **One form for all exchanges.** A reader knows one exchange's packets and gives back news: a trade, an official close, an
+  index value. Everything after it is the same for all six segments.
+- **The newest price wins.** Every trade has a mark, its time or the quantity of the day, and an older one never replaces a
+  newer one. So packets may arrive twice or in the wrong order.
+- **One table for each loaded day.** When a day is loaded, a new table takes over the prices of the old one by contract
+  number and replaces it in one step (decision 0021).
+- **Greeks for those who ask.** Only options that a position or a screen needs are calculated (decision 0020).
+- **Nothing is lost in silence.** Lost packets, messages that cannot be read, contracts that are not loaded and lines that
+  are quiet in trading hours are counted, and the status page shows them.
+
+How to compare the prices with another source: [runbooks/checking-prices.md](runbooks/checking-prices.md).
+
 ## Rules the build enforces
 
 `crates/architecture` holds the table above as code, and its tests fail the build when

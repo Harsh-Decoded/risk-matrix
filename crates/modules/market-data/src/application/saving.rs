@@ -30,14 +30,6 @@ struct Attempt {
     result: Option<Result<Timestamp, String>>,
 }
 
-/// What was saved before the last restart. Without it the program starts all the same.
-pub fn last_save(store: &dyn PriceStore) -> Option<Kept> {
-    store.load().unwrap_or_else(|e| {
-        tracing::warn!(event = "prices.not_restored", "today's prices from before the restart cannot be read: {e}");
-        None
-    })
-}
-
 impl Saving {
     pub fn start(store: Arc<dyn PriceStore>, market: CurrentMarket) -> io::Result<Self> {
         Self::every(EVERY, store, market)
@@ -132,7 +124,7 @@ mod tests {
         }
 
         fn load(&self) -> io::Result<Option<Kept>> {
-            Err(io::Error::other("it is damaged"))
+            Ok(None)
         }
     }
 
@@ -164,7 +156,6 @@ mod tests {
         assert!(save(&disk, Kept::default(), &mut saved).is_err());
         assert!(save(&disk, kept.clone(), &mut saved).is_ok());
         assert_eq!(*disk.saves.lock().unwrap(), [kept], "although it was the last one that worked");
-        assert!(last_save(&disk).is_none());
 
         let second = Duration::from_secs(1);
         let full = Err("the disk is full".to_string());
