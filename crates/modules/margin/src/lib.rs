@@ -14,7 +14,7 @@ pub use domain::basis::{Basis, FileInUse, On};
 pub use domain::closing::ClosingPrices;
 pub use domain::commodity::{BySide, CommodityRate};
 pub use domain::cross::{BasketLine, CrossMargin, CrossRules, Offset, OffsetKind, PairLine, cross_margin};
-pub use domain::day_file::{DayFile, FileKind, StoredFile, recognise};
+pub use domain::day_file::{DayFile, FileKind, StoredFile, for_the_ban_period, recognise};
 pub use domain::explain::{explain, explain_cross, name};
 pub use domain::exposure::ExposureRate;
 pub use domain::live::{ClientMargin, ClientPositions, Live, SampleMargin};

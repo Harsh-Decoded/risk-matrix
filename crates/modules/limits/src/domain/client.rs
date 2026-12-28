@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 
 use crate::domain::alert::{About, Finding, Reason, Severity, Subject};
 use crate::domain::limit::{ClientLimits, Limit, Limited};
-use crate::domain::words::{percent, quantity, rupees};
+use crate::domain::words::{percent, quantity, rupees, whole};
 
 const HUNDRED: Decimal = Decimal::ONE_HUNDRED;
 
@@ -52,7 +52,7 @@ pub struct HeldPosition<'a> {
 pub struct OfUnderlying<'a> {
     pub id: i64,
     pub symbol: &'a str,
-    pub quantity: i64,
+    pub quantity: Decimal,
 }
 
 /// What is known of a client at one moment.
@@ -61,6 +61,8 @@ pub struct ClientFigures<'a> {
     pub client: Arc<str>,
     /// `None` when nobody has entered any.
     pub funds: Option<Decimal>,
+    /// Whether there are trades or opening lines that are not in the positions.
+    pub misses_positions: bool,
     /// `None` until margins are known.
     pub margin: Option<MarginInUse>,
     pub total: Sums,
@@ -68,6 +70,8 @@ pub struct ClientFigures<'a> {
     pub positions: Vec<HeldPosition<'a>>,
     /// Open quantities in futures and options.
     pub open_interest: Vec<OfUnderlying<'a>>,
+    /// As the clearing corporation counts it at the end of a day, below zero when sold.
+    pub delta_open_interest: Vec<OfUnderlying<'a>>,
 }
 
 /// How much of one limit a client uses.
@@ -109,7 +113,14 @@ pub fn check(client: &ClientFigures<'_>, limits: &ClientLimits<'_>) -> Checked {
         out.exposure(limits, segment, sums);
     }
     out.positions(limits);
-    out.open_interest(limits);
+    out.open_interest(limits, Limited::OpenInterest, "open in futures and options", &client.open_interest);
+    let in_futures = "open in futures by the exchange's count";
+    out.open_interest(limits, Limited::DeltaOpenInterest, in_futures, &client.delta_open_interest);
+    if client.misses_positions {
+        use Limited::{GrossExposure, Loss, NetExposure, OpenInterest, Position};
+        let of_positions = [Loss, GrossExposure, NetExposure, Position, OpenInterest];
+        out.checked.unsure.extend(of_positions.into_iter().filter(|l| limits.have(*l)).map(Reason::Limit));
+    }
     out.checked
 }
 
@@ -236,17 +247,17 @@ impl Round<'_> {
         }
     }
 
-    fn open_interest(&mut self, limits: &ClientLimits<'_>) {
-        let Some(limit) = limits.on_total(Limited::OpenInterest, None) else { return };
-        if let Some(most) = self.client.open_interest.iter().max_by_key(|of| of.quantity) {
-            let size = Decimal::from(most.quantity);
+    fn open_interest(&mut self, limits: &ClientLimits<'_>, limited: Limited, what: &str, all: &[OfUnderlying<'_>]) {
+        let Some(limit) = limits.on_total(limited, None) else { return };
+        if let Some(most) = all.iter().max_by_key(|of| of.quantity.abs()) {
+            let size = most.quantity.abs();
             self.uses(limit, About::Underlying(most.id), Some(size), severity(size, limit));
         }
-        for of in &self.client.open_interest {
-            if let Some(severity) = severity(of.quantity.into(), limit) {
-                let (open, limit) = (quantity(of.quantity), limit.amount.normalize());
-                let message = format!("{}: {open} open in futures and options, limit {limit}", of.symbol);
-                self.find(Reason::Limit(Limited::OpenInterest), About::Underlying(of.id), severity, message);
+        for of in all {
+            let size = of.quantity.abs();
+            if let Some(severity) = severity(size, limit) {
+                let message = format!("{}: {} {what}, limit {}", of.symbol, whole(size), limit.amount.normalize());
+                self.find(Reason::Limit(limited), About::Underlying(of.id), severity, message);
             }
         }
     }
@@ -424,12 +435,27 @@ mod tests {
     }
 
     #[test]
+    fn e3_a_trade_that_is_not_in_the_positions_puts_every_limit_on_them_in_doubt() {
+        let limits = limits(&[
+            (None, Limited::Loss, dec!(10)),
+            (Some(Segment::NseFo), Limited::Position, dec!(1000)),
+            (None, Limited::DeltaOpenInterest, dec!(1000)),
+        ]);
+        let unsure = |misses_positions| {
+            let client = ClientFigures { misses_positions, ..ClientFigures::default() };
+            check(&client, &limits.of_client("C1", None)).unsure
+        };
+        assert_eq!(unsure(true), [Limited::Loss, Limited::Position].map(Reason::Limit));
+        assert!(unsure(false).is_empty());
+    }
+
+    #[test]
     fn r5_positions_and_open_interest_are_limited_by_quantity() {
         let contract = contract();
         let limits = limits(&[(None, Limited::Position, dec!(1000)), (None, Limited::OpenInterest, dec!(5000))]);
         let client = ClientFigures {
             positions: vec![position(&contract, -1500)],
-            open_interest: vec![OfUnderlying { id: 3, symbol: "INDEX", quantity: 4500 }],
+            open_interest: vec![OfUnderlying { id: 3, symbol: "INDEX", quantity: dec!(4500) }],
             ..ClientFigures::default()
         };
         let expected = [
@@ -478,7 +504,7 @@ mod tests {
         let of = |funds| {
             let client = ClientFigures {
                 positions: vec![position(&contract, 100), position(&contract, -900), position(&contract, 200)],
-                open_interest: vec![OfUnderlying { id: 3, symbol: "INDEX", quantity: 1200 }],
+                open_interest: vec![OfUnderlying { id: 3, symbol: "INDEX", quantity: dec!(1200) }],
                 ..client(funds, &contract)
             };
             let usage = check(&client, &limits.of_client("C1", None)).usage;

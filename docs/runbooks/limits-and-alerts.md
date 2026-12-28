@@ -23,7 +23,7 @@ docker compose exec web app alerts 2026-12-29
 | `net_exposure` | In rupees, bought less sold. Both directions count. |
 | `position` | Quantity of one contract, as the exchange counts it: shares, lots on MCX, contracts in currency. |
 | `open_interest` | Quantity of all futures and options of one underlying. |
-| `delta_open_interest` | The same in futures. |
+| `delta_open_interest` | The same in futures, as the clearing corporation counted it. It needs a file, see below. |
 | `warn_percent` | The share of the limit from which there is a warning. Empty: 80. `0`: no warnings. |
 
 - An empty field sets no limit. For each figure the closest line that sets it counts: the client's own, then that of the
@@ -49,6 +49,29 @@ list is left out and named.
 With funds of zero or below, any margin in use and any loss is a breach of a limit on them, whatever the limit is. A client
 with positions and such a limit but without funds has the alert "no funds are entered".
 
+## Banned stocks
+
+The exchange bans a stock from 95 % of its market-wide limit until it is down to 80 %. While it is banned, nobody may add to
+a position in its futures and options. These files go into the folder of the day:
+
+| File | Of | What for |
+|---|---|---|
+| `fo_secban_29122026.csv` | the day itself | The banned stocks. NSE publishes it on the evening before. |
+| `combineoi_28122026.csv` | the trading day before | How close every stock is to a ban. |
+| `F_CM_DELOI_….csv`, `F_TM_DELOI_….csv` | the trading day before | Only for a limit on `delta_open_interest`: what the clearing corporation counts for each client. NSE gives them only to its members. When both are there, that of the clearing member (`CM`) counts. |
+
+`shares/day-files/own-bans.csv` bans stocks for the broker's clients alone, until they are taken off that list. Template:
+`docs/templates/own-bans.csv`.
+
+- Who holds a banned stock has a warning. Beyond what was held when the ban began, or on the other side, it is a breach.
+  The alert says how much is too much, what it is worth and what the exchange is likely to charge.
+- When the desk bans a stock during the day, what the day began with may be held. Who bought more before that has a breach.
+- Everything is counted in futures: an option at its delta. Clients of one broker account count as one.
+- In the morning the day before is judged with its closing positions, as the exchange does it. A smaller position is all
+  that may be held from then on. Who added to a position has the alert "in the ban period … at the end of …" for this day.
+- **The deltas come from the SPAN file that NSE makes at 14:00**, `nsccl.20261229.i04.spn`. Load it on every day on which a
+  stock is banned, at the latest before the next day begins. Without it options of that day cannot be judged.
+
 ## Alerts
 
 - There is one alert while something holds. When it gets worse, the same alert becomes a breach.
@@ -62,5 +85,10 @@ with positions and such a limit but without funds has the alert "no funds are en
 | `Limits … none are entered` | Nobody is checked. Load `limits.csv`. |
 | `Limits … somebody who is not in the client list` | A code in the list is wrong, or the client is missing in `clients.csv`. |
 | `Funds … those of … are in use` | The day has no `funds.csv` yet. |
-| `Checks of limits … a price, a margin or funds missing` | These clients can be over a limit without an alert. `app status core` says at `Margins` and `Positions` what is missing. Their open alerts stay until it is there. |
+| `Checks of limits … a position, a price, a margin or funds missing` | These clients can be over a limit without an alert. `app status core` says at `Margins` and `Positions` what is missing. Their open alerts stay until it is there. |
+| `Banned stocks … the list of … is in use` | The day has no `fo_secban` file yet. |
+| `Banned stocks nobody knows` | The desk's or the exchange's list has a stock without futures. Look for a typing error in `own-bans.csv`. |
+| `Ban period … cannot be judged` | The SPAN files of the day before were not loaded. Put them into the folder of the day and load it again. |
+| `Checks of banned stocks` | A line has no contract yet, or an option has no delta, neither in a file nor from its price. |
+| `Delta open interest` | Somebody has a limit on it, and the file is missing or old. |
 | `Alerts to store` | The database is away. The alerts are found and written when it is back. |

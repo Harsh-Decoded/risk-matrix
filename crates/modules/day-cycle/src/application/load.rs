@@ -1,6 +1,8 @@
 //! Loads the files of one trading day. Every file is stored in one step together with its entry in the record, so a
 //! load can stop anywhere and be started again.
 
+mod bans;
+
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -90,6 +92,7 @@ async fn load(
     run.clients(&standing).await?;
     run.other_names(&standing).await?;
     run.limits(&standing).await?;
+    run.own_bans(&standing).await?;
     let calendar = reference::calendar(run.db).await?;
     let mut used = Vec::new();
     for segment in Segment::ALL {
@@ -98,6 +101,11 @@ async fn load(
     let trades = run.report.segments.iter().any(|s| s.state != DayState::Closed);
     if trades {
         run.funds(&of_day, &mut used).await?;
+    }
+    let is_open = |s: &SegmentReport| s.segment == Segment::NseFo && s.state != DayState::Closed;
+    if run.report.segments.iter().any(is_open) {
+        let previous = calendar.previous_trading_day(Segment::NseFo, day);
+        run.bans(previous, &of_day, &mut used).await?;
     }
     run.finish().await?;
     if trades {

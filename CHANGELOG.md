@@ -36,6 +36,9 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   `limits.csv`. Core checks them twice a second and keeps one alert for as long as its reason lasts, also over a restart.
 - Funds of the clients for each day, from `funds.csv`. A client whose funds are missing, zero or below zero has an alert.
 - `alerts` lists the alerts of a day.
+- Stocks in the ban period, from the exchange's list and from the desk's own `own-bans.csv`: who holds them, who added to a
+  position, and the likely penalty. Stocks from 90 % of their market-wide limit are known as near a ban.
+- The limit on delta open interest is compared with the clearing corporation's files.
 - One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.

@@ -36,22 +36,44 @@ pub enum Reason {
     Limit(Limited),
     /// Limits need the client's funds and nobody has entered any.
     FundsMissing,
+    /// Futures or options in a stock that is banned. It is a breach when somebody adds to them.
+    Banned,
+    /// Somebody added to them on the trading day before.
+    AddedInBan,
+}
+
+/// Checks that run together. What one of them does not find any more says nothing about the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Area {
+    /// Client by client.
+    Client,
+    /// Stocks in the ban period, by tax number.
+    Bans,
 }
 
 impl Reason {
+    const OTHERS: [Self; 3] = [Self::FundsMissing, Self::Banned, Self::AddedInBan];
+
     /// Used in the database.
     pub fn code(self) -> &'static str {
         match self {
             Self::Limit(limited) => limited.code(),
             Self::FundsMissing => "funds_missing",
+            Self::Banned => "banned",
+            Self::AddedInBan => "added_in_ban",
         }
     }
 
     pub fn from_code(code: &str) -> Option<Self> {
-        if code == Self::FundsMissing.code() {
-            return Some(Self::FundsMissing);
+        let other = Self::OTHERS.into_iter().find(|r| r.code() == code);
+        other.or_else(|| Limited::from_code(code).map(Self::Limit))
+    }
+
+    pub fn area(self) -> Area {
+        match self {
+            Self::Limit(_) | Self::FundsMissing => Area::Client,
+            Self::Banned | Self::AddedInBan => Area::Bans,
         }
-        Limited::from_code(code).map(Self::Limit)
     }
 }
 
@@ -95,7 +117,7 @@ impl About {
 /// While something holds there is one alert for each of these.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Subject {
-    /// The client's code.
+    /// The code of the client, or of the broker account whose clients count as one.
     pub who: Arc<str>,
     pub reason: Reason,
     pub about: About,

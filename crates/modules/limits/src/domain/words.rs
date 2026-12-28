@@ -15,6 +15,11 @@ pub fn quantity(count: i64) -> String {
     format!("{sign}{}", grouped(&count.unsigned_abs().to_string()))
 }
 
+/// A quantity that may have a fraction, without it.
+pub fn whole(count: Decimal) -> String {
+    quantity(i64::try_from(count.trunc()).unwrap_or(i64::MAX))
+}
+
 /// `12.5 %`. Rounded down, so that nobody reads a limit as broken by a figure that seems to equal it.
 pub fn percent(share: Decimal) -> String {
     format!("{} %", share.round_dp_with_strategy(1, RoundingStrategy::ToZero).normalize())
