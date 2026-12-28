@@ -1167,6 +1167,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "margin"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "kernel",
+ "quick-xml",
+ "reference",
+ "rust_decimal",
+ "thiserror",
+]
+
+[[package]]
 name = "market-data"
 version = "0.1.0"
 dependencies = [
@@ -1584,6 +1596,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "84bbb29c624230c4bd1047bbdb2aa47e41c860e9665ce62ba9504eebe91bf867"
 dependencies = [
  "pulldown-cmark",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

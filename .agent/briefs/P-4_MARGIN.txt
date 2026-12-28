@@ -27,8 +27,8 @@ R6  Index options sold pay 2 % more on their expiry day.
 R7  MCX adds its additional, special and tender margins, by bought or sold side. Its delivery period margin is shown apart.
 
 RULES: SHARES AND DELIVERY
-R8  Cash margin is the client's net quantity in a share, times its price, times the exchange's rate (VaR, extreme loss and
-    ad hoc).
+R8  Cash margin is what the client bought less what they sold today in a share, times its price, times the exchange's rate
+    (VaR, extreme loss and ad hoc). Shares carried in from the day before count as paid for.
 R9  Bought stock options that are in the money pay delivery margin on the four trading days before expiry: 10, 25, 45 and
     70 % of the share's cash margin. It counts in the total.
 

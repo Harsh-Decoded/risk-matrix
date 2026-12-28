@@ -11,6 +11,17 @@ Q-3  | not yet | How are logs written, kept and read (standard 8.0)? | a proposa
        asked | - | - | -
 Q-4  | not yet | May a bot open a pull request each week for newer libraries (standard 7.4)? | yes; no, by hand | to be asked
        with the brief of phase 2; first check that it works with SHA-256 commit ids | - | - | -
+Q-40 | 2026-12-28 | The margin files of one real trading day, and the clearing corporation's margin statement for a few
+       clients of that day | - | open, blocks P-4.7 | - | - | -
+Q-41 | 2026-12-28 | Which SPAN file does a client's peak use? | the day's first; the newest | open, going on with the first | - |
+       - | -
+Q-42 | 2026-12-28 | Delivery margin of bought stock options? | exchange steps, in the total; shown apart; 20 to 100 % | open,
+       going on with the first | - | - | -
+Q-43 | 2026-12-28 | NSE and BSE margins apart or together? | apart; together | open, going on with the first | - | - | -
+Q-44 | 2026-12-28 | Which share trades need cash margin? | today's; also yesterday's; the whole holding | open, going on with the
+       first | - | - | -
+Q-45 | 2026-12-28 | Approve the brief of phase 4? | approve; without cross margin; not yet | open. The owner said that work goes on
+       with the recommended options | - | - | -
 
 ANSWERED
 Q-5  | 2026-12-28 | Keep this repository public? | - | answered | keep it public | 2026-12-28 | 0003
