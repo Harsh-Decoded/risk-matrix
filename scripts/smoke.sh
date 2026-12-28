@@ -120,8 +120,11 @@ expect web core "NSE F&O margin files .*nsccl.20261224.i01.spn"
 printf 'segment,symbol,expiry,quantity\nNSEFO,NIFTY,2026-12-29,65\n' | compose exec -T intake app margin |
     grep -Eq "Total margin +97500.00"
 
-step "updating the database again changes nothing"
-compose run --rm --no-deps migrate >/dev/null 2>&1
+step "updating the database again changes nothing, and no log shows a password"
+compose run --rm --no-deps -e APP_LOG_LEVEL=trace migrate > "$work/migrate.log" 2>&1
+for text in "$work/migrate.log" <(compose logs 2>&1); do
+    if grep -E "owner-smoke|app-smoke" "$text"; then exit 1; fi
+done
 
 step "the programs' login cannot change the schema, and needs its password"
 sql() { compose exec -T -e PGPASSWORD="$1" db psql -U app -d app -c "CREATE TABLE trades.x (a int)"; }

@@ -24,8 +24,9 @@ P-2.5 | Packets of MCX | done | agent | 2026-12-28 | 2026-12-28 | market-data/sr
 P-2.6 | Prices saved for a restart | done | agent | 2026-12-28 | 2026-12-28 | market-data/src/application/saving.rs
 P-2.7 | Commands show-prices and check-recording | done | agent | 2026-12-28 | 2026-12-28 | docs/runbooks/checking-prices.md
 P-2.8 | Logs as in decision 0020 | done | agent | 2026-12-28 | 2026-12-28 | crates/platform/src/logging.rs | closed K-4
-P-2.9 | Weekly library updates | in review | agent | 2026-12-28 | 2026-12-28 | .github/dependabot.yml | not tried, see K-5
+P-2.9 | Weekly library updates | done | agent | 2026-12-28 | 2026-12-28 | .github/dependabot.yml | not tried, see K-5
 P-2.10 | One recorded session for each segment | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-20
+P-2.11 | Review of the whole phase, and fixes | done | agent | 2026-12-28 | 2026-12-28 | decision 0024
 P-3   | Trades and positions | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
 P-4   | Margin | in progress | agent | 2026-12-28 | 2026-12-28 | .agent/briefs/P-4_MARGIN.txt
 P-4.1 | SPAN files and the SPAN calculation | in review | agent | 2026-12-28 | 2026-12-28 | crates/modules/margin

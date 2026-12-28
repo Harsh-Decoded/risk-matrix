@@ -1,0 +1,24 @@
+DECISION 0024: What a line says before 09:00 is about the day before
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent, within the approved brief of phase 2 (a price says whether the contract traded today)
+
+DECISION:
+No exchange trades before 09:00, when the auctions for the opening prices begin. So a quantity of the day that BSE's line
+shows earlier is yesterday's: the contract does not count as traded today, and the count of today starts from zero. An
+index value heard earlier is not a price of today either, nor is one that is heard on another day than the loaded one.
+
+OPTIONS CONSIDERED:
+Take every message as today's. Compare with the quantity in yesterday's closing file.
+
+WHY:
+NSE and MCX say when a trade took place. BSE says only how much was traded, and the larger quantity counts as the newer
+trade. A line that repeats the picture of the evening before would then hold yesterday's price against all trades of today
+until more is traded than on the whole day before. The closing file comes from another source, and may be missing.
+
+CONSEQUENCES:
+Before 09:00 the status page counts BSE's prices, but no contract has traded today and an index has no price. Options are
+measured against yesterday's close until then, as before.
+
+REVISIT WHEN:
+A recorded session (Q-20) shows that BSE's line still repeats yesterday's quantity after 09:00, or an exchange opens earlier.
