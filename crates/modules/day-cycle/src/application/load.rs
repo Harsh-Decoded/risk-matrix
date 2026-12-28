@@ -331,8 +331,7 @@ impl Run<'_> {
                 let stored = day_files::stored(self.db, previous, self.day).await?;
                 if !stored.iter().any(|f| f.file.kind == kind) {
                     let input = Input::Margin(DayFile { kind, edition: 0 });
-                    let rule = "without it, sold options pay the rates of the general rule".to_string();
-                    let notes = if kind.is_optional() { vec![rule] } else { vec![] };
+                    let notes = kind.without_it().map(String::from).into_iter().collect();
                     self.report.files.push(FileReport { input, file_name: None, outcome: Outcome::Missing, notes });
                 }
             }

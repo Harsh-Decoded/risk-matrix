@@ -10,6 +10,7 @@ use reference::{Contract, Identity, Side, Snapshot, UnderlyingKind};
 use rust_decimal::Decimal;
 
 use crate::domain::commodity::CommodityRate;
+use crate::domain::cross::CrossRules;
 use crate::domain::delivery;
 use crate::domain::exposure::ExposureRate;
 use crate::domain::rates::Rates;
@@ -106,13 +107,14 @@ pub struct Basis {
     contracts: HashMap<i64, Linked>,
     /// The cash margin of the shares that futures and options depend on, in percent.
     share_rates: HashMap<i64, Decimal>,
+    pub cross: CrossRules,
 }
 
 impl Basis {
     /// `files` are the SPAN files to use, by segment.
     pub fn new(snapshot: &Snapshot, mut files: HashMap<Segment, (FileInUse, RiskFile)>, rates: &Rates) -> Self {
         let isin = |underlying: i64| snapshot.underlyings.get(&underlying).and_then(|u| u.isin.as_deref());
-        let mut out = Self::default();
+        let mut out = Self { cross: cross_rules(snapshot, rates), ..Self::default() };
         // NSE's list names shares by symbol, and BSE's futures and options on the same share take the same rate
         let mut exposure_of_shares: HashMap<i64, ExposureRate> = HashMap::new();
         for contract in snapshot.days.get(&Segment::NseFo).into_iter().flat_map(|d| d.contracts()) {
@@ -189,6 +191,24 @@ fn rate(
         UnderlyingKind::Commodity => None,
     };
     exposure.map(Rate::Exposure)
+}
+
+fn cross_rules(snapshot: &Snapshot, rates: &Rates) -> CrossRules {
+    if rates.baskets.is_empty() {
+        return CrossRules::default();
+    }
+    // only what has futures: a share that has none can go by a name that means another one in the list
+    let mut names: HashMap<(UnderlyingKind, &str), i64> = HashMap::new();
+    for segment in [Segment::NseFo, Segment::BseFo] {
+        for contract in snapshot.days.get(&segment).into_iter().flat_map(|d| d.contracts()) {
+            if let Some(underlying) = snapshot.underlyings.get(&contract.underlying_id) {
+                names.entry((underlying.kind, contract.identity.symbol())).or_insert(contract.underlying_id);
+            }
+        }
+    }
+    let index = |name: &str| names.get(&(UnderlyingKind::Index, name)).copied();
+    let share = |name: &str| names.get(&(UnderlyingKind::Share, name)).copied();
+    CrossRules::new(&rates.baskets, &rates.pairs, index, share)
 }
 
 fn trading_days(snapshot: &Snapshot, segment: Segment, first: Date) -> Vec<Date> {

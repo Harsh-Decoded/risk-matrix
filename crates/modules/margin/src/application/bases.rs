@@ -10,7 +10,7 @@ use reference::files::{FileProblem, Lines};
 use reference::{Snapshot, in_words};
 use sqlx::PgConnection;
 
-use crate::adapters::{day_files, rate_files, span_file};
+use crate::adapters::{cross_files, day_files, rate_files, span_file};
 use crate::domain::basis::{Basis, FileInUse};
 use crate::domain::day_file::{FileKind, StoredFile, Which, choose};
 use crate::domain::rates::{CashRates, Rates, share_rates};
@@ -122,6 +122,8 @@ fn add_rates(rates: &mut Rates, kind: FileKind, bytes: &[u8]) -> Result<(), File
             let lines = good(rate_files::commodity(bytes))?;
             rates.commodities = lines.into_iter().map(|l| ((l.symbol, l.expiry), l.rate)).collect();
         }
+        FileKind::IndexShares => rates.baskets = cross_files::baskets(bytes)?.1.good,
+        FileKind::IndexPairs => rates.pairs = cross_files::pairs(bytes)?.1.good,
     }
     Ok(())
 }
@@ -153,8 +155,8 @@ impl Bases {
             let label = choice.kind.label();
             let (is_fine, detail) = match (self.problems.get(&choice.kind), &choice.newest) {
                 (Some(problem), _) => (false, problem.clone()),
-                (None, None) => (choice.kind.is_optional(), format!("{label}: no file")),
-                (None, Some(file)) if file.made_on != choice.day => {
+                (None, None) => (choice.kind.without_it().is_some(), format!("{label}: no file")),
+                (None, Some(file)) if file.made_on != choice.day && !choice.kind.is_of_the_evening_before() => {
                     (false, format!("{label}: none of {}, so {} is in use", in_words(choice.day), file.name))
                 }
                 (None, Some(file)) => match (&choice.kind, &choice.first) {
@@ -168,6 +170,12 @@ impl Bases {
                 state = State::Warning;
             }
             details.push(detail);
+        }
+        if segment == Segment::BseFo {
+            for problem in self.newest.cross.problems() {
+                state = State::Warning;
+                details.push(problem);
+            }
         }
         (!details.is_empty()).then(|| Check::new(format!("{segment} margin files"), state, details.join("; ")))
     }

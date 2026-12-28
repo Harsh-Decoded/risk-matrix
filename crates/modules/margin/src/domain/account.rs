@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 
+use crate::domain::cross::CrossMargin;
 use crate::domain::margin::Margin;
 
 /// The quantities of an account's clients added up for each contract. What cancels out is gone.
@@ -22,10 +23,17 @@ pub struct AccountMargin {
     pub margin: Margin,
     /// What its clients need one by one.
     pub of_clients: Decimal,
+    /// Nothing for an account that does not take part in cross margin.
+    pub cross: CrossMargin,
 }
 
 impl AccountMargin {
-    /// How much less the exchange asks of the account than the broker asks of its clients.
+    /// What the exchange asks of the account.
+    pub fn total(&self) -> Decimal {
+        self.margin.total() - self.cross.saved
+    }
+
+    /// How much less the netted positions need than the clients one by one.
     pub fn saved_by_netting(&self) -> Decimal {
         self.of_clients - self.margin.total()
     }
@@ -55,7 +63,7 @@ mod tests {
         assert_eq!(together, BTreeMap::from([(future, 100)]));
 
         let of_clients = clients.iter().map(|c| margin(c).total()).sum();
-        let account = AccountMargin { margin: margin(&[(future, 100)]), of_clients };
+        let account = AccountMargin { margin: margin(&[(future, 100)]), of_clients, cross: CrossMargin::default() };
         // three and two hundred futures one by one, and one hundred together
         let one_hundred = margin(&[(future, 100)]).total();
         let shares = margin(&[(share, 10)]).total() * dec!(2);

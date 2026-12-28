@@ -13,10 +13,14 @@ pub enum FileKind {
     CurrencyExposure,
     CashRates,
     CommodityRates,
+    /// The shares of each index, for cross margin.
+    IndexShares,
+    /// The indices whose futures may offset each other, for cross margin.
+    IndexPairs,
 }
 
 impl FileKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::CashRates,
         Self::Span(Segment::NseFo),
         Self::ShareExposure,
@@ -24,6 +28,8 @@ impl FileKind {
         Self::Span(Segment::NseCurrency),
         Self::CurrencyExposure,
         Self::Span(Segment::BseFo),
+        Self::IndexShares,
+        Self::IndexPairs,
         Self::Span(Segment::Mcx),
         Self::CommodityRates,
     ];
@@ -41,6 +47,8 @@ impl FileKind {
             Self::CurrencyExposure => "exposure of currencies",
             Self::CashRates => "cash rates",
             Self::CommodityRates => "commodity rates",
+            Self::IndexShares => "shares of indices",
+            Self::IndexPairs => "pairs of indices",
         }
     }
 
@@ -52,6 +60,8 @@ impl FileKind {
             Self::CurrencyExposure => "Currency exposure rates".into(),
             Self::CashRates => "Cash margin rates".into(),
             Self::CommodityRates => "MCX margin rates".into(),
+            Self::IndexShares => "Shares of indices".into(),
+            Self::IndexPairs => "Pairs of indices".into(),
         }
     }
 
@@ -63,12 +73,23 @@ impl FileKind {
             Self::CurrencyExposure => Segment::NseCurrency,
             Self::CashRates => Segment::NseCash,
             Self::CommodityRates => Segment::Mcx,
+            Self::IndexShares | Self::IndexPairs => Segment::BseFo,
         }
     }
 
-    /// Whether margins can be calculated without it.
-    pub fn is_optional(self) -> bool {
-        self == Self::OptionExposure
+    /// What margins are like without it, for a file that they can do without.
+    pub fn without_it(self) -> Option<&'static str> {
+        match self {
+            Self::OptionExposure => Some("without it, sold options pay the rates of the general rule"),
+            Self::IndexShares => Some("without it, index futures get no cross margin"),
+            Self::IndexPairs => Some("without it, futures of two indices get no cross margin"),
+            _ => None,
+        }
+    }
+
+    /// Whether the file in use is normally the one made on the evening before.
+    pub fn is_of_the_evening_before(self) -> bool {
+        matches!(self, Self::IndexShares | Self::IndexPairs)
     }
 }
 
@@ -90,31 +111,44 @@ impl DayFile {
 
 /// What a file is by its name, and the day it was made on.
 pub fn recognise(file_name: &str) -> Option<(DayFile, Date)> {
-    use FileKind::{CashRates, CommodityRates, CurrencyExposure, OptionExposure, ShareExposure, Span};
+    use FileKind::{
+        CashRates, CommodityRates, CurrencyExposure, IndexPairs, IndexShares, OptionExposure, ShareExposure, Span,
+    };
+    const YEAR_FIRST: &str = "%Y%m%d";
+    const DAY_FIRST: &str = "%d%m%Y";
+    const SHORT_YEAR: &str = "%d%m%y";
     let name = file_name.to_lowercase();
-    // what stands before the date, whether the year comes first in it, and what may stand after it
+    // what stands before the date, how the date is written, and what may stand after it
     type After = fn(&str) -> Option<u8>;
-    let names: [(&str, bool, After, FileKind); 10] = [
-        ("nsccl.", true, nse_edition, Span(Segment::NseFo)),
-        ("nsccl_x.", true, nse_edition, Span(Segment::NseCurrency)),
-        ("nsccl_ix.", true, nse_edition, Span(Segment::NseCurrency)),
-        ("bserisk", true, bse_edition, Span(Segment::BseFo)),
-        ("mcxrpf-", true, |after| number(after.strip_prefix('-')?.strip_suffix(".spn")?), Span(Segment::Mcx)),
-        ("ael_", false, only_csv, ShareExposure),
-        ("f_ael_opt_contracts_", false, only_csv, OptionExposure),
-        ("cdsael_", false, only_csv, CurrencyExposure),
-        ("c_var1_", false, |after| number(after.strip_prefix('_')?.strip_suffix(".dat")?), CashRates),
-        ("margin detail report ", true, only_csv, CommodityRates),
+    let names: [(&str, &str, After, FileKind); 12] = [
+        ("nsccl.", YEAR_FIRST, nse_edition, Span(Segment::NseFo)),
+        ("nsccl_x.", YEAR_FIRST, nse_edition, Span(Segment::NseCurrency)),
+        ("nsccl_ix.", YEAR_FIRST, nse_edition, Span(Segment::NseCurrency)),
+        ("bserisk", YEAR_FIRST, bse_edition, Span(Segment::BseFo)),
+        ("mcxrpf-", YEAR_FIRST, |after| number(after.strip_prefix('-')?.strip_suffix(".spn")?), Span(Segment::Mcx)),
+        ("ael_", DAY_FIRST, only_csv, ShareExposure),
+        ("f_ael_opt_contracts_", DAY_FIRST, only_csv, OptionExposure),
+        ("cdsael_", DAY_FIRST, only_csv, CurrencyExposure),
+        ("c_var1_", DAY_FIRST, |after| number(after.strip_prefix('_')?.strip_suffix(".dat")?), CashRates),
+        ("margin detail report ", YEAR_FIRST, only_csv, CommodityRates),
+        ("iw_", SHORT_YEAR, text_or_nothing, IndexShares),
+        ("ib_", SHORT_YEAR, text_or_nothing, IndexPairs),
     ];
-    names.iter().find_map(|(before, year_first, after, kind)| {
-        let (date, rest) = name.strip_prefix(before)?.split_at_checked(8)?;
-        let date = Date::strptime(if *year_first { "%Y%m%d" } else { "%d%m%Y" }, date).ok()?;
+    names.iter().find_map(|(before, format, after, kind)| {
+        let digits = if *format == SHORT_YEAR { 6 } else { 8 };
+        let (date, rest) = name.strip_prefix(before)?.split_at_checked(digits)?;
+        let date = Date::strptime(format, date).ok()?;
         Some((DayFile { kind: *kind, edition: after(rest)? }, date))
     })
 }
 
 fn only_csv(after: &str) -> Option<u8> {
     (after == ".csv").then_some(0)
+}
+
+/// The clearing corporation's downloads have no ending.
+fn text_or_nothing(after: &str) -> Option<u8> {
+    matches!(after, "" | ".txt" | ".csv").then_some(0)
 }
 
 fn number(text: &str) -> Option<u8> {
@@ -192,11 +226,21 @@ mod tests {
             ("CDSael_04012027.csv", FileKind::CurrencyExposure, 0),
             ("C_VAR1_04012027_6.DAT", FileKind::CashRates, 6),
             ("Margin Detail Report 20270104.csv", FileKind::CommodityRates, 0),
+            ("IW_040127", FileKind::IndexShares, 0),
+            ("IB_040127.txt", FileKind::IndexPairs, 0),
         ] {
             assert_eq!(recognise(name), Some((DayFile { kind, edition }, MONDAY)), "{name}");
         }
-        for name in ["nsccl.20271301.s.spn", "nsccl.20270104.x.spn", "nsccl.20270104.s.zip", "ael_.csv", "C_VAR1_é", ""]
-        {
+        for name in [
+            "nsccl.20271301.s.spn",
+            "nsccl.20270104.x.spn",
+            "nsccl.20270104.s.zip",
+            "ael_.csv",
+            "C_VAR1_é",
+            "IW_0401",
+            "IW_04012027",
+            "",
+        ] {
             assert_eq!(recognise(name), None, "{name}");
         }
     }

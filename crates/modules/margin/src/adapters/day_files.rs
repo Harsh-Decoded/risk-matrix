@@ -15,7 +15,7 @@ use reference::files::{FileProblem, Lines, Refusal};
 use reference::in_words;
 use sqlx::PgConnection;
 
-use crate::adapters::{rate_files, span_file};
+use crate::adapters::{cross_files, rate_files, span_file};
 use crate::domain::day_file::{DayFile, FileKind, StoredFile};
 
 #[derive(Debug, thiserror::Error)]
@@ -31,9 +31,8 @@ pub fn check(kind: FileKind, made_on: Date, bytes: &[u8]) -> Result<Lines<()>, F
     Ok(match kind {
         FileKind::Span(_) => {
             let read = span_file::read(bytes)?;
-            if let Some(date) = read.file.date.filter(|d| *d != made_on) {
-                let (is, name) = (in_words(date), in_words(made_on));
-                return Err(FileProblem::Unreadable(format!("it is of {is}, and its name says {name}")));
+            if let Some(date) = read.file.date {
+                same_day(date, made_on)?;
             }
             let mut lines = Lines::default();
             lines.bad = read.bad;
@@ -53,7 +52,24 @@ pub fn check(kind: FileKind, made_on: Date, bytes: &[u8]) -> Result<Lines<()>, F
             });
             counted(lines)
         }
+        FileKind::IndexShares => {
+            let (date, lines) = cross_files::baskets(bytes)?;
+            same_day(date, made_on)?;
+            counted(lines)
+        }
+        FileKind::IndexPairs => {
+            let (date, lines) = cross_files::pairs(bytes)?;
+            same_day(date, made_on)?;
+            counted(lines)
+        }
     })
+}
+
+fn same_day(date: Date, made_on: Date) -> Result<(), FileProblem> {
+    if date == made_on {
+        return Ok(());
+    }
+    Err(FileProblem::Unreadable(format!("it is of {}, and its name says {}", in_words(date), in_words(made_on))))
 }
 
 fn counted<T>(lines: Lines<T>) -> Lines<()> {
@@ -137,6 +153,9 @@ mod tests {
     fn e2_a_file_for_another_date_is_refused() {
         let span = b"<spanFile><date>20270101</date></spanFile>";
         assert!(check(FileKind::Span(Segment::NseFo), DAY, span).is_err());
+        let shares = b"#01-01-2027|IW_010127|\nIDX,25,ALPH,57\n##1|57";
+        assert!(check(FileKind::IndexShares, DAY, shares).is_err());
+        assert_eq!(check(FileKind::IndexShares, date(2027, 1, 1), shares).unwrap().good.len(), 1);
         let line = |date: &str| format!("{date},1,FUTCOM,OIL,19-JAN-2027,1,5,20,2,2,0,0,1,1,20\n");
         let text = format!("a,b,c,d,e,f,g,h,i,j,k,l,m,n,o\n{}{}", line("04-01-2027"), line("01-01-2027"));
         let lines = check(FileKind::CommodityRates, DAY, text.as_bytes()).unwrap();

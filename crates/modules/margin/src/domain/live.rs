@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 
 use crate::domain::account::{AccountMargin, netted};
 use crate::domain::basis::{Basis, On};
+use crate::domain::cross::cross_margin;
 use crate::domain::margin::{Margin, Parts, Prices, margin};
 use crate::domain::peak::Peaks;
 
@@ -119,13 +120,16 @@ pub struct Live {
     start: Timestamp,
     clients: BTreeMap<Arc<str>, Client>,
     accounts: BTreeMap<Arc<str>, Account>,
+    /// Accounts that take part in cross margin.
+    with_cross_margin: BTreeSet<Arc<str>>,
     peaks: Peaks,
 }
 
 impl Live {
     /// The margins of one day. `peaks` are those kept so far.
     pub fn new(newest: Arc<Basis>, first: Arc<Basis>, start: Timestamp, peaks: Peaks) -> Self {
-        let mut out = Self { newest, first, start, clients: BTreeMap::new(), accounts: BTreeMap::new(), peaks };
+        let (clients, accounts, with_cross_margin) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
+        let mut out = Self { newest, first, start, clients, accounts, with_cross_margin, peaks };
         out.peaks.keep_only_those_of(&out.first);
         out
     }
@@ -136,6 +140,16 @@ impl Live {
         self.peaks.keep_only_those_of(&self.first);
         self.clients.values_mut().for_each(|c| c.is_stale = true);
         self.accounts.values_mut().for_each(|a| a.is_stale = true);
+    }
+
+    /// The broker accounts that take part in cross margin.
+    pub fn use_cross_margin(&mut self, accounts: BTreeSet<Arc<str>>) {
+        for changed in accounts.symmetric_difference(&self.with_cross_margin) {
+            if let Some(account) = self.accounts.get_mut(changed) {
+                account.is_stale = true;
+            }
+        }
+        self.with_cross_margin = accounts;
     }
 
     /// A client is new or holds something else than before.
@@ -215,23 +229,25 @@ impl Live {
     }
 
     fn calculate_accounts(&mut self, prices: &impl Prices) {
-        for account in self.accounts.values_mut() {
+        for (code, account) in &mut self.accounts {
             let clients = || account.clients.iter().filter_map(|code| self.clients.get(code));
             let of_clients = clients().map(|c| c.margin.now.total()).sum();
             let is_stale = account.is_stale || have_moved(&account.used, prices);
             if !is_stale && account.margin.of_clients == of_clients {
                 continue;
             }
-            let margin = if is_stale {
+            let (margin, cross) = if is_stale {
                 let prices = Remembering::new(prices);
                 let held = netted(clients().flat_map(|c| c.positions.held.iter().copied()));
-                let margin = margin(&self.newest, On::Today, held, &prices);
+                let margin = margin(&self.newest, On::Today, held.iter().map(|(c, q)| (*c, *q)), &prices);
+                let takes_part = self.with_cross_margin.contains(code);
+                let cross = takes_part.then(|| cross_margin(&self.newest, &held, &margin, &prices));
                 account.used = prices.used.into_inner();
-                margin
+                (margin, cross.unwrap_or_default())
             } else {
-                account.margin.margin.clone()
+                (account.margin.margin.clone(), account.margin.cross.clone())
             };
-            account.margin = Arc::new(AccountMargin { margin, of_clients });
+            account.margin = Arc::new(AccountMargin { margin, of_clients, cross });
             account.is_stale = false;
         }
     }
@@ -406,6 +422,27 @@ mod tests {
         assert_eq!(desk.account("B").saved_by_netting(), dec!(0));
         desk.live.remove(&"C2".into());
         assert_eq!(desk.live.accounts().map(|(code, _)| &**code).collect::<Vec<_>>(), ["A"]);
+    }
+
+    #[test]
+    fn r11_cross_margin_is_switched_on_for_single_accounts() {
+        let mut day = Day::new(MONDAY);
+        let (future, share) = (day.future(Segment::NseFo, "ALPHA", JAN), day.share("ALPHA", Some(dec!(20))));
+        let basis = Arc::new(day.basis());
+        let mut desk = Desk::new();
+        desk.live.use_files(Arc::clone(&basis), basis);
+        for account in ["A", "B"] {
+            desk.set(&format!("{account}1"), Some(account), &[(future, -100)]);
+            desk.set(&format!("{account}2"), Some(account), &[(share, 100)]);
+        }
+        desk.live.use_cross_margin(BTreeSet::from(["A".into()]));
+        desk.calculate(0);
+        let whole = desk.account("B").total();
+        assert_eq!((desk.account("A").margin.total(), desk.account("A").total()), (whole, whole / dec!(4)));
+
+        desk.live.use_cross_margin(BTreeSet::from(["B".into()]));
+        assert_eq!(desk.calculate(1), 0, "the clients stay as they are");
+        assert_eq!((desk.account("A").total(), desk.account("B").total()), (whole, whole / dec!(4)));
     }
 
     #[test]

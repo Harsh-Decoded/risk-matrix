@@ -54,6 +54,9 @@ enum Command {
         /// With the day's first SPAN files, which the peak is calculated with, and not the newest
         #[arg(long)]
         first_file: bool,
+        /// Also what a broker account with these positions saves by cross margin
+        #[arg(long, conflicts_with = "tomorrow")]
+        cross: bool,
     },
     /// Bring the database schema up to date, then end
     Migrate,
@@ -81,7 +84,9 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Status { role } => return Ok(status::print(&site, role).await),
         Command::Healthy { role } => return Ok(status::healthy(&site, role).await),
         Command::LoadDay { day, accept_doubtful } => return load_day::run(&site, day, accept_doubtful).await,
-        Command::Margin { tomorrow, first_file } => return margin_of::run(&site, tomorrow, first_file).await,
+        Command::Margin { tomorrow, first_file, cross } => {
+            return margin_of::run(&site, tomorrow, first_file, cross).await;
+        }
         _ => {}
     }
     logging::start(site.log_json);

@@ -7,6 +7,7 @@ use reference::Identity;
 use rust_decimal::Decimal;
 
 use crate::domain::commodity::CommodityRate;
+use crate::domain::cross::{BasketLine, PairLine};
 use crate::domain::exposure::ExposureRate;
 
 /// The cash margin of a share in one series: value at risk, extreme loss and ad hoc margin together, in percent.
@@ -69,6 +70,9 @@ pub struct Rates {
     /// By symbol and expiry of the future.
     pub commodities: HashMap<(String, Date), CommodityRate>,
     pub cash: CashRates,
+    /// What may offset what in cross margin.
+    pub baskets: Vec<BasketLine>,
+    pub pairs: Vec<PairLine>,
 }
 
 /// Puts the two lines of each share together. A share without a line for far options pays its normal rate for them.
