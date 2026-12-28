@@ -3,7 +3,7 @@
 
 /// One of the ten modules. Not every module has code yet; its rule stands here before its first line is written.
 pub struct Module {
-    /// Also the name of its crate, in `crates/<name>`.
+    /// Also the name of its crate, in `crates/modules/<name>`.
     pub name: &'static str,
     /// The database schema that only this module reads and writes.
     pub schema: &'static str,
@@ -45,9 +45,13 @@ pub const FRAME: [(&str, Option<&[&str]>); 5] = [
     ("app", None),
 ];
 
-/// Names that have no place in a `domain` folder: files, network, database, threads and the clock.
-pub const NOT_PURE: [&str; 12] = [
+/// The folders a module may have, from the outside to the inside.
+pub const FOLDERS: [&str; 5] = ["ui", "api", "adapters", "application", "domain"];
+
+/// Names that have no place in a `domain` folder: the outer folders, files, network, database, threads and the clock.
+pub const NOT_PURE: [&str; 13] = [
     "crate::adapters",
+    "crate::application",
     "sqlx",
     "tokio",
     "tonic",
@@ -72,6 +76,12 @@ pub fn dependency_problem(package: &str, dependency: &str) -> Option<String> {
     };
     let fine = dependency == "kernel" || module.may_use.contains(&dependency);
     (!fine).then(|| format!("the {} module must not use {dependency}", module.name))
+}
+
+/// What is wrong with an entry named `name` in a module's `src` folder.
+pub fn place_problem(name: &str, is_folder: bool) -> Option<String> {
+    let fine = if is_folder { FOLDERS.contains(&name) } else { name == "lib.rs" };
+    (!fine).then(|| format!("{name} must stand in one of the folders {}", FOLDERS.join(", ")))
 }
 
 /// Tables of other modules named by the SQL in `source`, as `schema.table`.
@@ -139,6 +149,14 @@ mod tests {
         assert!(dependency_problem("market-data", "positions").is_some());
         assert!(dependency_problem("kernel", "platform").is_some());
         assert!(dependency_problem("surprise", "kernel").is_some());
+    }
+
+    #[test]
+    fn a_file_beside_the_folders_of_a_module_is_out_of_place() {
+        assert_eq!(place_problem("lib.rs", false), None);
+        assert_eq!(place_problem("domain", true), None);
+        assert!(place_problem("load.rs", false).is_some());
+        assert!(place_problem("helpers", true).is_some());
     }
 
     #[test]

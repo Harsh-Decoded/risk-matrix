@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use architecture::{MODULES, dependency_problem, foreign_tables, impure_name, line_with_name};
+use architecture::{MODULES, dependency_problem, foreign_tables, impure_name, line_with_name, place_problem};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -21,12 +21,16 @@ fn rust_files(folder: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+fn module_folder(name: &str) -> PathBuf {
+    root().join("crates/modules").join(name)
+}
+
 /// Every module that has code, with its source files.
 fn modules() -> Vec<(&'static str, &'static str, Vec<PathBuf>)> {
     let mut out = Vec::new();
     for m in &MODULES {
         let mut files = Vec::new();
-        rust_files(&root().join("crates").join(m.name).join("src"), &mut files);
+        rust_files(&module_folder(m.name).join("src"), &mut files);
         if !files.is_empty() {
             out.push((m.name, m.schema, files));
         }
@@ -58,6 +62,34 @@ fn modules_use_only_what_they_may() {
             if ours.contains(&used) {
                 problems.extend(dependency_problem(name, used));
             }
+        }
+    }
+    report(problems);
+}
+
+#[test]
+fn modules_stand_in_their_folder_and_nothing_else_does() {
+    let mut problems = Vec::new();
+    for entry in std::fs::read_dir(root().join("crates/modules")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if !MODULES.iter().any(|m| m.name == name) {
+            problems.push(format!("crates/modules/{name} is not one of the modules"));
+        }
+    }
+    for m in MODULES.iter().filter(|m| root().join("crates").join(m.name).exists()) {
+        problems.push(format!("crates/{} belongs in crates/modules", m.name));
+    }
+    report(problems);
+}
+
+#[test]
+fn every_module_has_the_same_folders_inside() {
+    let mut problems = Vec::new();
+    for (name, _, _) in modules() {
+        for entry in std::fs::read_dir(module_folder(name).join("src")).unwrap() {
+            let entry = entry.unwrap();
+            let problem = place_problem(&entry.file_name().to_string_lossy(), entry.path().is_dir());
+            problems.extend(problem.map(|p| format!("{name}: {p}")));
         }
     }
     report(problems);

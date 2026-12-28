@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use socket2::{Domain, Protocol, Socket, Type};
 
+use crate::application::ports::{FeedNetwork, PacketSource};
 use crate::domain::feed_address::FeedAddress;
-use crate::ports::{FeedNetwork, PacketSource};
 
 /// Room for the burst at the open.
 const BUFFER: usize = 16 << 20;

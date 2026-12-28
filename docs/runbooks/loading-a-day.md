@@ -4,7 +4,7 @@ A trading day is loaded from files, by hand until the automatic downloads of pha
 morning, once the exchanges have published the files:
 
 ```sh
-# on the server, in deploy/
+# on the server, in infra/
 cp /where/you/downloaded/* shares/day-files/2026-12-29/
 docker compose exec intake app load-day 2026-12-29
 ```

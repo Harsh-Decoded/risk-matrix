@@ -6,7 +6,6 @@
 
 mod adapters;
 mod domain;
-pub mod files;
 
 pub use adapters::*;
 pub use domain::calendar::{Calendar, Closure, Holiday};

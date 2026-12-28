@@ -29,7 +29,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
         feeds.tend();
         let mut checks = feeds.checks();
         if no_feeds {
-            checks.push(Check::new("Prices", State::Warning, "no feed is set up, see deploy/.env.example"));
+            checks.push(Check::new("Prices", State::Warning, "no feed is set up, see infra/.env.example"));
         }
         checks.push(check_writable("Folder state", &state));
         board.post("Main loop", CYCLE * 10, checks);

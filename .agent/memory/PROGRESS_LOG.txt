@@ -20,4 +20,4 @@ NEXT STEP: P-1.1, the reference module: six segments, market calendar, trading d
 BLOCKERS / WAITING ON: Q-1 (one real day of files), needed only for P-1.7.
 DECISIONS MADE: 0001 to 0008.
 NOTES: The agent's machine cannot reach the internet from inside a container build. There, build the program with cargo and
-  copy it into an image that matches the last stage of deploy/Dockerfile, then run scripts/smoke.sh.
+  copy it into an image that matches the last stage of infra/Dockerfile, then run scripts/smoke.sh.

@@ -1,4 +1,4 @@
-# Everything on one Linux server. Start with deploy/setup.sh, then: docker compose up -d --build
+# Everything on one Linux server. Start with infra/setup.sh, then: docker compose up -d --build
 #
 # The containers talk to each other through local sockets in shared volumes, so none of them opens a network port for
 # another. Only the web page is published, and only to this server until sign-in and HTTPS exist (phase 6).
@@ -49,7 +49,7 @@ services:
 
   migrate:
     <<: *program
-    build: { context: .., dockerfile: deploy/Dockerfile }
+    build: { context: .., dockerfile: infra/Dockerfile }
     command: ["migrate"]
     restart: "no"
     network_mode: none

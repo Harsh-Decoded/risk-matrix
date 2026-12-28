@@ -1,4 +1,4 @@
-# One image for core, intake, web and migrate. Build from the repository root: docker build -f deploy/Dockerfile .
+# One image for core, intake, web and migrate. Build from the repository root: docker build -f infra/Dockerfile .
 FROM rust:1.100.1-slim-trixie AS build
 WORKDIR /src
 COPY . .

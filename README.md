@@ -17,21 +17,21 @@ needs the Linux server.
 On a Linux machine with Docker:
 
 ```sh
-deploy/setup.sh                 # creates deploy/.env and the passwords
-$EDITOR deploy/.env             # feeds and folders; empty is fine for a first look
-cd deploy
+infra/setup.sh                 # creates infra/.env and the passwords
+$EDITOR infra/.env             # feeds and folders; empty is fine for a first look
+cd infra
 docker compose up -d --build
 docker compose exec web app status
 ```
 
-The status page is on <http://127.0.0.1:8080>. Loading a trading day: [docs/loading-a-day.md](docs/loading-a-day.md).
-Preparing a real server: [docs/server.md](docs/server.md).
+The status page is on <http://127.0.0.1:8080>. Loading a trading day: [docs/runbooks/loading-a-day.md](docs/runbooks/loading-a-day.md).
+Preparing a real server: [docs/runbooks/server.md](docs/runbooks/server.md).
 
 ## Work on it
 
 ```sh
 scripts/check.sh                # format, lints, tests, module rules; needs Docker for a test database
-docker build -f deploy/Dockerfile -t app:local . && scripts/smoke.sh
+docker build -f infra/Dockerfile -t app:local . && scripts/smoke.sh
 ```
 
 `smoke.sh` starts every container with test packets in place of the exchange lines, then stops the database, crashes
@@ -40,7 +40,7 @@ core, mistypes a setting and so on, and checks what happens.
 How the code is divided and which rules the build enforces: [docs/architecture.md](docs/architecture.md).
 
 **This repository is public.** Passwords, client data, office addresses and exchange line addresses belong in
-`deploy/.env` and `deploy/secrets` on the server, which git ignores.
+`infra/.env` and `infra/secrets` on the server, which git ignores.
 
 ## Give it another name
 

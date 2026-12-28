@@ -15,17 +15,17 @@ with test packets.
 1. Allow a large receive buffer, or prices are lost at the open:
 
    ```sh
-   sudo cp deploy/host/90-receive-buffer.conf /etc/sysctl.d/ && sudo sysctl --system
+   sudo cp infra/host/90-receive-buffer.conf /etc/sysctl.d/ && sudo sysctl --system
    ```
 
 2. Keep the server's clock right with a time service such as chrony.
-3. Run `deploy/setup.sh`. Fill in the feeds in `deploy/.env`, each with the address of the network card its line is on.
+3. Run `infra/setup.sh`. Fill in the feeds in `infra/.env`, each with the address of the network card its line is on.
 4. Connect the office shares on the server itself, for example with `mount.cifs` and a credentials file that only root
    can read. Put each below `APP_SHARES_DIR` and name it in `APP_FOLDERS`. The programs read them and never write.
 5. Start:
 
    ```sh
-   cd deploy && docker compose up -d --build
+   cd infra && docker compose up -d --build
    ```
 
 ## Is it working?
@@ -50,7 +50,7 @@ Logs: `docker compose logs -f core`.
 ## Updating
 
 ```sh
-git pull && cd deploy && docker compose up -d --build
+git pull && cd infra && docker compose up -d --build
 ```
 
 Update core only outside trading hours: prices, margins and limits stand still while it restarts. The database schema

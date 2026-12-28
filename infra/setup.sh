@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 if [ ! -e .env ]; then
     cp .env.example .env
-    echo "created deploy/.env: fill in the feeds and folders"
+    echo "created infra/.env: fill in the feeds and folders"
 fi
 mkdir -p shares/day-files
 
@@ -16,6 +16,6 @@ for name in db_owner_password db_app_password; do
     if [ ! -s "secrets/$name" ]; then
         od -An -N32 -tx1 /dev/urandom | tr -cd '0-9a-f' > "secrets/$name"
         chmod 444 "secrets/$name"
-        echo "created deploy/secrets/$name"
+        echo "created infra/secrets/$name"
     fi
 done

@@ -69,7 +69,7 @@ fn stored(new: usize, changed: usize, ended: usize) -> ContractsStored {
     ContractsStored { new, changed, ended }
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_contract_whose_token_or_lot_changes_overnight_keeps_its_number(pool: PgPool) {
     let first = [future("NIFTY", 100, 75), option(101, dec!(25000), Side::Call)];
@@ -98,7 +98,7 @@ async fn a_contract_whose_token_or_lot_changes_overnight_keeps_its_number(pool: 
     assert_eq!(read(&pool, MONDAY).await.days[&NseFo].by_token(100).unwrap().id, future_id);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_contract_that_leaves_the_file_is_ended_and_not_deleted(pool: PgPool) {
     let (call, put) = (option(1, dec!(25000), Side::Call), option(2, dec!(25000), Side::Put));
@@ -111,7 +111,7 @@ async fn a_contract_that_leaves_the_file_is_ended_and_not_deleted(pool: PgPool) 
     assert_eq!(count(&pool, "SELECT count(*) FROM reference.contract").await, 2);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_corrected_file_changes_only_what_it_corrects(pool: PgPool) {
     let kept =
@@ -139,7 +139,7 @@ async fn a_corrected_file_changes_only_what_it_corrects(pool: PgPool) {
     assert_eq!(count(&pool, versions).await, 3, "as if the wrong file had never been loaded");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_day_before_the_latest_one_cannot_be_loaded_again(pool: PgPool) {
     let lines = [future("NIFTY", 1, 65)];
@@ -150,7 +150,7 @@ async fn a_day_before_the_latest_one_cannot_be_loaded_again(pool: PgPool) {
     assert!(refused.to_string().starts_with("29 Dec 2026 is loaded already"), "{refused}");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn one_underlying_joins_the_contracts_of_a_share_on_all_exchanges(pool: PgPool) {
     load(&pool, NseCash, MONDAY, &[share("RELIANCE", Some("EQ"), ISIN, 2885), share("RELIANCE", Some("BL"), ISIN, 9)])
@@ -170,7 +170,7 @@ async fn one_underlying_joins_the_contracts_of_a_share_on_all_exchanges(pool: Pg
     assert_eq!((underlying.symbol.as_str(), underlying.isin.as_deref()), ("RELIANCE", Some(ISIN)));
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_renamed_share_keeps_its_number_and_its_old_closing_price(pool: PgPool) {
     let old = share("OLDNAME", Some("EQ"), ISIN, 10);
@@ -192,7 +192,7 @@ async fn a_renamed_share_keeps_its_number_and_its_old_closing_price(pool: PgPool
     assert_eq!(s.underlyings[&contract.underlying_id].symbol, "NEWNAME");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_price_that_is_missing_stays_missing(pool: PgPool) {
     let line = option(1, dec!(25000), Side::Call);
@@ -207,7 +207,7 @@ async fn a_price_that_is_missing_stays_missing(pool: PgPool) {
     assert!(day.by_token(2).unwrap().closing.is_none(), "a contract that is not in the file has no closing at all");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_load_that_stops_halfway_leaves_the_day_before_complete(pool: PgPool) {
     load(&pool, NseFo, MONDAY, &[future("NIFTY", 1, 65), option(2, dec!(25000), Side::Call)]).await;
@@ -223,7 +223,7 @@ async fn a_load_that_stops_halfway_leaves_the_day_before_complete(pool: PgPool) 
     assert!(read(&pool, TUESDAY).await.version > version);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_new_holiday_list_replaces_its_year_and_closes_a_day_that_was_loaded(pool: PgPool) {
     let holiday = |date, closure, occasion: &str| Holiday { segment: Mcx, date, closure, occasion: occasion.into() };
@@ -260,7 +260,7 @@ fn client(code: &str, pan: Option<&str>, account: Option<&str>, ids: &[&str]) ->
     }
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn client_lists_are_stored_together_or_not_at_all(pool: PgPool) {
     let house = BrokerAccount { code: "B1".into(), name: "House".into(), pan: Pan::new("FGHIJ5678K").unwrap() };
@@ -297,7 +297,7 @@ async fn client_lists_are_stored_together_or_not_at_all(pool: PgPool) {
     assert_eq!(read(&pool, MONDAY).await.clients, now);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn index_closing_values_are_replaced(pool: PgPool) {
     let line = |name: &str, close| IndexLine { date: MONDAY, name: name.into(), close };

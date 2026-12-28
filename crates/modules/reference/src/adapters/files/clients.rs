@@ -70,8 +70,13 @@ mod tests {
 
     #[test]
     fn the_templates_for_the_desk_can_be_loaded() {
-        let accounts = broker_accounts(include_bytes!("../../../../docs/templates/broker-accounts.csv")).unwrap();
-        let list = clients(include_bytes!("../../../../docs/templates/clients.csv")).unwrap();
+        let accounts = broker_accounts(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../docs/templates/broker-accounts.csv"
+        )))
+        .unwrap();
+        let list = clients(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/templates/clients.csv")))
+            .unwrap();
         assert_eq!((accounts.bad.total(), list.bad.total(), list.good.len()), (0, 0, 3));
         assert!(crate::domain::client::problems(&accounts.good, &list.good).is_empty());
     }

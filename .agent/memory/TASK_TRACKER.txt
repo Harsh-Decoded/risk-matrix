@@ -4,7 +4,7 @@ ID | TITLE | STATUS | OWNER | CREATED | UPDATED | LINKS | NOTES
 
 P-0   | Foundation: one program with four roles, containers, module rules, fault test | done | agent | 2026-12-28 |
         2026-12-28 | main a888530 | real exchange lines not tried, see K-1
-P-1   | Day snapshot | in progress | agent | 2026-12-28 | 2026-12-28 | .agent/briefs/PHASE_1_DAY_SNAPSHOT.txt
+P-1   | Day snapshot | in progress | agent | 2026-12-28 | 2026-12-28 | .agent/briefs/P-1_DAY_SNAPSHOT.txt
 P-1.0 | Product name out of the code, project records | in review | agent | 2026-12-28 | 2026-12-28 | decision 0002
 P-1.1 | Six segments, market calendar, trading day | in review | agent | 2026-12-28 | 2026-12-28 | crates/reference
 P-1.2 | Contracts and underlyings | in review | agent | 2026-12-28 | 2026-12-28 | crates/reference

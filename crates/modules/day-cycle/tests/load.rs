@@ -179,7 +179,7 @@ async fn everything(pool: &PgPool) -> Vec<String> {
     out
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_whole_day_loads_for_all_segments_and_every_line_is_counted(pool: PgPool) {
     let files = Files::new();
@@ -209,7 +209,7 @@ async fn a_whole_day_loads_for_all_segments_and_every_line_is_counted(pool: PgPo
     assert_eq!(share(NseCash, 2885), share(BseCash, 500325), "one share on two exchanges is one underlying");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn loading_the_same_day_again_changes_nothing(pool: PgPool) {
     let files = Files::new();
@@ -224,7 +224,7 @@ async fn loading_the_same_day_again_changes_nothing(pool: PgPool) {
     assert_eq!(before, everything(&pool).await);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_missing_file_touches_only_its_own_segment(pool: PgPool) {
     let files = Files::new();
@@ -251,7 +251,7 @@ async fn a_missing_file_touches_only_its_own_segment(pool: PgPool) {
     assert!(read(&pool, TUESDAY).await.days[&NseFo].by_token(100).unwrap().closing.is_some());
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_file_for_another_date_is_refused_and_both_dates_are_named(pool: PgPool) {
     let files = Files::new();
@@ -276,7 +276,7 @@ async fn a_file_for_another_date_is_refused_and_both_dates_are_named(pool: PgPoo
     assert!(prices.contains("REFUSED") && prices.contains("for 24 Dec 2026 and not for 28 Dec 2026"), "{report}");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn the_contract_file_of_an_earlier_day_loads_with_a_warning(pool: PgPool) {
     let files = Files::new();
@@ -297,7 +297,7 @@ async fn the_contract_file_of_an_earlier_day_loads_with_a_warning(pool: PgPool) 
     assert!(report.warnings.contains(&"NSE F&O contracts: the same file as on 28 Dec 2026".to_string()), "{report}");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_few_bad_lines_do_not_stop_the_rest_and_too_many_do(pool: PgPool) {
     let files = Files::new();
@@ -318,7 +318,7 @@ async fn a_few_bad_lines_do_not_stop_the_rest_and_too_many_do(pool: PgPool) {
     assert_eq!(state(&report, NseFo), DayState::ReadyWithGaps, "the file from before stays in use");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_file_that_is_far_too_short_is_refused_until_a_person_accepts_it(pool: PgPool) {
     let files = Files::new();
@@ -336,7 +336,7 @@ async fn a_file_that_is_far_too_short_is_refused_until_a_person_accepts_it(pool:
     assert!(about(&report, "NSE F&O contracts").contains("0 new, 0 changed, 80 ended"), "{report}");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_corrected_file_replaces_what_the_wrong_one_gave(pool: PgPool) {
     let files = Files::new();
@@ -354,7 +354,7 @@ async fn a_corrected_file_replaces_what_the_wrong_one_gave(pool: PgPool) {
     assert_eq!(contract.closing.as_ref().unwrap().close, Some(dec!(1.5)));
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
     let files = Files::new();
@@ -390,7 +390,7 @@ async fn a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
     assert_eq!(read(&pool, TUESDAY).await.days[&NseFo].contracts().len(), 2001);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn a_holiday_closes_its_segments_and_moves_the_day_of_the_closing_prices(pool: PgPool) {
     let files = Files::new();
@@ -416,7 +416,7 @@ async fn a_holiday_closes_its_segments_and_moves_the_day_of_the_closing_prices(p
     assert!(!read(&pool, TUESDAY).await.days.contains_key(&NseCash));
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn clients_that_share_a_pan_or_a_trade_id_stop_the_whole_list(pool: PgPool) {
     let files = Files::new();
@@ -442,7 +442,7 @@ async fn clients_that_share_a_pan_or_a_trade_id_stop_the_whole_list(pool: PgPool
     assert!(kept.contains("234F"));
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn two_loads_do_not_run_at_the_same_time(pool: PgPool) {
     let files = Files::new();

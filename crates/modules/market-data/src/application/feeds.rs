@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use kernel::{Check, Segment};
 
+use crate::application::ports::FeedNetwork;
 use crate::domain::feed_address::FeedAddress;
 use crate::domain::feed_health::{FeedReading, judge};
-use crate::ports::FeedNetwork;
 
 /// No exchange sends larger packets than one UDP datagram can hold.
 const LARGEST_PACKET: usize = 65_536;
@@ -197,7 +197,7 @@ fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ports::PacketSource;
+    use crate::application::ports::PacketSource;
     use kernel::State;
 
     /// The first source of NSE cash fails, or crashes its thread; every other one delivers.

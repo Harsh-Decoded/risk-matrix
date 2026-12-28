@@ -25,7 +25,7 @@ E
 # Systemd shares the root mount with containers. A machine without it cannot pass later mounts on.
 grep -q ' / / .* shared:' /proc/self/mountinfo || echo "APP_SHARES_PROPAGATION=rprivate" >> "$work/env"
 
-compose() { docker compose -p smoke --env-file "$work/env" -f deploy/compose.yaml "$@"; }
+compose() { docker compose -p smoke --env-file "$work/env" -f infra/compose.yaml "$@"; }
 
 finish() {
     code=$?

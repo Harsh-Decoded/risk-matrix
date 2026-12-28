@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/app", "crates/architecture", "crates/kernel", "crates/modules/*", "crates/platform", "crates/rpc"]
 
 [workspace.package]
 version = "0.1.0"
@@ -18,9 +18,9 @@ all = { level = "deny", priority = -1 }
 kernel = { path = "crates/kernel" }
 platform = { path = "crates/platform" }
 rpc = { path = "crates/rpc" }
-market-data = { path = "crates/market-data" }
-reference = { path = "crates/reference" }
-day-cycle = { path = "crates/day-cycle" }
+market-data = { path = "crates/modules/market-data" }
+reference = { path = "crates/modules/reference" }
+day-cycle = { path = "crates/modules/day-cycle" }
 
 anyhow = "1.0.104"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
