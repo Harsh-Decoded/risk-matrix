@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use architecture::{MODULES, dependency_problem, foreign_tables, impure_name, line_with_name, place_problem};
+use architecture::{
+    MODULES, dependency_problem, entries_without_event, foreign_tables, impure_name, line_with_name, place_problem,
+};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -116,6 +118,19 @@ fn calculations_are_pure() {
             if let Some(found) = impure_name(&std::fs::read_to_string(file).unwrap()) {
                 problems.push(format!("{}: a domain file must not use {found}", file.display()));
             }
+        }
+    }
+    report(problems);
+}
+
+#[test]
+fn every_log_entry_has_an_event_name() {
+    let mut files = Vec::new();
+    rust_files(&root().join("crates"), &mut files);
+    let mut problems = Vec::new();
+    for file in files.iter().filter(|f| !f.starts_with(root().join("crates/architecture"))) {
+        for line in entries_without_event(&std::fs::read_to_string(file).unwrap()) {
+            problems.push(format!("{}:{line}: the log entry must start with event = \"...\"", file.display()));
         }
     }
     report(problems);

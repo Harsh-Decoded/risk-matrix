@@ -35,6 +35,11 @@ impl Paths {
         self.root.join("files")
     }
 
+    /// Files that describe other systems' formats, put there by hand once.
+    pub fn settings(&self) -> PathBuf {
+        self.root.join("settings")
+    }
+
     /// The exchanges' margin files, packed.
     pub fn margin_files(&self) -> PathBuf {
         self.files().join("margin")

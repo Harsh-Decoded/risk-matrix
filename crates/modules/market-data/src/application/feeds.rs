@@ -121,7 +121,7 @@ impl Feed {
             thread::Builder::new().name(format!("feed-{}", self.segment.code())).spawn(move || receiving.run());
         match spawned {
             Ok(thread) => {
-                tracing::info!(segment = self.segment.code(), address = %self.address, "opening the feed");
+                tracing::info!(event = "feed.opening", segment = self.segment.code(), address = %self.address, "opening the feed");
                 self.opened_at = Instant::now();
                 self.thread = Some(thread);
             }
@@ -146,6 +146,7 @@ impl Feed {
         self.counters.source_id.store(0, Ordering::Relaxed);
         self.retry_at = Instant::now() + self.retry_after;
         tracing::error!(
+            event = "feed.stopped",
             segment = self.segment.code(),
             problem,
             retry_secs = self.retry_after.as_secs(),

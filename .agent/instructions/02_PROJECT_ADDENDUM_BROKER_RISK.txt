@@ -32,6 +32,7 @@ D.3 The product's name stands in brand/ only.
 D.4 Every crate is a module or part of the frame.
 D.5 Modules stand in crates/modules. Inside, they have the folders domain, application, adapters, api and ui, and only
     those they need. docs/architecture.md says what every folder is for.
+D.6 A log entry starts with event = "thing.happened". Such a name never changes, because searches depend on it.
 
 E. RULES FOR REVIEW
 E.1 Store only what something reads: a column needs a calculation, a screen, a report or a legal duty.

@@ -10,6 +10,7 @@ use platform::board::Board;
 use platform::stop::Stop;
 use platform::{VERSION, db};
 use rpc::{StatusSource, ask_status, channel};
+use tonic::service::Routes;
 
 use crate::settings::Installation;
 
@@ -38,11 +39,12 @@ const VALID_FOR: Duration = Duration::from_secs(20);
 /// Docker waits longer than this before it kills the container.
 const STOP_WITHIN: Duration = Duration::from_secs(10);
 
-/// Start the common parts. The result ends after the stop signal, once open questions are answered.
+/// Start the common parts. `services` are the questions that only this program answers. The result ends after the stop signal, once open questions are answered.
 pub fn start(
     site: &Installation,
     role: Role,
     board: Arc<Board>,
+    services: Routes,
     stop: Stop,
 ) -> Result<impl Future<Output = Result<()>>> {
     let socket = site.paths.socket(role.name());
@@ -58,9 +60,10 @@ pub fn start(
         started_at,
         checks: board.read(),
     });
-    tracing::info!(role = role.name(), version = VERSION, "started");
+    tracing::info!(event = "program.started", "started");
     let server = tonic::transport::Server::builder()
-        .add_service(rpc::node_server(status))
+        .layer(rpc::Traced)
+        .add_routes(services.add_service(rpc::node_server(status)))
         .serve_with_incoming_shutdown(incoming, stop.clone().wait());
     Ok(async move {
         tokio::pin!(server);
@@ -71,7 +74,7 @@ pub fn start(
         match tokio::time::timeout(STOP_WITHIN, server).await {
             Ok(ended) => ended.context("answering the other programs"),
             Err(_) => {
-                tracing::warn!("a question from another program was still open");
+                tracing::warn!(event = "request.still_open", "a question from another program was still open");
                 Ok(())
             }
         }

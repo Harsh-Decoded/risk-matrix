@@ -12,8 +12,12 @@ workspace = true
 [dependencies]
 kernel.workspace = true
 anyhow.workspace = true
+jiff.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

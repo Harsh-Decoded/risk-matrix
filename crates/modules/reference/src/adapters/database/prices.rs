@@ -1,7 +1,10 @@
 //! What contracts and indices closed at.
 
+use std::collections::HashMap;
+
 use jiff::civil::Date;
 use kernel::{Exchange, Segment};
+use rust_decimal::Decimal;
 use sqlx::PgConnection;
 
 use super::StoreError;
@@ -81,6 +84,23 @@ pub async fn store_index_closes(
     .execute(&mut *db)
     .await?;
     Ok(())
+}
+
+/// By contract. Those without a closing price are left out.
+pub async fn closing_prices(
+    db: &mut PgConnection,
+    segment: Segment,
+    date: Date,
+) -> Result<HashMap<i64, Decimal>, sqlx::Error> {
+    let rows: Vec<(i64, Decimal)> = sqlx::query_as(
+        "SELECT d.contract_id, d.close FROM reference.daily_close d JOIN reference.contract c ON c.id = d.contract_id
+         WHERE d.trade_date = $2::date AND c.segment = $1::reference.segment AND d.close IS NOT NULL",
+    )
+    .bind(segment.code())
+    .bind(date.to_string())
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 pub async fn has_closing_prices(db: &mut PgConnection, segment: Segment, date: Date) -> Result<bool, sqlx::Error> {

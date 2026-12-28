@@ -39,7 +39,13 @@ pub fn watch(limit: Duration, on_stuck: impl FnOnce(Duration) + Send + 'static) 
 
 /// End the process without waiting for anything, because whatever hangs may hold a lock the normal way out needs.
 pub fn end_process(silent: Duration) {
-    thread::spawn(move || tracing::error!(silent_secs = silent.as_secs(), "the main loop hangs, ending the program"));
+    thread::spawn(move || {
+        tracing::error!(
+            event = "program.hangs",
+            silent_secs = silent.as_secs(),
+            "the main loop hangs, ending the program"
+        )
+    });
     thread::sleep(Duration::from_millis(500));
     std::process::abort();
 }

@@ -7,7 +7,7 @@ use anyhow::Result;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::{Check, State, ist};
-use market_data::{CurrentMarket, Market};
+use market_data::{CurrentMarket, Kept, Market};
 use platform::board::Board;
 use platform::db::{self, PgPool};
 use reference::Snapshot;
@@ -22,8 +22,8 @@ const EVERY: Duration = Duration::from_secs(2);
 /// Longer than the largest day takes to read.
 const VALID_FOR: Duration = Duration::from_secs(60);
 
-/// Prices go into the market that is returned here, and everybody reads them there.
-pub fn watch(site: &Installation, board: Arc<Board>) -> Result<CurrentMarket> {
+/// Prices go into the market that is returned here, and everybody reads them there. The first one starts with `saved`.
+pub fn watch(site: &Installation, board: Arc<Board>, mut saved: Option<Kept>) -> Result<CurrentMarket> {
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
     let pool = db::pool(&login, 1);
     let (newest, market) = watch::channel(None);
@@ -37,12 +37,17 @@ pub fn watch(site: &Installation, board: Arc<Board>) -> Result<CurrentMarket> {
                 new.market.take_back(&old.keep());
             }
             let today = ist::now().date();
-            let problem = match newer(&pool, today, held.as_ref()).await {
+            let problem = match newer(&pool, today, held.as_ref(), &mut saved).await {
                 Ok(None) => String::new(),
                 Ok(Some(market)) => {
                     let day = market.day();
                     let contracts: usize = day.days.values().map(|d| d.contracts().len()).sum();
-                    tracing::info!(version = day.version, contracts, "the trading day is in memory");
+                    tracing::info!(
+                        event = "day.in_memory",
+                        data_version = day.version,
+                        contracts,
+                        "the trading day is in memory"
+                    );
                     newest.send_replace(Some(Arc::clone(&market)));
                     before = held.replace(Held { today, market }).map(|h| h.market);
                     String::new()
@@ -50,7 +55,7 @@ pub fn watch(site: &Installation, board: Arc<Board>) -> Result<CurrentMarket> {
                 Err(e) => format!("{e:#}"),
             };
             if !problem.is_empty() && problem != last_problem {
-                tracing::warn!("the trading day cannot be read: {problem}");
+                tracing::warn!(event = "day.not_readable", "the trading day cannot be read: {problem}");
             }
             board.post(PART, VALID_FOR, checks(held.as_ref(), today, !problem.is_empty()));
             last_problem = problem;
@@ -68,19 +73,27 @@ struct Held {
 
 /// The day as it stands in the database, when that is not what is held already. It starts with today's prices so far,
 /// and with Greeks for the same options.
-async fn newer(pool: &PgPool, today: Date, held: Option<&Held>) -> Result<Option<Arc<Market>>> {
+async fn newer(
+    pool: &PgPool,
+    today: Date,
+    held: Option<&Held>,
+    saved: &mut Option<Kept>,
+) -> Result<Option<Arc<Market>>> {
     let mut db = pool.acquire().await?;
     let version = reference::data_version(&mut db).await?;
     if held.is_some_and(|h| h.today == today && h.market.day().version == version) {
         return Ok(None);
     }
     let snapshot = Arc::new(reference::read_snapshot(&mut db, today).await?);
-    let old = held.map(|h| Arc::clone(&h.market));
-    Ok(Some(spawn_blocking(move || Arc::new(following(old.as_deref(), snapshot))).await?))
+    let (old, saved) = (held.map(|h| Arc::clone(&h.market)), saved.take());
+    Ok(Some(spawn_blocking(move || Arc::new(following(old.as_deref(), saved, snapshot))).await?))
 }
 
-fn following(old: Option<&Market>, day: Arc<Snapshot>) -> Market {
+fn following(old: Option<&Market>, saved: Option<Kept>, day: Arc<Snapshot>) -> Market {
     let new = Market::new(day);
+    if let Some(saved) = saved {
+        new.take_back(&saved);
+    }
     if let Some(old) = old {
         new.take_back(&old.keep());
         new.want_greeks(old.wanted());

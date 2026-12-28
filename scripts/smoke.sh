@@ -5,13 +5,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
-mkdir -p "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24"
+mkdir -p "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24" "$work/settings/mcx"
 printf owner-smoke > "$work/db_owner_password"
 printf app-smoke > "$work/db_app_password"
+echo '<templates><template name="Test" id="1"><uInt32 name="Number"/></template></templates>' \
+    > "$work/settings/mcx/MDIFastTemplates-1.1.xml"
 chmod 755 "$work"
 cat > "$work/env" <<E
 APP_SECRETS_DIR=$work
 APP_SHARES_DIR=$work/shares
+APP_SETTINGS_DIR=$work/settings
 APP_FOLDERS=backoffice=local
 APP_WEB_PORT=18080
 APP_FEED_NSECM=233.252.0.1:41001@127.0.0.1
@@ -101,6 +104,10 @@ refuses "NSE F&O .*ready with gaps: the closing prices of 23 Dec 2026 are missin
     compose exec -T intake app load-day 2026-12-24
 expect web core "NSE F&O day .*24 Dec 2026, 1 contracts"
 
+refuses "core: the loaded day has no contract of NIFTY" compose exec -T web app show-prices NIFTY 2026-12-24
+text=$(compose exec -T web app show-prices NIFTY 2026-12-29)
+grep -Eq "NSE F&O +future" <<<"$text" || { echo "no future in: $text"; exit 1; }
+
 step "a margin file reaches core, and a margin follows from it"
 losses=$(for n in $(seq 16); do printf '<a>%s</a>' $((n == 13 ? 1000 : -1000)); done)
 cat > "$work/shares/day-files/2026-12-24/nsccl.20261224.i01.spn" <<E
@@ -121,6 +128,21 @@ sql() { compose exec -T -e PGPASSWORD="$1" db psql -U app -d app -c "CREATE TABL
 refuses "permission denied for schema trades" sql app-smoke
 refuses "password authentication failed" sql wrong
 
+step "every line of the logs has its fields"
+for role in migrate core intake web; do
+    compose logs --no-log-prefix "$role" | python3 -c '
+import json, sys
+count = 0
+for line in sys.stdin:
+    fields = json.loads(line)
+    missing = {"timestamp", "level", "service", "version", "environment", "trace_id", "event", "message"} - fields.keys()
+    if missing or fields["service"] != sys.argv[1]:
+        sys.exit(f"{missing} missing or another service: {line}")
+    count += 1
+sys.exit(None if count else "no lines")
+' "$role"
+done
+
 step "a mistyped setting and a second core are refused"
 refuses "unknown setting APP_FEED_NSCEM" docker run --rm -e APP_FEED_NSCEM=x app:local core
 refuses "another program already answers" compose run --rm --no-deps core
@@ -140,6 +162,7 @@ compose start db >/dev/null 2>&1
 expect web core "ok +Database +connected"
 
 step "core that crashes is started again"
+expect web core "ok +Saved prices +as of"
 before=$(docker inspect -f '{{.State.Pid}}' smoke-core-1)
 if [ "$(id -u)" -eq 0 ]; then kill -9 "$before"; else sudo kill -9 "$before"; fi
 expect web core "MCX prices +receiving"

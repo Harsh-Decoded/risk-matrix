@@ -1,6 +1,7 @@
 //! One program, started once per container in a different role.
 
 mod brand;
+mod check_recording;
 mod core;
 mod day;
 mod intake;
@@ -10,13 +11,16 @@ mod margins;
 mod migrate;
 mod node;
 mod settings;
+mod show_prices;
 mod status;
 mod web;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use jiff::civil::Date;
+use kernel::{Segment, TraceId};
 use platform::{logging, stop};
 
 use crate::node::Role;
@@ -45,6 +49,20 @@ enum Command {
         #[arg(long)]
         accept_doubtful: bool,
     },
+    /// Show the prices, volatilities and Greeks that core holds for a name
+    ShowPrices {
+        /// As the exchange writes it, such as NIFTY
+        name: String,
+        /// Futures and options of this day, such as 2026-12-29. Without it: the shares
+        expiry: Option<Date>,
+    },
+    /// Compare a recorded session of an exchange line with that day's closing prices
+    CheckRecording {
+        /// NSECM, NSEFO, NSECD, BSECM, BSEFO or MCX
+        segment: Segment,
+        /// In the pcap format, as tcpdump writes it
+        file: PathBuf,
+    },
     /// Show the margin of a list of positions step by step. The list comes in on the standard input, in the form of
     /// docs/templates/positions.csv
     Margin {
@@ -66,42 +84,52 @@ enum Command {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    match run(cli.command).await {
-        Ok(code) => code,
-        Err(e) => {
-            eprintln!("error: {e:#}");
-            ExitCode::FAILURE
-        }
-    }
+    run(cli.command).await.unwrap_or_else(|e| {
+        eprintln!("error: {e:#}\ntrace number {}", TraceId::current());
+        ExitCode::FAILURE
+    })
 }
 
 async fn run(command: Command) -> anyhow::Result<ExitCode> {
     let site = Installation::from_env()?;
     match command {
-        Command::Status { role } => return Ok(status::print(&site, role).await),
-        Command::Healthy { role } => return Ok(status::healthy(&site, role).await),
-        Command::LoadDay { day, accept_doubtful } => return load_day::run(&site, day, accept_doubtful).await,
-        Command::Margin { tomorrow, first_file } => return margin_of::run(&site, tomorrow, first_file).await,
-        _ => {}
+        Command::Core => serve(&site, Role::Core).await,
+        Command::Intake => serve(&site, Role::Intake).await,
+        Command::Web => serve(&site, Role::Web).await,
+        Command::Migrate => {
+            logging::start("migrate", &site.logging);
+            Ok(ended(migrate::run(&site).await))
+        }
+        Command::LoadDay { day, accept_doubtful } => load_day::run(&site, day, accept_doubtful).await,
+        Command::Margin { tomorrow, first_file } => margin_of::run(&site, tomorrow, first_file).await,
+        Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,
+        Command::CheckRecording { segment, file } => check_recording::run(&site, segment, &file).await,
+        Command::Status { role } => Ok(status::print(&site, role).await),
+        Command::Healthy { role } => Ok(status::healthy(&site, role).await),
     }
-    logging::start(site.log_json);
-    if let Command::Migrate = command {
-        migrate::run(&site).await?;
-        return Ok(ExitCode::SUCCESS);
-    }
+}
+
+/// Runs until it is asked to stop or something in it fails.
+async fn serve(site: &Installation, role: Role) -> anyhow::Result<ExitCode> {
+    logging::start(role.name(), &site.logging);
     let stop = stop::on_signal()?;
-    match command {
-        Command::Core => core::run(&site, stop).await?,
-        Command::Intake => intake::run(&site, stop).await?,
-        Command::Web => web::run(&site, stop).await?,
-        Command::Migrate
-        | Command::Status { .. }
-        | Command::Healthy { .. }
-        | Command::LoadDay { .. }
-        | Command::Margin { .. } => {
-            unreachable!("handled above")
+    Ok(ended(match role {
+        Role::Core => core::run(site, stop).await,
+        Role::Intake => intake::run(site, stop).await,
+        Role::Web => web::run(site, stop).await,
+    }))
+}
+
+/// The reason goes to the log, where everything else about the program is.
+fn ended(result: anyhow::Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => {
+            tracing::info!(event = "program.stopped", "stopped");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            tracing::error!(event = "program.failed", "{e:#}");
+            ExitCode::FAILURE
         }
     }
-    tracing::info!("stopped");
-    Ok(ExitCode::SUCCESS)
 }
