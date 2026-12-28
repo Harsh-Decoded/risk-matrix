@@ -20,6 +20,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   `app margin` shows the margin of any list of positions step by step.
 - Margins of broker accounts on their clients' netted positions, tomorrow's margin, the day's peak and margins at random
   moments. They are calculated and tested, and wait for the live positions.
+- Cross margin on the netted futures and shares of the broker accounts that have it. `broker-accounts.csv` says which do,
+  and `app margin --cross` shows every offset.
 - One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.

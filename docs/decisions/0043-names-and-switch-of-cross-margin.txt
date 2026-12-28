@@ -1,16 +1,25 @@
-0043 WHO GETS CROSS MARGIN, AND HOW THE NAMES IN ITS FILES ARE MATCHED
-Date: 2026-12-28 | Status: accepted | Decided by: agent, under the owner's leave to go on with the recommended choice
+DECISION 0043: Who gets cross margin, and how the names in its files are matched
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: agent, under the owner's leave to go on with the recommended choice
 
-CONTEXT
-The clearing corporation gives cross margin to single accounts. Its two files name indices and shares by codes of its own.
-An index future may offset the shares of its index only when all of them are there in the right numbers.
-
-DECISION
+DECISION:
 1. A broker account has cross margin when the column cross_margin of broker-accounts.csv says yes. Otherwise it has none.
-2. A name in the files is matched with the underlyings that have futures. When one share of an index is not known, the
-   index offsets nothing against its shares, and the status of the margin files names the share.
-3. The files are kept with the other margin files of the day, and are read from there. There is no table for them.
+2. A name in the clearing corporation's two files is matched with the underlyings that have futures. When one share of an
+   index is not known, the index offsets nothing against its shares, and the status of the margin files names the share.
+3. The two files are kept with the other margin files of the day and are read from there. No table holds them.
 
-CONSEQUENCES
+OPTIONS CONSIDERED:
+Cross margin for every broker account.
+Leaving out a share that is not known, and offsetting the index against the others.
+
+WHY:
+The clearing corporation gives cross margin to single accounts. An index future may offset the shares of its index only
+when all of them are there in the right numbers.
+
+CONSEQUENCES:
 An account that nobody marked is shown with too much margin, never with too little. The same holds for a name that is not
 known. A file that lost a line is refused, because an index without one of its shares would offset too much.
+
+REVISIT WHEN:
+A clearing statement (Q-40) shows other offsets than these.
