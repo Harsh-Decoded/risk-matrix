@@ -21,6 +21,7 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Live margins of every client, twice a second, and of the broker accounts on their clients' netted positions. With them
   tomorrow's margin, the day's peak and the margins at random moments, which last over a restart.
 - `margin` followed by a code prints the live margin of a client or a broker account step by step.
+- The margin that each position of a client would need alone.
 - Cross margin on the netted futures and shares of the broker accounts that have it. `broker-accounts.csv` says which do,
   and `app margin --cross` shows every offset.
 - Trades from the files that the order systems write all day. Each source is described in a settings file. Every line becomes
