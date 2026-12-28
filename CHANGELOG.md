@@ -20,6 +20,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   `app margin` shows the margin of any list of positions step by step.
 - Margins of broker accounts on their clients' netted positions, tomorrow's margin, the day's peak and margins at random
   moments. They are calculated and tested, and wait for the live positions.
+- Cross margin on the netted futures and shares of the broker accounts that have it. `broker-accounts.csv` says which do,
+  and `app margin --cross` shows every offset.
 - Trades from the files that the order systems write all day. Each source is described in a settings file. Every line becomes
   a trade or is listed with its reason, and a trade that two systems report counts once.
 - Opening positions from the broker's file, loaded with the day.

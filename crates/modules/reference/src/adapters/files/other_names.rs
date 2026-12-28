@@ -36,6 +36,6 @@ mod tests {
     fn the_template_for_the_desk_can_be_loaded() {
         let template = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/templates/other-names.csv"));
         let lines = other_names(template).unwrap();
-        assert_eq!((lines.good.len(), lines.bad.total()), (2, 0));
+        assert_eq!((lines.good.len(), lines.bad.total()), (3, 0));
     }
 }

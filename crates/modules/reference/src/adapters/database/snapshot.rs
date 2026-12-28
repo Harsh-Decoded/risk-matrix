@@ -7,7 +7,7 @@ use kernel::Segment;
 use rust_decimal::Decimal;
 use sqlx::{Connection, PgConnection};
 
-use super::clients::read_clients;
+use super::clients::{read_accounts, read_clients};
 use super::codes::{self, Code};
 use super::contracts::{ContractRow, read_underlyings};
 use super::other_names::read_other_names;
@@ -94,9 +94,10 @@ pub async fn read_snapshot(db: &mut PgConnection, today: Date) -> Result<Snapsho
     }
     let underlyings = read_underlyings(&mut tx).await?.into_iter().collect();
     let clients = read_clients(&mut tx).await?;
+    let broker_accounts = read_accounts(&mut tx).await?;
     let other_names = read_other_names(&mut tx).await?;
     tx.commit().await?;
-    Ok(Snapshot { version, calendar, days: segments, underlyings, clients, other_names })
+    Ok(Snapshot { version, calendar, days: segments, underlyings, clients, broker_accounts, other_names })
 }
 
 async fn read_contracts(

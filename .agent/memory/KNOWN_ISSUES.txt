@@ -34,3 +34,8 @@ K-43 | The kept copies of margin files are never deleted | the files volume grow
       folders under margin/ by hand | agent, with the clean-up of phase 7
 K-44 | A correction of opening positions while core is not running is not noticed | the peaks of the clients concerned go on
       from the earlier positions | load the corrected positions while core runs | agent, with phase 5
+K-45 | On the last day of a contract the margin gives it no offset in any segment, also not on MCX and for currencies, where
+      the exchange may do so | the margin is then higher than the exchange's, never lower | none | Q-40
+K-46 | NSE's lists of exposure rates (ael, F_AEL_OPT_CONTRACTS, CDSael) end with a line that starts with #, but whether they
+      always do is not known, so a list without it is not refused | a list that was cut off at the end of a line is used, and
+      the options that are missing in it pay the general rule | load a file only when its download is complete | Q-40

@@ -12,6 +12,7 @@ use rust_decimal::{Decimal, dec};
 
 use crate::domain::basis::{Basis, FileInUse};
 use crate::domain::commodity::{BySide, CommodityRate};
+use crate::domain::cross::{BasketLine, PairLine};
 use crate::domain::margin::Prices;
 use crate::domain::rates::{CashRate, CashRates, Rates, share_rates};
 use crate::domain::risk_file::{Commodity, ContractRisk, RiskFile, SCENARIOS};
@@ -56,6 +57,11 @@ pub struct Day {
     files: HashMap<Segment, RiskFile>,
     cash: Vec<CashRate>,
     commodities: HashMap<(String, Date), CommodityRate>,
+    pub baskets: Vec<BasketLine>,
+    pub other_names: HashMap<(Segment, String), String>,
+    /// By contract.
+    pub asset_codes: HashMap<i64, String>,
+    pub pairs: Vec<PairLine>,
     pub has_files: bool,
     pub file_is_after_close: bool,
 }
@@ -70,6 +76,10 @@ impl Day {
             files: HashMap::new(),
             cash: Vec::new(),
             commodities: HashMap::new(),
+            baskets: Vec::new(),
+            other_names: HashMap::new(),
+            asset_codes: HashMap::new(),
+            pairs: Vec::new(),
             has_files: true,
             file_is_after_close: false,
         }
@@ -93,9 +103,17 @@ impl Day {
     }
 
     pub fn future(&mut self, segment: Segment, symbol: &str, expiry: Date) -> i64 {
+        self.future_on(UnderlyingKind::Share, segment, symbol, expiry)
+    }
+
+    pub fn index_future(&mut self, segment: Segment, symbol: &str, expiry: Date) -> i64 {
+        self.future_on(UnderlyingKind::Index, segment, symbol, expiry)
+    }
+
+    fn future_on(&mut self, kind: UnderlyingKind, segment: Segment, symbol: &str, expiry: Date) -> i64 {
         let identity = Identity::Future { symbol: symbol.into(), expiry };
         self.risk(segment, &identity, None, PRICE, dec!(100), Decimal::ONE);
-        self.add(segment, identity, UnderlyingKind::Share, Decimal::ONE)
+        self.add(segment, identity, kind, Decimal::ONE)
     }
 
     /// Worth what it is in the money by, and 10 rupees otherwise.
@@ -129,30 +147,43 @@ impl Day {
     pub fn snapshot(&self) -> Snapshot {
         let mut days: HashMap<Segment, Vec<Contract>> = HashMap::new();
         for (segment, contract) in &self.contracts {
-            days.entry(*segment).or_default().push(contract.clone());
+            let mut contract = contract.clone();
+            contract.terms.asset_code = self.asset_codes.get(&contract.id).cloned();
+            days.entry(*segment).or_default().push(contract);
         }
         let day = |(segment, contracts)| (segment, SegmentDay::new(self.date, DayState::Ready, contracts));
         Snapshot {
             calendar: Calendar::new(self.holidays.clone()),
             days: days.into_iter().map(day).collect(),
             underlyings: (1..).zip(self.underlyings.iter().cloned()).collect(),
+            other_names: self.other_names.clone(),
             ..Snapshot::default()
         }
     }
 
     pub fn basis(&self) -> Basis {
-        let in_use = FileInUse { name: "made up".into(), is_old: false, is_after_close: self.file_is_after_close };
+        let in_use = FileInUse {
+            name: "made up".into(),
+            hash: "made up".into(),
+            is_old: false,
+            is_after_close: self.file_is_after_close,
+        };
         let files = self
             .files
             .iter()
             .filter(|_| self.has_files)
             .map(|(segment, file)| (*segment, (in_use.clone(), file.clone())));
-        let rates = Rates {
-            shares: share_rates(["ALPHA", "BETA"].map(|symbol| (symbol.to_string(), false, dec!(3.5)))),
-            commodities: self.commodities.clone(),
-            cash: CashRates::new(self.cash.clone()),
-            ..Rates::default()
-        };
+        let rates =
+            Rates {
+                shares: share_rates(["ALPHA", "BETA"].into_iter().flat_map(|symbol| {
+                    [(symbol.to_string(), false, dec!(3.5)), (symbol.to_string(), true, dec!(5.25))]
+                })),
+                commodities: self.commodities.clone(),
+                cash: CashRates::new(self.cash.clone()),
+                baskets: self.baskets.clone(),
+                pairs: self.pairs.clone(),
+                ..Rates::default()
+            };
         Basis::new(&self.snapshot(), files.collect(), &rates)
     }
 

@@ -3,7 +3,7 @@
 use jiff::civil::Date;
 use reference::files::table::{self, Column, Row, Table};
 use reference::files::{FileProblem, Lines, Refusal};
-use reference::{Identity, Side};
+use reference::{Identity, Side, in_words};
 use rust_decimal::Decimal;
 
 use crate::domain::commodity::{BySide, CommodityRate};
@@ -93,7 +93,7 @@ pub fn currency_exposure(bytes: &[u8]) -> Result<Lines<(String, ExposureRate)>, 
         let pair = row.need(PAIR, "the currency pair")?.to_string();
         let sold_option = percent(row, SOLD_OPTION)?;
         let (future, spread) = (percent(row, FUTURE)?, percent(row, SPREAD)?);
-        Ok((pair, ExposureRate { future, spread, sold_option, far_option: sold_option }))
+        Ok((pair, ExposureRate { future, spread, sold_option, far_option: Some(sold_option) }))
     }))
 }
 
@@ -101,19 +101,21 @@ fn is_note(row: &Row) -> bool {
     row.text(Column::number(1)).is_some_and(|t| t.starts_with('#'))
 }
 
-/// `C_VAR1_DDMMYYYY_N.DAT`: the cash margin of every share and series. Its first line says how many follow, so a file
-/// that was cut off is noticed.
-pub fn cash(bytes: &[u8]) -> Result<Lines<CashRate>, FileProblem> {
+/// `C_VAR1_DDMMYYYY_N.DAT`: the cash margin of every share and series, with the day it is of. Its first line says how
+/// many follow, so a file that was cut off is noticed.
+pub fn cash(bytes: &[u8]) -> Result<(Date, Lines<CashRate>), FileProblem> {
     const KIND: Column = Column::number(1);
+    const DATE: Column = Column::number(2);
     const COUNT: Column = Column::number(4);
     const SYMBOL: Column = Column::number(2);
     const SERIES: Column = Column::number(3);
     const ISIN: Column = Column::number(4);
     /// Value at risk, extreme loss and ad hoc margin together.
     const TOTAL: Column = Column::number(10);
-    let (mut announced, mut found) = (None, 0);
+    let (mut date, mut announced, mut found) = (None, None, 0);
     let lines = Table::unnamed(bytes)?.read(|row| match row.text(KIND) {
         Some("10") => {
+            date = row.text(DATE).and_then(|date| Date::strptime("%d%m%Y", date).ok());
             announced = row.integer(COUNT);
             left_out("the heading")
         }
@@ -129,7 +131,10 @@ pub fn cash(bytes: &[u8]) -> Result<Lines<CashRate>, FileProblem> {
         Some(count) if count != found => {
             Err(FileProblem::Unreadable(format!("it announces {count} shares and has {found}")))
         }
-        Some(_) => Ok(lines),
+        Some(_) => match date {
+            Some(date) => Ok((date, lines)),
+            None => Err(FileProblem::Unreadable("its first line does not say which day it is of".into())),
+        },
         None => Err(FileProblem::Unreadable("its first line does not say how many shares it has".into())),
     }
 }
@@ -137,15 +142,14 @@ pub fn cash(bytes: &[u8]) -> Result<Lines<CashRate>, FileProblem> {
 /// One line of MCX's report: the rates of one expiry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommodityLine {
-    /// The day the rates are for.
-    pub date: Date,
     pub symbol: String,
     pub expiry: Date,
     pub rate: CommodityRate,
 }
 
-/// `Margin Detail Report YYYYMMDD.csv`. MCX writes it in two layouts, which differ only in their dates.
-pub fn commodity(bytes: &[u8]) -> Result<Lines<CommodityLine>, FileProblem> {
+/// `Margin Detail Report YYYYMMDD.csv`. MCX writes it in two layouts, which differ only in their dates. A line of another
+/// day than `made_on`, the one in the name, is not used.
+pub fn commodity(bytes: &[u8], made_on: Date) -> Result<Lines<CommodityLine>, FileProblem> {
     const DATE: Column = Column::number(1);
     const SYMBOL: Column = Column::number(4);
     const EXPIRY: Column = Column::number(5);
@@ -154,6 +158,9 @@ pub fn commodity(bytes: &[u8]) -> Result<Lines<CommodityLine>, FileProblem> {
         let date = report_date(row.need(DATE, "the date")?);
         let expiry = short_date(row.need(EXPIRY, "the expiry")?);
         let (Some(date), Some(expiry)) = (date, expiry) else { return bad("a date cannot be read") };
+        if date != made_on {
+            return bad(&format!("the line is of {}, and the name says {}", in_words(date), in_words(made_on)));
+        }
         let sides = |at: usize| -> Result<BySide, Refusal> {
             Ok(BySide { bought: percent(row, column(at))?, sold: percent(row, column(at + 1))? })
         };
@@ -164,7 +171,7 @@ pub fn commodity(bytes: &[u8]) -> Result<Lines<CommodityLine>, FileProblem> {
             extreme_loss: sides(13)?,
             delivery: percent(row, column(15))?,
         };
-        Ok(CommodityLine { date, symbol: row.need(SYMBOL, "the symbol")?.to_string(), expiry, rate })
+        Ok(CommodityLine { symbol: row.need(SYMBOL, "the symbol")?.to_string(), expiry, rate })
     }))
 }
 
@@ -213,8 +220,12 @@ mod tests {
     fn a_currency_pair_has_three_rates() {
         let text = "Sr No.,Currency Pair,Futures,Spread,Short options\n1,USDINR,1.5,0.9,1.25\n\n#end\n";
         let lines = currency_exposure(text.as_bytes()).unwrap();
-        let rate =
-            ExposureRate { future: dec!(1.5), spread: dec!(0.9), sold_option: dec!(1.25), far_option: dec!(1.25) };
+        let rate = ExposureRate {
+            future: dec!(1.5),
+            spread: dec!(0.9),
+            sold_option: dec!(1.25),
+            far_option: Some(dec!(1.25)),
+        };
         assert_eq!(lines.good, [("USDINR".to_string(), rate)]);
     }
 
@@ -222,10 +233,10 @@ mod tests {
     fn r8_the_cash_rate_is_the_total_of_the_three_margins() {
         let text = "10,04012027,0.00,0000002\n20,ALPHA,EQ,INE000A01010,6.51,0.00,12.50,3.50,0.00,16.00\n\
                     20,BETA,N0,,0.00,0.00,10.00,0.00,0.00,10.00\n";
-        let lines = cash(text.as_bytes()).unwrap();
+        let (day, lines) = cash(text.as_bytes()).unwrap();
         let isin = Some("INE000A01010".to_string());
         let alpha = CashRate { symbol: "ALPHA".into(), series: Some("EQ".into()), isin, percent: dec!(16) };
-        assert_eq!((lines.good.len(), &lines.good[0]), (2, &alpha));
+        assert_eq!((day, lines.good.len(), &lines.good[0]), (date(2027, 1, 4), 2, &alpha));
     }
 
     #[test]
@@ -234,6 +245,7 @@ mod tests {
         let problem = cash(text.as_bytes()).unwrap_err();
         assert_eq!(problem.to_string(), "the file cannot be read: it announces 3 shares and has 1");
         assert!(cash(b"20,ALPHA,EQ,,1,1,1,1,1,1\n").is_err());
+        assert!(cash(b"10,,0.00,0000001\n20,ALPHA,EQ,,1,1,1,1,1,1\n").is_err(), "it does not say of which day it is");
     }
 
     #[test]
@@ -245,7 +257,6 @@ mod tests {
              \"0\",\"1\",\"1.25\",\"20\"\n"
         );
         let expected = CommodityLine {
-            date: date(2027, 1, 4),
             symbol: "GOLD".into(),
             expiry: date(2027, 2, 5),
             rate: CommodityRate {
@@ -257,7 +268,10 @@ mod tests {
             },
         };
         for text in [first, second] {
-            assert_eq!(commodity(text.as_bytes()).unwrap().good, std::slice::from_ref(&expected));
+            let (of_its_day, of_another) = (date(2027, 1, 4), date(2027, 1, 5));
+            assert_eq!(commodity(text.as_bytes(), of_its_day).unwrap().good, std::slice::from_ref(&expected));
+            let lines = commodity(text.as_bytes(), of_another).unwrap();
+            assert_eq!((lines.good.len(), lines.bad.total()), (0, 1), "old rates are not used");
         }
     }
 }

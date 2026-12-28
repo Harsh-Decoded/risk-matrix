@@ -6,13 +6,13 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail, ensure};
 use kernel::ist;
-use margin::{Choices, ClosingPrices, ListedPosition, On, explain};
+use margin::{Choices, ClosingPrices, ListedPosition, On, cross_margin, explain, explain_cross};
 use platform::db;
 use reference::Snapshot;
 
 use crate::settings::Installation;
 
-pub async fn run(site: &Installation, tomorrow: bool, first_file: bool) -> Result<ExitCode> {
+pub async fn run(site: &Installation, tomorrow: bool, first_file: bool, with_cross: bool) -> Result<ExitCode> {
     let mut list = Vec::new();
     std::io::stdin().read_to_end(&mut list).context("reading the list")?;
     let lines = margin::position_list(&list).context("the list of positions")?;
@@ -31,8 +31,14 @@ pub async fn run(site: &Installation, tomorrow: bool, first_file: bool) -> Resul
     let bases = Choices::read(&mut db, &day).await?.load(&site.paths.margin_files(), &day);
     let basis = if first_file { &bases.first } else { &bases.newest };
     let on = if tomorrow { On::Tomorrow } else { On::Today };
-    let margin = margin::margin(basis, on, positions, &ClosingPrices::new(&day));
+    let prices = ClosingPrices::new(&day);
+    let margin = margin::margin(basis, on, positions.iter().map(|(c, q)| (*c, *q)), &prices);
     print!("{}", explain(&margin, basis, on, &day));
+    if with_cross {
+        let cross = cross_margin(basis, &positions, &margin, &prices);
+        print!("\n{}", explain_cross(&cross, margin.total(), &day));
+        basis.cross.problems().chain(basis.cross.unknown_indices()).for_each(|problem| println!("  {problem}"));
+    }
     Ok(if margin.missing.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 

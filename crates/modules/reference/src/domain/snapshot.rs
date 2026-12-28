@@ -6,7 +6,7 @@ use jiff::civil::Date;
 use kernel::{Check, Segment, State};
 
 use crate::domain::calendar::Calendar;
-use crate::domain::client::Client;
+use crate::domain::client::{BrokerAccount, Client};
 use crate::domain::closing::ClosingPrices;
 use crate::domain::contract::{Identity, Terms};
 use crate::domain::underlyings::Underlying;
@@ -64,6 +64,7 @@ pub struct Snapshot {
     pub days: HashMap<Segment, SegmentDay>,
     pub underlyings: HashMap<i64, Underlying>,
     pub clients: Vec<Client>,
+    pub broker_accounts: Vec<BrokerAccount>,
     /// What others call a symbol of the exchange, such as an index.
     pub other_names: HashMap<(Segment, String), String>,
 }

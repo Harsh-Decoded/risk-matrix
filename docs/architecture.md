@@ -167,6 +167,9 @@ How to describe the files and what the status page says about them:
   0040](decisions/0040-margin-file-of-the-peak.txt)).
 - **One calculation for every use.** `margin(basis, day, positions, prices)` takes any list of contracts and quantities: a
   client's, those of a broker account netted together, or one that a person types.
+- **Cross margin only lowers.** For the broker accounts that the desk marked, `cross_margin` takes the clearing
+  corporation's index files and gives back a part of the margin on futures and shares that offset each other. A share or
+  file that is missing ends the offset, never the margin.
 - **Kept up to date in one place.** `Live` has the margins of all clients and broker accounts. A change of positions, files
   or of a price that a margin follows from leads to a new calculation of just the clients concerned.
 - **Peaks and samples last.** The highest margin of each client is in `margin.peak`, and goes on after a restart. The

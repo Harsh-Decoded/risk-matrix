@@ -11,11 +11,11 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use jiff::civil::Date;
-use reference::files::{FileProblem, Lines, Refusal};
+use reference::files::{FileProblem, Lines};
 use reference::in_words;
 use sqlx::PgConnection;
 
-use crate::adapters::{rate_files, span_file};
+use crate::adapters::{cross_files, rate_files, span_file};
 use crate::domain::day_file::{DayFile, FileKind, StoredFile};
 
 #[derive(Debug, thiserror::Error)]
@@ -31,10 +31,10 @@ pub fn check(kind: FileKind, made_on: Date, bytes: &[u8]) -> Result<Lines<()>, F
     Ok(match kind {
         FileKind::Span(_) => {
             let read = span_file::read(bytes)?;
-            if let Some(date) = read.file.date.filter(|d| *d != made_on) {
-                let (is, name) = (in_words(date), in_words(made_on));
-                return Err(FileProblem::Unreadable(format!("it is of {is}, and its name says {name}")));
-            }
+            let Some(date) = read.file.date else {
+                return Err(FileProblem::Unreadable("it does not say which day it is of".into()));
+            };
+            same_day(date, made_on)?;
             let mut lines = Lines::default();
             lines.bad = read.bad;
             (0..read.file.contracts.len()).for_each(|_| lines.add(0, Ok(())));
@@ -43,17 +43,30 @@ pub fn check(kind: FileKind, made_on: Date, bytes: &[u8]) -> Result<Lines<()>, F
         FileKind::ShareExposure => counted(rate_files::share_exposure(bytes)?),
         FileKind::OptionExposure => counted(rate_files::option_exposure(bytes)?),
         FileKind::CurrencyExposure => counted(rate_files::currency_exposure(bytes)?),
-        FileKind::CashRates => counted(rate_files::cash(bytes)?),
-        FileKind::CommodityRates => {
-            let mut lines = rate_files::commodity(bytes)?;
-            lines.check(|line| {
-                let reason =
-                    || format!("the line is of {}, and the name says {}", in_words(line.date), in_words(made_on));
-                (line.date != made_on).then(|| Refusal::Bad(reason()))
-            });
+        FileKind::CashRates => {
+            let (date, lines) = rate_files::cash(bytes)?;
+            same_day(date, made_on)?;
+            counted(lines)
+        }
+        FileKind::CommodityRates => counted(rate_files::commodity(bytes, made_on)?),
+        FileKind::IndexShares => {
+            let (date, lines) = cross_files::baskets(bytes)?;
+            same_day(date, made_on)?;
+            counted(lines)
+        }
+        FileKind::IndexPairs => {
+            let (date, lines) = cross_files::pairs(bytes)?;
+            same_day(date, made_on)?;
             counted(lines)
         }
     })
+}
+
+fn same_day(date: Date, made_on: Date) -> Result<(), FileProblem> {
+    if date == made_on {
+        return Ok(());
+    }
+    Err(FileProblem::Unreadable(format!("it is of {}, and its name says {}", in_words(date), in_words(made_on))))
 }
 
 fn counted<T>(lines: Lines<T>) -> Lines<()> {
@@ -85,6 +98,27 @@ pub async fn store(db: &mut PgConnection, folder: &Path, file: &StoredFile, byte
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Whether the calculations can find this file: it has its entry, and it is there.
+pub async fn is_stored(
+    db: &mut PgConnection,
+    folder: &Path,
+    file: DayFile,
+    made_on: Date,
+    name: &str,
+) -> Result<bool, sqlx::Error> {
+    let hash: Option<String> = sqlx::query_scalar(
+        "SELECT content_hash FROM margin.day_file
+         WHERE kind = $1 AND made_on = $2::date AND edition = $3 AND file_name = $4",
+    )
+    .bind(file.kind.code())
+    .bind(made_on.to_string())
+    .bind(i16::from(file.edition))
+    .bind(name)
+    .fetch_optional(db)
+    .await?;
+    Ok(hash.is_some_and(|hash| path(folder, made_on, &hash).exists()))
 }
 
 /// Under its name there is either the whole file or none.
@@ -137,10 +171,29 @@ mod tests {
     fn e2_a_file_for_another_date_is_refused() {
         let span = b"<spanFile><date>20270101</date></spanFile>";
         assert!(check(FileKind::Span(Segment::NseFo), DAY, span).is_err());
+        let cash = b"10,01012027,0.00,0000001\n20,ALPHA,EQ,,1,1,1,1,1,1\n";
+        assert!(check(FileKind::CashRates, DAY, cash).is_err());
+        assert_eq!(check(FileKind::CashRates, date(2027, 1, 1), cash).unwrap().good.len(), 1);
+        let shares = b"#01-01-2027|IW_010127|\nIDX,25,ALPH,57\n##1|57";
+        assert!(check(FileKind::IndexShares, DAY, shares).is_err());
+        assert_eq!(check(FileKind::IndexShares, date(2027, 1, 1), shares).unwrap().good.len(), 1);
         let line = |date: &str| format!("{date},1,FUTCOM,OIL,19-JAN-2027,1,5,20,2,2,0,0,1,1,20\n");
         let text = format!("a,b,c,d,e,f,g,h,i,j,k,l,m,n,o\n{}{}", line("04-01-2027"), line("01-01-2027"));
         let lines = check(FileKind::CommodityRates, DAY, text.as_bytes()).unwrap();
         assert_eq!((lines.good.len(), lines.bad.total()), (1, 1), "{lines:?}");
+    }
+
+    #[test]
+    fn e2_a_span_file_that_does_not_say_its_day_is_refused() {
+        let problem = |date: &str| {
+            let text = span_file::with_one_future(date);
+            check(FileKind::Span(Segment::NseFo), DAY, text.as_bytes()).err()
+        };
+        assert_eq!(problem("<date>20270104</date>").map(|p| p.to_string()), None);
+        for unclear in ["", "<date>2027-01-04</date>"] {
+            let problem = problem(unclear).unwrap().to_string();
+            assert!(problem.contains("does not say which day"), "{problem}");
+        }
     }
 
     #[test]

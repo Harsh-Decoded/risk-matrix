@@ -77,9 +77,9 @@ fn day() -> (Snapshot, String, String) {
 #[test]
 fn a5_all_margins_of_50_000_positions_are_new_within_half_a_second() {
     let (snapshot, span, cash) = day();
-    let file = FileInUse { name: "made up".into(), is_old: false, is_after_close: false };
+    let file = FileInUse { name: "made up".into(), hash: "made up".into(), is_old: false, is_after_close: false };
     let files = || HashMap::from([(Segment::NseFo, (file.clone(), span_file::read(span.as_bytes()).unwrap().file))]);
-    let rates = Rates { cash: CashRates::new(rate_files::cash(cash.as_bytes()).unwrap().good), ..Rates::default() };
+    let rates = Rates { cash: CashRates::new(rate_files::cash(cash.as_bytes()).unwrap().1.good), ..Rates::default() };
     let basis = || Arc::new(Basis::new(&snapshot, files(), &rates));
     let ids = |segment: Segment| snapshot.days[&segment].contracts().iter().map(|c| c.id).collect::<Vec<_>>();
     let (shares, options) = (ids(Segment::NseCash), ids(Segment::NseFo));
@@ -106,7 +106,7 @@ fn a5_all_margins_of_50_000_positions_are_new_within_half_a_second() {
     }
     for (what, price) in [("everything", dec!(1000)), ("no change", dec!(1000)), ("every share's price", dec!(1001))] {
         let started = Instant::now();
-        let clients = live.calculate(&At(price), Timestamp::UNIX_EPOCH, true);
+        let clients = live.calculate(&At(price), &At(dec!(1000)), Timestamp::UNIX_EPOCH, true);
         let took = started.elapsed();
         println!("{what}: {clients} clients in {took:?}");
         // a build for tests is many times slower
