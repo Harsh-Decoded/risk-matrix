@@ -105,6 +105,10 @@ together with its entry in `day_cycle.input_file`, so a load can stop anywhere a
   0040](decisions/0040-margin-file-of-the-peak.txt)).
 - **One calculation for every use.** `margin(basis, day, positions, prices)` takes any list of contracts and quantities: a
   client's, those of a broker account netted together, or one that a person types.
+- **Kept up to date in one place.** `Live` has the margins of all clients and broker accounts. A change of positions, files
+  or of a price that a margin follows from leads to a new calculation of just the clients concerned.
+- **Peaks and samples last.** The highest margin of each client is in `margin.peak`, and goes on after a restart. The
+  moments at which all margins are kept are drawn once a day; one that nobody took in time counts as missed.
 - **Nothing counts as zero.** A contract without risk figures, rate or price is named in the result, and the margin is
   marked as incomplete.
 

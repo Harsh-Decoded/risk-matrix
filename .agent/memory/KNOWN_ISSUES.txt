@@ -22,3 +22,5 @@ K-42 | Cash rates come from NSE's list. A share that only BSE lists has none | t
       as incomplete and names the share | none; needs BSE's list | agent
 K-43 | The kept copies of margin files are never deleted | the files volume grows with every trading day | delete the oldest
       folders under margin/ by hand | agent, with the clean-up of phase 7
+K-44 | A correction of opening positions while core is not running is not noticed | the peaks of the clients concerned go on
+      from the earlier positions | load the corrected positions while core runs | agent, with phase 5

@@ -15,6 +15,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Trading hours and expiry moments of every segment. A segment that is silent for 30 seconds in trading hours has failed.
 - Margins from the exchanges' files: SPAN, exposure, cash and delivery margin. `load-day` loads the margin files, and
   `app margin` shows the margin of any list of positions step by step.
+- Margins of broker accounts on their clients' netted positions, tomorrow's margin, the day's peak and margins at random
+  moments. They are calculated and tested, and wait for the live positions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.
 
