@@ -164,6 +164,10 @@ pub async fn store(db: &PgPool, batch: Batch<'_>) -> Result<StoredFile, StoreErr
     let standings = decide(&mut tx, file, batch.day, &new, &gone, &mut numbers).await?;
     insert(&mut tx, file, batch.day, &new, &standings, &mut numbers).await?;
     store_left_out(&mut tx, file, &batch).await?;
+    if batch.how == How::Again || batch.left_out.iter().any(|l| l.2.waits_as.is_some()) {
+        // which lines wait for their contract is news too, also when no trade is
+        numbers.next();
+    }
     let used = numbers.next().expect("numbers never end") - 1;
     if used > last {
         sqlx::query("UPDATE trades.last_change SET number = $1, updated_at = now()")
@@ -420,7 +424,7 @@ async fn store_left_out(db: &mut PgConnection, file: i64, batch: &Batch<'_>) -> 
     Ok(())
 }
 
-/// The number of the latest change of any trade.
+/// The number of the latest change of any trade, or of the lines that wait for their contract.
 pub async fn last_change(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT number FROM trades.last_change").fetch_one(db).await
 }

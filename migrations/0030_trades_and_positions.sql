@@ -84,8 +84,8 @@ CREATE TABLE trades.left_out (
     PRIMARY KEY (file_id, line)
 );
 
--- One row with the last number given to a change. Whoever stores trades holds this row until it is done, so the numbers
--- become visible in their order.
+-- One row with the last number given to a change of a trade or of the lines that wait for their contract. Whoever
+-- stores trades holds this row until it is done, so the numbers become visible in their order.
 CREATE TABLE trades.last_change (
     only_row    boolean PRIMARY KEY DEFAULT true CHECK (only_row),
     number      bigint NOT NULL,

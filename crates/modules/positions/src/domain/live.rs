@@ -42,6 +42,15 @@ pub struct PositionView<'a> {
     pub figures: &'a Figures,
 }
 
+impl PositionView<'_> {
+    /// The price where the open quantity breaks even: what was paid less what came in, for each unit.
+    pub fn average(&self) -> Option<Decimal> {
+        let multiplier = self.contract.terms.multiplier;
+        let paid = self.cost + (self.holding.bought_value - self.holding.sold_value) * multiplier;
+        paid.checked_div(Decimal::from(self.holding.net()) * multiplier)
+    }
+}
+
 struct ClientState {
     code: Arc<str>,
     pending: bool,
@@ -191,6 +200,12 @@ impl Live {
         out
     }
 
+    /// Whose code this is, or whose trades come under it.
+    pub fn client(&self, code: &str) -> Option<&Arc<ClientBook>> {
+        let at = self.by_code.get(code).or_else(|| self.by_trade_id.get(code))?;
+        self.book.client(&self.clients[*at].code)
+    }
+
     /// The positions of a client, sorted by contract.
     pub fn positions_of(&self, client: &str) -> Vec<PositionView<'_>> {
         let Some(at) = self.by_code.get(client) else { return Vec::new() };
@@ -218,6 +233,16 @@ impl Live {
 
     pub fn is_empty(&self) -> bool {
         self.positions.is_empty()
+    }
+
+    /// How many trades count.
+    pub fn trades(&self) -> usize {
+        self.counted.len()
+    }
+
+    /// Positions with a price or a rate missing.
+    pub fn in_doubt(&self) -> usize {
+        self.positions.iter().filter(|p| p.figures.in_doubt).count()
     }
 
     /// Takes in changed trades. Says how many changed a position. A contract that nobody held before is at its price of

@@ -6,3 +6,4 @@ pub mod matching;
 pub mod opening;
 pub mod price;
 pub mod rupees;
+pub mod summary;

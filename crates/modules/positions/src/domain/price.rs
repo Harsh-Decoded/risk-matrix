@@ -8,6 +8,8 @@ use rust_decimal::Decimal;
 pub enum PriceSource {
     OfficialClose,
     LastTrade,
+    /// Of an earlier day, because nothing else is known.
+    EarlierTrade,
     /// What an option should cost, because nobody traded it today.
     Theoretical,
     /// Of the trading day before.
@@ -22,6 +24,7 @@ impl PriceSource {
         match self {
             Self::OfficialClose => "today's close",
             Self::LastTrade => "last trade",
+            Self::EarlierTrade => "last trade of an earlier day",
             Self::Theoretical => "theoretical",
             Self::PreviousSettlement => "previous settlement",
             Self::PreviousClose => "previous close",
@@ -46,8 +49,7 @@ pub fn valuation_price(contract: &Contract, quote: &Quote) -> Option<ValuationPr
         .or(last.filter(|_| quote.traded_today))
         .or_else(|| found(quote.greeks.filter(|_| is_option).map(|g| g.theoretical), PriceSource::Theoretical))
         .or_else(|| previous_price(contract))
-        // from an earlier day, but better than nothing
-        .or(last)
+        .or_else(|| found(quote.last, PriceSource::EarlierTrade))
 }
 
 /// What the trading day before ended at, and what the MTM of the day starts from: the settlement price of a future or an
@@ -157,7 +159,7 @@ mod tests {
     fn v5_after_that_the_last_trade_of_an_earlier_day_counts_and_no_price_is_never_zero() {
         let unknown = Contract { closing: None, ..share() };
         let earlier = Quote { traded_today: false, ..quote() };
-        assert_eq!(price(&unknown, &earlier), (dec!(101), PriceSource::LastTrade));
+        assert_eq!(price(&unknown, &earlier), (dec!(101), PriceSource::EarlierTrade));
         assert_eq!(valuation_price(&unknown, &Quote::default()), None);
         let empty = Contract { closing: Some(ClosingPrices::default()), ..share() };
         assert_eq!(valuation_price(&empty, &Quote::default()), None);

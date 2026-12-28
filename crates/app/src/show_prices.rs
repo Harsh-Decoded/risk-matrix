@@ -14,6 +14,7 @@ use rpc::prices::{FindQuotesRequest, FindQuotesResponse, Greeks, PriceSource, Qu
 
 use crate::node::Role;
 use crate::settings::Installation;
+use crate::table::in_columns;
 
 /// What core answers.
 pub fn source(market: CurrentMarket) -> PriceSource {
@@ -110,22 +111,11 @@ const TITLES: [&str; 12] = [
 const TEXTS: [usize; 4] = [0, 1, 3, 6];
 
 fn table(answer: &FindQuotesResponse) -> String {
-    let mut lines = vec![TITLES.map(String::from)];
-    lines.extend(answer.quotes.iter().map(line));
-    let widths: [usize; 12] =
-        std::array::from_fn(|column| lines.iter().map(|l| l[column].chars().count()).max().unwrap_or(0));
-    let mut out = match &answer.underlying {
+    let first = match &answer.underlying {
         Some(price) => format!("Underlying {price}\n"),
         None => "The underlying has no price today\n".into(),
     };
-    for line in lines {
-        let cells = line.iter().zip(widths).enumerate().map(|(column, (text, width))| {
-            if TEXTS.contains(&column) { format!("{text:<width$}") } else { format!("{text:>width$}") }
-        });
-        out.push_str(cells.collect::<Vec<_>>().join("  ").trim_end());
-        out.push('\n');
-    }
-    out
+    first + &in_columns(TITLES, &TEXTS, answer.quotes.iter().map(line))
 }
 
 fn line(quote: &Quote) -> [String; 12] {
@@ -176,7 +166,7 @@ mod tests {
             lot_size: 65,
             multiplier: dec!(1),
             tick_size: None,
-            units: dec!(1),
+            units: Decimal::ONE,
             asset_code: None,
         };
         Contract { id, identity, terms, underlying_id: 1, closing: None }

@@ -1447,6 +1447,8 @@ dependencies = [
  "reference",
  "rust_decimal",
  "sqlx",
+ "tokio",
+ "tracing",
  "trades",
 ]
 
