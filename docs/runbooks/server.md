@@ -61,8 +61,8 @@ docker compose logs --no-log-prefix | grep 4bf92f3577b34da6                # one
 ```
 
 A command that fails prints its trace number. Lines that belong to no request carry the number of the program's run.
-`APP_LOG_LEVEL=debug` in `infra/.env` and `docker compose up -d` show more, every request between the programs for
-example. That restarts core, so not in trading hours.
+`APP_LOG_LEVEL_WEB=debug` in `infra/.env` and `docker compose up -d` show more of one program, every request that it answers
+for example, and restart only that one. `APP_LOG_LEVEL` is for all of them. Core restarts outside trading hours only.
 
 ## Updating
 

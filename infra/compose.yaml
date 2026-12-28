@@ -73,6 +73,7 @@ services:
     network_mode: host
     environment:
       <<: *logs
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL_CORE:-${APP_LOG_LEVEL:-info}}
       APP_FEED_NSECM: ${APP_FEED_NSECM:-}
       APP_FEED_NSEFO: ${APP_FEED_NSEFO:-}
       APP_FEED_NSECD: ${APP_FEED_NSECD:-}
@@ -97,6 +98,7 @@ services:
     command: ["intake"]
     environment:
       <<: *logs
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL_INTAKE:-${APP_LOG_LEVEL:-info}}
       APP_FOLDERS: ${APP_FOLDERS:-}
     secrets: [db_app_password]
     volumes:
@@ -119,6 +121,7 @@ services:
     command: ["web"]
     environment:
       <<: *logs
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL_WEB:-${APP_LOG_LEVEL:-info}}
     ports: ["127.0.0.1:${APP_WEB_PORT:-8080}:8080"]
     secrets: [db_app_password]
     volumes:
