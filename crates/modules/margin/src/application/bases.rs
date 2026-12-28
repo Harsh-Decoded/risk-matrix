@@ -201,7 +201,7 @@ mod tests {
     fn r14_the_files_in_use_are_named() {
         let names = ["nsccl.20270104.i01.spn", "nsccl.20270104.i03.spn", "ael_04012027.csv", "C_VAR1_04012027_2.DAT"];
         let fo = "nsccl.20270104.i03.spn, for the peak nsccl.20270104.i01.spn; ael_04012027.csv; \
-                  Exposure rates of options: no file";
+                  Option exposure rates: no file";
         assert_eq!(checks(&names), [(State::Ok, "C_VAR1_04012027_2.DAT".into()), (State::Ok, fo.into())]);
     }
 

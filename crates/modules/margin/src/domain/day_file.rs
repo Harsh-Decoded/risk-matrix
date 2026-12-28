@@ -47,9 +47,9 @@ impl FileKind {
     pub fn label(self) -> String {
         match self {
             Self::Span(segment) => format!("{segment} SPAN"),
-            Self::ShareExposure => "Exposure rates of shares".into(),
-            Self::OptionExposure => "Exposure rates of options".into(),
-            Self::CurrencyExposure => "Exposure rates of currencies".into(),
+            Self::ShareExposure => "Share exposure rates".into(),
+            Self::OptionExposure => "Option exposure rates".into(),
+            Self::CurrencyExposure => "Currency exposure rates".into(),
             Self::CashRates => "Cash margin rates".into(),
             Self::CommodityRates => "MCX margin rates".into(),
         }

@@ -126,18 +126,21 @@ impl Day {
         self.files.get_mut(segment).expect("a file").contracts.remove(&contract.identity);
     }
 
-    pub fn basis(&self) -> Basis {
+    pub fn snapshot(&self) -> Snapshot {
         let mut days: HashMap<Segment, Vec<Contract>> = HashMap::new();
         for (segment, contract) in &self.contracts {
             days.entry(*segment).or_default().push(contract.clone());
         }
         let day = |(segment, contracts)| (segment, SegmentDay::new(self.date, DayState::Ready, contracts));
-        let snapshot = Snapshot {
+        Snapshot {
             calendar: Calendar::new(self.holidays.clone()),
             days: days.into_iter().map(day).collect(),
             underlyings: (1..).zip(self.underlyings.iter().cloned()).collect(),
             ..Snapshot::default()
-        };
+        }
+    }
+
+    pub fn basis(&self) -> Basis {
         let in_use = FileInUse { name: "made up".into(), is_old: false, is_after_close: self.file_is_after_close };
         let files = self
             .files
@@ -150,7 +153,7 @@ impl Day {
             cash: CashRates::new(self.cash.clone()),
             ..Rates::default()
         };
-        Basis::new(&snapshot, files.collect(), &rates)
+        Basis::new(&self.snapshot(), files.collect(), &rates)
     }
 
     fn add(&mut self, segment: Segment, identity: Identity, kind: UnderlyingKind, multiplier: Decimal) -> i64 {

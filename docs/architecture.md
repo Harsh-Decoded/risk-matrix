@@ -66,8 +66,8 @@ A backup container follows with phase 7.
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-reference, market-data and day-cycle have code so far. A module gets its crate, `crates/modules/<module>`, when its phase
-starts.
+reference, market-data, margin and day-cycle have code so far. A module gets its crate, `crates/modules/<module>`, when its
+phase starts.
 
 Inside a module, a folder exists only when it has content:
 
@@ -94,6 +94,19 @@ together with its entry in `day_cycle.input_file`, so a load can stop anywhere a
 - **One way to count money.** A gain is price change × quantity × multiplier in every segment, in rupees.
 - **Core reads a finished day at once.** The last step of a load raises `reference.data_version`. Core looks at it every
   two seconds and reads the whole day in one database snapshot, so it never sees half a load.
+
+## Margins
+
+`day-cycle` checks every margin file and has `margin` keep it, packed, in the files volume with a row in
+`margin.day_file`. Core reads them when a load is finished.
+
+- **Linked once.** A `Basis` joins the files of a day to our contracts. A calculation then only looks numbers up. There are
+  two: with the newest SPAN files for the live margin, with the first ones for the peak ([decision
+  0040](decisions/0040-margin-file-of-the-peak.txt)).
+- **One calculation for every use.** `margin(basis, day, positions, prices)` takes any list of contracts and quantities: a
+  client's, those of a broker account netted together, or one that a person types.
+- **Nothing counts as zero.** A contract without risk figures, rate or price is named in the result, and the margin is
+  marked as incomplete.
 
 ## Rules the build enforces
 

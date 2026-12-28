@@ -1,0 +1,5 @@
+segment,symbol,series,expiry,strike,side,quantity
+NSECM,EXAMPLE,EQ,,,,100
+NSEFO,EXAMPLE,,2027-01-28,,,-500
+NSEFO,EXAMPLE,,2027-01-28,1050,CE,500
+MCX,CRUDEOIL,,2027-01-19,,,2

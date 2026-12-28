@@ -1,0 +1,22 @@
+DECISION 0040: The peak and the end of the day use the day's first SPAN file
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+The live margin follows the newest SPAN file. The highest margin of the day, the margins at random times and the
+requirement at the end of the day are calculated with the day's first file.
+
+OPTIONS CONSIDERED:
+The newest file for everything.
+
+WHY:
+SEBI has the clearing corporations take the margin parameters of the start of the day for the snapshots of a day. A client
+who is compared with another file can look short or safe when they are not.
+
+CONSEQUENCES:
+Two sets of numbers are in memory, and every margin names its file. A peak can be higher or lower than the highest live
+margin a person saw. All files of a day are kept, not only the newest.
+
+REVISIT WHEN:
+SEBI or a clearing corporation changes which file counts.
