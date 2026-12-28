@@ -6,6 +6,8 @@ mod core;
 mod day;
 mod intake;
 mod load_day;
+mod margin_of;
+mod margins;
 mod migrate;
 mod node;
 mod settings;
@@ -61,6 +63,16 @@ enum Command {
         /// In the pcap format, as tcpdump writes it
         file: PathBuf,
     },
+    /// Show the margin of a list of positions step by step. The list comes in on the standard input, in the form of
+    /// docs/templates/positions.csv
+    Margin {
+        /// For the next trading day, without what expires today
+        #[arg(long)]
+        tomorrow: bool,
+        /// With the day's first SPAN files, which the peak is calculated with, and not the newest
+        #[arg(long)]
+        first_file: bool,
+    },
     /// Bring the database schema up to date, then end
     Migrate,
     /// Show how the programs are doing, all of them or one
@@ -89,6 +101,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
             Ok(ended(migrate::run(&site).await))
         }
         Command::LoadDay { day, accept_doubtful } => load_day::run(&site, day, accept_doubtful).await,
+        Command::Margin { tomorrow, first_file } => margin_of::run(&site, tomorrow, first_file).await,
         Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,
         Command::CheckRecording { segment, file } => check_recording::run(&site, segment, &file).await,
         Command::Status { role } => Ok(status::print(&site, role).await),

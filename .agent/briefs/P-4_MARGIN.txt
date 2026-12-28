@@ -1,0 +1,80 @@
+FEATURE BRIEF: PHASE 4, MARGIN
+Tracker id: P-4 | Risk level: R3 | Size: large | Approved by the owner on 2026-12-28 (Q-45). R3, R8, R9, R13 and R15 follow
+the answers to Q-41 to Q-44 of the same day.
+
+WHAT THE USER GETS
+The margin each client needs, live, from the exchanges' own margin files.
+- Per client: SPAN, exposure, cash, delivery and total margin, for each segment and each underlying.
+- Per broker account: the same margin on the clients' positions netted together, and how much the netting saves.
+- The day's highest margin with its time, per client and segment, and the margin at random times of the day.
+- Tomorrow's margin: today's expiring contracts taken out.
+- One command that prints the margin of any list of positions step by step.
+
+HOW IT IS USED
+1. Put the day's margin files in the folder of the day.
+2. Run load-day. It says for each file how many lines were loaded and what is missing.
+3. When a newer SPAN file appears, add it and run load-day again. The margins switch to it in one step.
+
+RULES: DERIVATIVES
+R1  SPAN per client and underlying: the largest loss over the file's 16 scenarios, plus the charge for spreads between
+    expiries, less the net value of the options.
+R2  A client who holds only bought options needs no SPAN margin.
+R3  NSE F&O, BSE F&O, NSE currency and MCX each stop at zero. A credit in one never lowers another.
+R4  Contracts that expire today are margined on their own, for indices and single stocks.
+R5  Exposure margin is the exchange's rate on the value of futures and of options sold. A calendar spread in futures pays it
+    on one third of the far month. Bought options pay none.
+R6  Index options sold pay 2 % more on their expiry day.
+R7  MCX adds its additional, special and tender margins, by bought or sold side. Its delivery period margin is shown apart.
+
+RULES: SHARES AND DELIVERY
+R8  Cash margin is the client's whole open position in a share, carried in or traded today, times its price, times the
+    exchange's rate (VaR, extreme loss and ad hoc).
+R9  Bought stock options that are in the money pay delivery margin from five trading days before expiry: 25, 20, 40, 60 and
+    80 % of the share's cash margin, and 100 % on the expiry day. It is shown apart and does not count in the total.
+
+RULES: ACCOUNTS AND PEAKS
+R10 A broker account's margin is calculated on its clients' quantities netted per contract.
+R11 Cross margin sets index futures against the full basket of their stocks, and stock futures against the same shares. It
+    is switched on per broker account, is never below zero, never uses options, and ends on the first expiry day.
+R12 The peak is the highest margin since the start of the day, taken once a second, with its time. A new trade never starts
+    it again. A corrected opening position does.
+R13 Margins are also kept at four random times in the day's trading hours, for MCX at three more in the evening, and at
+    each close.
+R14 Every figure names the margin file it was calculated with.
+R15 The live margin uses the newest SPAN file. The peak and the end-of-day requirement use the day's first file.
+
+WHEN SOMETHING GOES WRONG
+E1  No SPAN file for today: the last file of the day before is used, and every margin of that segment is marked as old.
+E2  A SPAN file is damaged or for another date: refused, with the reason. The file in use stays.
+E3  A contract is not in the SPAN file: the client's margin is incomplete and names the contract. The file made after the
+    close leaves out what expired that day: such a contract is over, needs no margin and is not missing.
+E4  A share has no rate or no price: the same, with the share's name. A missing figure never counts as zero.
+E5  An opening position file or a trade source is missing: the margin is shown and marked as incomplete.
+E6  The calculation program restarts: peaks go on from the saved copy. A sample missed while it was down is marked missed.
+E7  A calculation fails: the last good margins stay, with their time and a warning. Prices go on.
+
+OUT OF SCOPE
+Funds, shortfall and penalties (phase 5); screens and reports (phase 6); downloads and the schedule (phase 7); collateral
+and early pay-in (decision 0005).
+
+TECHNICAL IMPACT
+New module margin. Its calculation takes any list of contracts and quantities. Migrations 0040 to 0049. Tables: closing
+margin and peak per client, day and segment; the samples and their schedule; for cross margin the index weights and pairs.
+Rates stay in the exchange's files and in memory. Library: quick-xml, which the prices brief asks for.
+The calculation is written from the exchanges' published rules and file formats. Nothing is copied from another system.
+
+STEPS
+P-4.1 Read SPAN files and calculate SPAN.
+P-4.2 Exposure, cash and delivery margins.
+P-4.3 Load the margin files with the day, and the command that prints a margin step by step.
+P-4.4 Broker accounts, tomorrow's margin, peaks and samples.
+P-4.5 Join the live positions and prices, once phases 2 and 3 are merged.
+P-4.6 Cross margin.
+
+ACCEPTANCE
+A1  Each rule and each fault above has a test with its name.
+A2  Margins match worked examples calculated by hand from small made-up files in the exchanges' formats.
+A3  For one real day, SPAN and exposure match the clearing corporation's figures for a few clients to the rupee, or every
+    difference has a reason.
+A4  A new SPAN file is in use within 30 seconds, and prices do not wait for it.
+A5  One client's margin follows a trade within a second.

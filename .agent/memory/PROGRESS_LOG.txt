@@ -12,6 +12,18 @@ BLOCKERS / WAITING ON: Q-20. The bot starts when main is GitHub's default branch
 DECISIONS MADE: 0020 to 0023.
 NOTES: Greeks exist only for the options named in Market::want_greeks. The positions module has to name its options there.
 
+DATE: 2026-12-28   AGENT/PERSON: agent (margin)   TASKS: P-4.1 to P-4.4
+DONE: Module margin: SPAN, exposure, cash and delivery margin of any list of positions; load-day keeps the exchanges' margin
+  files, core holds them ready, and app margin prints a margin step by step. Margins of all clients and broker accounts,
+  tomorrow's margin, peaks and samples are calculated and stored, but nothing calls them yet. Every rule has a test, one
+  example is worked out by hand. 50 000 positions take 0.12 seconds; a SPAN file of 72 MB is read in 1.7 seconds.
+IN PROGRESS: P-4.6, cross margin.
+NEXT STEP: P-4.5 once phase 3 is on main: give Live the clients of the positions module and the prices of the market, and
+  save peaks and samples.
+BLOCKERS / WAITING ON: Q-40, a real day of margin files and a clearing statement.
+DECISIONS MADE: 0040 to 0042.
+NOTES: A client's margin is given twice, with the newest file and with the first one of the day. They are often the same.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (day snapshot)   TASKS: P-1.8
 DONE: The repository compared with the standard, section by section. Modules moved to crates/modules with domain, application
   and adapters inside, deploy/ became infra/, runbooks have a folder, the brief carries its tracker id. Added: licence,

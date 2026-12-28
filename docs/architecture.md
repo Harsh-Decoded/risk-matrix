@@ -66,8 +66,8 @@ A backup container follows with phase 7.
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-reference, market-data and day-cycle have code so far. A module gets its crate, `crates/modules/<module>`, when its phase
-starts.
+reference, market-data, margin and day-cycle have code so far. A module gets its crate, `crates/modules/<module>`, when its
+phase starts.
 
 Inside a module, a folder exists only when it has content:
 
@@ -120,6 +120,23 @@ flowchart LR
   are quiet in trading hours are counted, and the status page shows them.
 
 How to compare the prices with another source: [runbooks/checking-prices.md](runbooks/checking-prices.md).
+
+## Margins
+
+`day-cycle` checks every margin file and has `margin` keep it, packed, in the files volume with a row in
+`margin.day_file`. Core reads them when a load is finished.
+
+- **Linked once.** A `Basis` joins the files of a day to our contracts. A calculation then only looks numbers up. There are
+  two: with the newest SPAN files for the live margin, with the first ones for the peak ([decision
+  0040](decisions/0040-margin-file-of-the-peak.txt)).
+- **One calculation for every use.** `margin(basis, day, positions, prices)` takes any list of contracts and quantities: a
+  client's, those of a broker account netted together, or one that a person types.
+- **Kept up to date in one place.** `Live` has the margins of all clients and broker accounts. A change of positions, files
+  or of a price that a margin follows from leads to a new calculation of just the clients concerned.
+- **Peaks and samples last.** The highest margin of each client is in `margin.peak`, and goes on after a restart. The
+  moments at which all margins are kept are drawn once a day; one that nobody took in time counts as missed.
+- **Nothing counts as zero.** A contract without risk figures, rate or price is named in the result, and the margin is
+  marked as incomplete.
 
 ## Rules the build enforces
 

@@ -14,10 +14,9 @@ use platform::main_loop;
 use platform::stop::Stop;
 use tonic::service::Routes;
 
-use crate::day;
 use crate::node::{self, Role};
 use crate::settings::Installation;
-use crate::show_prices;
+use crate::{day, margins, show_prices};
 
 const CYCLE: Duration = Duration::from_secs(1);
 const HANGS_AFTER: Duration = Duration::from_secs(30);
@@ -43,6 +42,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let services = Routes::new(rpc::prices::server(show_prices::source(market.clone())));
     // Fails when another core answers. Nothing may be written before that.
     let answers = node::start(site, Role::Core, Arc::clone(&board), services, stop.clone())?;
+    margins::watch(site, Arc::clone(&board), market.clone())?;
     let saving = Saving::start(store, market.clone()).context("saving prices")?;
     let no_feeds = site.feeds.is_empty();
     let formats = ExchangeFormats::new(mcx_list(site));

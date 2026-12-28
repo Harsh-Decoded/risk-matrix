@@ -14,6 +14,7 @@ kernel.workspace = true
 platform.workspace = true
 rpc.workspace = true
 market-data.workspace = true
+margin.workspace = true
 reference.workspace = true
 day-cycle.workspace = true
 anyhow.workspace = true

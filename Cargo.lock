@@ -83,6 +83,7 @@ dependencies = [
  "day-cycle",
  "jiff",
  "kernel",
+ "margin",
  "market-data",
  "platform",
  "reference",
@@ -434,6 +435,7 @@ dependencies = [
  "flate2",
  "jiff",
  "kernel",
+ "margin",
  "reference",
  "rust_decimal",
  "sha2",
@@ -1165,6 +1167,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "52d3a9855747c17eaf4383823f135220716ab49bea5fbea7dd42cc9a92f8aa31"
 dependencies = [
  "logos-codegen",
+]
+
+[[package]]
+name = "margin"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "jiff",
+ "kernel",
+ "quick-xml",
+ "reference",
+ "rust_decimal",
+ "sqlx",
+ "thiserror",
 ]
 
 [[package]]

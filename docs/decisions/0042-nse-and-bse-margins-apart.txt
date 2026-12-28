@@ -1,0 +1,21 @@
+DECISION 0042: Margins of NSE and BSE are calculated apart, then added
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+Each segment is margined with the SPAN file of its own clearing corporation. Positions on one exchange never lower the
+margin on the other. The total is their sum.
+
+OPTIONS CONSIDERED:
+One margin over both exchanges.
+
+WHY:
+The two clearing corporations each ask for their own margin.
+
+CONSEQUENCES:
+BSE's futures and options on shares take their exposure rates from NSE's list, because it is the one that is published
+for shares.
+
+REVISIT WHEN:
+The broker clears both exchanges with one clearing corporation.

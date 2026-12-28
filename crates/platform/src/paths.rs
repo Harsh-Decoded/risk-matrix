@@ -40,6 +40,11 @@ impl Paths {
         self.root.join("settings")
     }
 
+    /// The exchanges' margin files, packed.
+    pub fn margin_files(&self) -> PathBuf {
+        self.files().join("margin")
+    }
+
     /// Folders of other machines, one below this for each.
     pub fn share(&self, name: &str) -> PathBuf {
         self.root.join("shares").join(name)
