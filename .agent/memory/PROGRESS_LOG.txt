@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (positions)   TASKS: P-3.7, P-3.8
+DONE: Only a real correction restates a client, so a peak margin survives a restart or a new client list. A source whose file
+  cannot be read after its segment opened stands in Book::missing_sources, on the status page and above the output of
+  positions. A trade ID can belong to two clients in different segments (reference::TradeId).
+IN PROGRESS: nothing.
+NEXT STEP: P-3.6 as soon as Q-30 is answered.
+BLOCKERS / WAITING ON: Q-30.
+DECISIONS MADE: 0031, on the agent's recommendation. The owner can change it.
+NOTES: A line that names a trade ID but no known segment counts against every client who has the ID, because it can be
+  anybody's of them.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (positions)   TASKS: P-3.1 to P-3.5
 DONE: Trades from the files of the order systems, opening positions from the broker's file, live positions with MTM, Greeks
   and totals in core, status lines, the commands positions and left-out, docs/runbooks/trades-and-positions.md. Every rule

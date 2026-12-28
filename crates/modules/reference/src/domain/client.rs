@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use kernel::Segment;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClientStatus {
     Open,
@@ -49,6 +51,27 @@ pub struct BrokerAccount {
     pub pan: Pan,
 }
 
+/// What the order systems call a client.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TradeId {
+    pub id: String,
+    /// Empty: in every segment where the ID is not another client's own.
+    pub segment: Option<Segment>,
+}
+
+impl TradeId {
+    pub fn everywhere(id: &str) -> Self {
+        Self { id: id.into(), segment: None }
+    }
+}
+
+impl fmt::Display for TradeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.id)?;
+        self.segment.map_or(Ok(()), |segment| write!(f, " in {segment}"))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Client {
     pub code: String,
@@ -57,7 +80,7 @@ pub struct Client {
     pub pan: Option<Pan>,
     /// The code of the broker account the client trades under.
     pub broker_account: Option<String>,
-    pub trade_ids: Vec<String>,
+    pub trade_ids: Vec<TradeId>,
 }
 
 /// Everything that is wrong with the lists taken together, in words. Empty when they can be stored.
@@ -72,7 +95,7 @@ pub fn problems(accounts: &[BrokerAccount], clients: &[Client]) -> Vec<String> {
         note_pan(&mut pans, &a.pan, format!("broker account {}", a.code), &mut out);
     }
     let mut codes: HashSet<&str> = HashSet::new();
-    let mut trade_ids: HashMap<&str, &str> = HashMap::new();
+    let mut trade_ids: HashMap<&TradeId, &str> = HashMap::new();
     for c in clients {
         if !codes.insert(&c.code) {
             out.push(format!("client {} is listed twice", c.code));
@@ -84,7 +107,11 @@ pub fn problems(accounts: &[BrokerAccount], clients: &[Client]) -> Vec<String> {
         }
         for id in &c.trade_ids {
             if let Some(other) = trade_ids.insert(id, &c.code) {
-                out.push(format!("clients {other} and {} both have the trade ID {id}", c.code));
+                out.push(if other == c.code {
+                    format!("client {other} has the trade ID {id} twice")
+                } else {
+                    format!("clients {other} and {} both have the trade ID {id}", c.code)
+                });
             }
         }
     }
@@ -128,7 +155,7 @@ mod tests {
             status: ClientStatus::Open,
             pan: pan.map(|p| Pan::new(p).unwrap()),
             broker_account: broker_account.map(String::from),
-            trade_ids: trade_ids.iter().map(|t| t.to_string()).collect(),
+            trade_ids: trade_ids.iter().map(|t| TradeId::everywhere(t)).collect(),
         }
     }
 
@@ -173,6 +200,18 @@ mod tests {
         let found =
             problems(&[], &[client("C1", Some(PAN_1), None, &["T1"]), client("C2", Some(PAN_2), None, &["T1"])]);
         assert_eq!(found, ["clients C1 and C2 both have the trade ID T1"]);
+        let twice = problems(&[], &[client("C1", Some(PAN_1), None, &["T1", "T1"])]);
+        assert_eq!(twice, ["client C1 has the trade ID T1 twice"]);
+    }
+
+    #[test]
+    fn r13_two_clients_can_share_a_trade_id_in_different_segments_only() {
+        let (mut one, mut other) = (client("C1", Some(PAN_1), None, &["T1"]), client("C2", Some(PAN_2), None, &[]));
+        let on_mcx = TradeId { id: "T1".into(), segment: Some(Segment::Mcx) };
+        other.trade_ids.push(on_mcx.clone());
+        assert!(problems(&[], &[one.clone(), other.clone()]).is_empty());
+        one.trade_ids.push(on_mcx);
+        assert_eq!(problems(&[], &[one, other]), ["clients C1 and C2 both have the trade ID T1 in MCX"]);
     }
 
     #[test]

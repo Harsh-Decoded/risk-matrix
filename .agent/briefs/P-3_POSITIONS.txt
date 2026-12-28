@@ -42,7 +42,8 @@ T4  A line without an exchange trade number is recognised by its file and line o
 T5  When an OMS writes its file again, the file is read again from the start. Trades that are no longer in it stop counting
     and are marked as replaced. Nothing is deleted.
 T6  A trade ID that no client has opens a pending client, so the position is visible at once. When the client list names the
-    owner, the trades move to that client.
+    owner, the trades move to that client. If two clients have the ID in different segments, the segment of the contract
+    decides (decision 0031). A line whose segment is not known makes each of them uncertain.
 T7  A line whose contract is unknown is tried again after each newer day load.
 T8  Trades are saved before they count. After a restart nothing is lost and nothing counts twice.
 T9  A trade whose time is missing or cannot be read still counts. The status page gives the number of such trades.

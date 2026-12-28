@@ -1,0 +1,26 @@
+DECISION 0031: Two clients can have the same trade ID in different segments
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent's recommendation. The owner asked on 2026-12-28 to go on with recommendations while no answer comes,
+and can still change this one.
+
+DECISION:
+A trade ID belongs to one client in each segment. In the client list, MCX:C001 is the ID C001 on MCX only, and C001 alone is
+the ID in every segment where no other client has it by name. The segment of the traded contract decides whose a trade is.
+Two clients with the same ID in the same segment are still refused. This replaces rule R13 of the brief of phase 1, which
+allowed one owner only.
+
+OPTIONS CONSIDERED:
+One owner only, as before; accept any overlap with a warning and take the first owner; a separate file that maps IDs.
+
+WHY:
+A broker can give one ID to different clients in different segments, and the order systems then report both under it. With
+one owner only such a client list would be refused as a whole, and no client would have positions. With an overlap inside
+one segment nobody can say whose a trade is, so a guess would put a position on the wrong client without anybody seeing it.
+
+CONSEQUENCES:
+Client lists without a segment mean the same as before. When a line names no known contract, its segment may be unknown too.
+It then marks every client who has the ID as uncertain.
+
+REVISIT WHEN:
+The owner answers otherwise, or the client list of the broker needs two owners within one segment.

@@ -251,7 +251,7 @@ mod tests {
     use kernel::Segment;
     use positions::{Opening, OpeningLine};
     use reference::{Client, ClientStatus, ClosingPrices, Contract, DayState, SegmentDay, Terms};
-    use reference::{Underlying, UnderlyingKind};
+    use reference::{TradeId, Underlying, UnderlyingKind};
     use rust_decimal::{Decimal, dec};
     use trades::{Side, Standing, TradeChange};
 
@@ -283,7 +283,7 @@ mod tests {
             status: ClientStatus::Open,
             pan: None,
             broker_account: Some("A1".into()),
-            trade_ids: vec!["T1".into()],
+            trade_ids: vec![TradeId::everywhere("T1")],
         };
         let underlying = Underlying { kind: UnderlyingKind::Share, symbol: "XYZ".into(), isin: None };
         let day = Arc::new(Snapshot {
@@ -295,7 +295,12 @@ mod tests {
         let opening = Opening {
             day: today,
             lines: vec![OpeningLine { client: "C1".into(), contract: 1, quantity: 100, cost: dec!(19000) }],
-            booked: vec![positions::Booked { client: "C1".into(), contract: "OLD".into(), amount: dec!(5) }],
+            booked: vec![positions::Booked {
+                client: "C1".into(),
+                segment: None,
+                contract: "OLD".into(),
+                amount: dec!(5),
+            }],
             unrecognised: vec![],
         };
         let trade = |id, trade_id: &str, side, quantity, price| TradeChange {
