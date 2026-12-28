@@ -1,0 +1,32 @@
+DECISION 0060: The choices of phase 6, sign-in and screens
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner for the copied screens and for leaving out live cells in Excel. The rest are the agent's
+recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+The choices C1 to C9 of .agent/briefs/P-6_WEB.txt. Three of them change the structure of the repository:
+- crates/web, a crate of the frame, has every request of the screens. The modules get no folders api/ and ui/.
+- ui/ at the top has the screens as one package.
+- Sessions stand in the database. The browser has a cookie with a random number.
+
+OPTIONS CONSIDERED:
+Requests in the folder api/ of each module, as docs/architecture.md planned; a crate for each page; screens divided into the
+modules' folders; signed tokens (JWT) that the browser keeps; a separate program for HTTPS in front of web; rights that an
+administrator can put together freely.
+
+WHY:
+A request has to check who asks and write the audit entry. Both belong to the module access, which reference and the other
+lower modules must not use. The rules between the modules stay as they are when one crate above them all does it.
+The screens share one table, one design and one menu, so they are one package. Divided, every change of the table would
+touch ten folders.
+A signed token works until it runs out, also after its user was signed out, so the server would have to remember something
+for each user anyway. A cookie that scripts cannot read is not lost when a page has a fault.
+HTTPS inside web needs no further container and no further settings.
+
+CONSEQUENCES:
+crates/architecture knows crates/web and lets nothing but app use it. Every request asks the database for the session; the
+answer is remembered for a few seconds. FOLDERS no longer lists api and ui.
+
+REVISIT WHEN:
+The screens are used from outside the office, or people should sign in with an account of another system.

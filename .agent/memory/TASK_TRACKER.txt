@@ -47,7 +47,18 @@ P-4.5 | Live positions and prices | in progress | agent | 2026-12-28 | 2026-12-2
 P-4.6 | Cross margin | done | agent | 2026-12-28 | 2026-12-28 | domain/cross.rs; decision 0043
 P-4.7 | One real day of margin files and a clearing statement | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-40
 P-5   | Limits and alerts | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
-P-6   | Screens | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief and pictures
+P-6   | Sign-in and screens | in progress | agent (web app thread) | 2026-12-28 | 2026-12-28 | .agent/briefs/P-6_WEB.txt |
+        branch claude/project-thread-h269dk, decision 0060
+P-6.1 | Users, sessions, rights, audit, saved layouts | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/access
+P-6.2 | Crate web: sign-in, HTTPS, files, first requests | in progress | agent | 2026-12-28 | 2026-12-28 | crates/web
+P-6.3 | Folder ui: frame, sign-in, users, audit log, health | todo | agent | 2026-12-28 | 2026-12-28 | ui/
+P-6.4 | Live updates: portfolio, all positions, one client | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-6.5 | Risk control and alerts | todo | agent | 2026-12-28 | 2026-12-28 | - | needs P-5 on main
+P-6.6 | Trades and order systems | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-6.7 | Clients, contracts, market calendar, day load | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-6.8 | Ban period and index position limits | todo | agent | 2026-12-28 | 2026-12-28 | - | needs P-5 on main
+P-6.9 | Margins, margin report, peak margin, delivery, concentration | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-6.10 | Underlying view, market watch, notifications, dashboard | todo | agent | 2026-12-28 | 2026-12-28 | -
 P-7   | Day cycle, downloads, reports, backup | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief; own closing
         positions: see C1 of the P-3 brief
 P-8   | Switch-over | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
