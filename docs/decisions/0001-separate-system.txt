@@ -1,0 +1,15 @@
+DECISION 0001: A separate system
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+The system shares nothing with the one the broker uses today: no data, database, settings or compatibility. Clients,
+limits, rules and users are entered again. Results are checked against the exchanges' own files and worked examples.
+
+WHY:
+The owner asked for a completely different system. What is given up is a side-by-side check of margin and profit against
+a system already in use.
+
+REVISIT WHEN:
+A calculation cannot be checked in any other way.

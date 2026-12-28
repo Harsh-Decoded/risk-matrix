@@ -1,0 +1,45 @@
+PROJECT ADDENDUM: BROKER RISK MANAGEMENT
+Version 1.0 | Effective 2026-12-28
+
+This file adds to 01_ENGINEERING_STANDARD_FOR_AI_AGENTS.txt. Read that first. Where this file is stricter, it wins.
+Requirements come from the plan the owner started on 2026-12-28 and from the approved brief of each phase in
+.agent/briefs/.
+
+A. WHAT THE SYSTEM IS
+It shows a broker the live positions, margins and limits of its clients on NSE, BSE and MCX. It sends no orders. Its
+figures decide whether a client may keep a position, so a wrong or silently missing figure is the worst fault it can have.
+
+B. CHANGE VERDICTS
+B.1 Always R3 and always asked: pricing, margin and limit rules; how days, contracts and clients are identified; sign-in
+    and rights; the audit record; deletion of records; anything that changes tables which hold live data.
+B.2 A number or rule that the plan or a brief sets is a business decision. Never "fix" one; ask.
+B.3 Every phase starts with its own brief, approved by the owner, before code. Screens also need an approved picture.
+B.4 The agent may commit and push to its own branch and open pull requests into main. Only the owner merges.
+
+C. HARD LIMITS
+C.1 This repository is public. No passwords, client data, office addresses, host names, people's names, exchange line
+    addresses or private links in it. Tests and examples use 233.252.0.0/24 (multicast) and 192.0.2.0/24.
+C.2 No real exchange file with client rows, and no exchange file larger than a few lines, is committed. Tests use small
+    made-up files in the exchange's format.
+C.3 PANs never appear in logs or messages, except for the last four characters.
+C.4 Checks against bots on exchange websites are never worked around.
+C.5 The system stands alone: it reads no other system's data, database or settings.
+
+D. RULES THE BUILD ENFORCES (crates/architecture)
+D.1 A module uses only the modules its row allows, and names only its own tables in SQL.
+D.2 Files in domain/ are pure: no files, network, database, threads or clock. The time is an argument.
+D.3 The product's name stands in brand/ only.
+D.4 Every crate is a module or part of the frame.
+
+E. RULES FOR REVIEW
+E.1 Store only what something reads: a column needs a calculation, a screen, a report or a legal duty.
+E.2 Nothing fails silently: a missing input, a skipped check or a lost packet has a state that people can see.
+E.3 Prices and money are decimals. Times are stored in UTC and shown in India time. Dates and times use jiff.
+E.4 Words on screens and in messages are plain. No JSON and no code names reach a user.
+E.5 Comments say why, not what or when. No dates, names or ticket numbers in code.
+
+F. CHECKS
+F.1 Every rule of a brief has a test named after it.
+F.2 scripts/check.sh passes for every commit. scripts/smoke.sh runs after a change to the containers, the programs' start
+    and stop, or the database logins.
+F.3 Results are checked against the exchanges' own files and worked examples.

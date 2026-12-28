@@ -1,0 +1,6 @@
+KNOWN ISSUES
+Updated: 2026-12-28
+ID | WHAT | IMPACT | WORKAROUND | OWNER
+
+K-1 | The Linux server does not exist yet, so no real exchange price has been received | faults that only a real line shows
+      are still possible | test packets in scripts/smoke.sh | the owner provides the server

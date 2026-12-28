@@ -1,0 +1,11 @@
+PROGRESS LOG (newest first)
+
+DATE: 2026-12-28   AGENT/PERSON: agent (day snapshot)   TASKS: P-1.0
+DONE: The product's name stands in brand/ only, with a test that keeps it so. The engineering standard, this memory folder,
+  the approved brief of phase 1 and decisions 0001 to 0008 are in the repository.
+IN PROGRESS: nothing.
+NEXT STEP: P-1.1, the reference module: six segments, market calendar, trading day.
+BLOCKERS / WAITING ON: Q-1 (one real day of files), needed only for P-1.7.
+DECISIONS MADE: 0001 to 0008.
+NOTES: The agent's machine cannot reach the internet from inside a container build. There, build the program with cargo and
+  copy it into an image that matches the last stage of deploy/Dockerfile, then run scripts/smoke.sh.

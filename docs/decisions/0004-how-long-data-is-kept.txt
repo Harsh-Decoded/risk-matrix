@@ -1,0 +1,14 @@
+DECISION 0004: Data is kept only as long as it is needed
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+Each kind of data has its own period. Working data is kept for 30 or 90 days. Trades, contracts, closing prices, margins,
+alerts and the audit record are kept until the owner names the period the law asks for.
+
+WHY:
+The owner wants to store only what is used.
+
+REVISIT WHEN:
+The owner names the legal period, or the clean-up job is built.

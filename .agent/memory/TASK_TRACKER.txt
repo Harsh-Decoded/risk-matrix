@@ -1,0 +1,22 @@
+TASK TRACKER
+Updated: 2026-12-28
+ID | TITLE | STATUS | OWNER | CREATED | UPDATED | LINKS | NOTES
+
+P-0   | Foundation: one program with four roles, containers, module rules, fault test | done | agent | 2026-12-28 |
+        2026-12-28 | main a888530 | real exchange lines not tried, see K-1
+P-1   | Day snapshot | in progress | agent | 2026-12-28 | 2026-12-28 | .agent/briefs/PHASE_1_DAY_SNAPSHOT.txt
+P-1.0 | Product name out of the code, project records | in review | agent | 2026-12-28 | 2026-12-28 | decision 0002
+P-1.1 | Six segments, market calendar, trading day | todo
+P-1.2 | Contracts and underlyings | todo
+P-1.3 | Closing prices | todo
+P-1.4 | Clients and broker accounts | todo
+P-1.5 | Command that loads a day, and its result | todo
+P-1.6 | The day in memory of the calculation program | todo
+P-1.7 | One real day of files | blocked | needs Q-1
+P-2   | Prices and volatility | todo | needs its brief
+P-3   | Trades and positions | todo | needs its brief
+P-4   | Margin | todo | needs its brief
+P-5   | Limits and alerts | todo | needs its brief
+P-6   | Screens | todo | needs its brief and pictures
+P-7   | Day cycle, downloads, reports, backup | todo | needs its brief
+P-8   | Switch-over | todo | needs its brief

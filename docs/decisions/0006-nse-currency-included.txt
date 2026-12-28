@@ -1,0 +1,14 @@
+DECISION 0006: NSE currency is included from the start
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+Six segments: NSE cash, NSE F&O, NSE currency, BSE cash, BSE F&O and MCX. In NSE currency only currency futures and
+options are loaded. Interest rate contracts are counted as left out.
+
+WHY:
+The owner's choice. Interest rate contracts are priced and margined differently.
+
+REVISIT WHEN:
+Interest rate contracts are traded.

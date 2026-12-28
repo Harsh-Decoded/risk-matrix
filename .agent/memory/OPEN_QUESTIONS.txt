@@ -1,0 +1,8 @@
+OPEN QUESTIONS
+Updated: 2026-12-28
+Q-ID | ASKED | QUESTION | STATUS | ANSWER | ANSWERED | DECISION
+
+Q-1 | 2026-12-28 | One real trading day's exchange files, as downloaded | open | the download sites cannot be reached from
+      the agent's machine | - | -
+Q-2 | 2026-12-28 | How long must trades, margins, alerts and the audit record be kept by law? | open, needed before the
+      clean-up job of phase 7 | kept until answered | - | 0004

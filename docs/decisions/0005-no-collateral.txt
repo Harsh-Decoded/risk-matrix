@@ -1,0 +1,13 @@
+DECISION 0005: No collateral, T1, T2 or early pay-in
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+These files and their calculations are left out.
+
+WHY:
+The owner's choice: they are not used.
+
+REVISIT WHEN:
+Collateral is to count toward a client's margin.

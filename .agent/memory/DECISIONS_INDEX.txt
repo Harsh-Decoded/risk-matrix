@@ -1,0 +1,12 @@
+DECISIONS INDEX
+Updated: 2026-12-28
+NO. | DATE | TITLE | STATUS
+
+0001 | 2026-12-28 | A separate system | accepted
+0002 | 2026-12-28 | No brand in the code | accepted
+0003 | 2026-12-28 | The repository is public | accepted
+0004 | 2026-12-28 | Data is kept only as long as it is needed | accepted
+0005 | 2026-12-28 | No collateral, T1, T2 or early pay-in | accepted
+0006 | 2026-12-28 | NSE currency is included from the start | accepted
+0007 | 2026-12-28 | How a trading day is loaded | accepted
+0008 | 2026-12-28 | Libraries for exchange files | accepted
