@@ -97,6 +97,20 @@ fn market() -> Market {
     Market::new(Arc::clone(&DAY))
 }
 
+/// Something of everything that is kept.
+pub fn market_with_prices() -> Market {
+    let m = market();
+    index(&m, dec!(24000), at(10, 0));
+    trade_at(&m, Segment::NseFo, FUTURE, dec!(24120), at(10, 0));
+    trade_at(&m, Segment::NseFo, CALL, dec!(200), at(10, 0));
+    m.take(
+        Segment::NseCash,
+        &News::Close { contract: ContractName::Token(SHARE + 1000), price: dec!(1498.5) },
+        at(15, 45),
+    );
+    m
+}
+
 fn at(hour: i8, minute: i8) -> Timestamp {
     ist::at(TODAY, hour, minute)
 }
@@ -406,15 +420,7 @@ fn nothing_changes_within_a_minute_without_trades() {
 
 #[test]
 fn prices_move_over_to_a_newer_market_of_the_same_day() {
-    let old = market();
-    index(&old, dec!(24000), at(10, 0));
-    trade_at(&old, Segment::NseFo, FUTURE, dec!(24120), at(10, 0));
-    trade_at(&old, Segment::NseFo, CALL, dec!(200), at(10, 0));
-    old.take(
-        Segment::NseCash,
-        &News::Close { contract: ContractName::Token(SHARE + 1000), price: dec!(1498.5) },
-        at(15, 45),
-    );
+    let old = market_with_prices();
     let before = greeks(&old, CALL, at(10, 5)).unwrap();
 
     let new = market();

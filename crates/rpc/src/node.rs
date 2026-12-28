@@ -33,11 +33,8 @@ impl Node for NodeService {
 
 /// `Err` holds the reason in words.
 pub async fn ask_status(channel: Channel) -> Result<NodeStatus, String> {
-    match NodeClient::new(channel).get_status(wire::GetStatusRequest {}).await {
-        Ok(answer) => Ok(answer.into_inner().into()),
-        Err(e) if e.code() == tonic::Code::Unavailable => Err("is not running".into()),
-        Err(e) => Err(format!("does not answer: {}", e.message())),
-    }
+    let answer = NodeClient::new(channel).get_status(wire::GetStatusRequest {}).await;
+    answer.map(|status| status.into_inner().into()).map_err(|e| crate::problem(&e))
 }
 
 impl From<NodeStatus> for wire::GetStatusResponse {

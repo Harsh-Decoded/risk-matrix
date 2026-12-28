@@ -87,6 +87,7 @@ dependencies = [
  "platform",
  "reference",
  "rpc",
+ "rust_decimal",
  "tokio",
  "tonic",
  "tracing",

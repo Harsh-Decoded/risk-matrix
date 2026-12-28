@@ -6,15 +6,17 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use jiff::Timestamp;
 use kernel::{Check, State};
-use market_data::{ExchangeFormats, Feeds, Multicast};
+use market_data::{ExchangeFormats, Feeds, Multicast, SavedPrices, Saving, last_save};
 use platform::board::Board;
 use platform::folders::check_writable;
 use platform::main_loop;
 use platform::stop::Stop;
+use tonic::service::Routes;
 
 use crate::day;
 use crate::node::{self, Role};
 use crate::settings::Installation;
+use crate::show_prices;
 
 const CYCLE: Duration = Duration::from_secs(1);
 const HANGS_AFTER: Duration = Duration::from_secs(30);
@@ -23,12 +25,16 @@ const MCX_LIST: &str = "mcx/MDIFastTemplates-1.1.xml";
 
 pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let board = Arc::new(Board::default());
-    let answers = node::start(site, Role::Core, Arc::clone(&board), stop.clone())?;
-    let market = day::watch(site, Arc::clone(&board))?;
+    let state = site.paths.state();
+    let store = Arc::new(SavedPrices::new(&state));
+    let market = day::watch(site, Arc::clone(&board), last_save(&*store))?;
+    let services = Routes::new(rpc::prices::server(show_prices::source(market.clone())));
+    // Fails when another core answers. Nothing may be written before that.
+    let answers = node::start(site, Role::Core, Arc::clone(&board), services, stop.clone())?;
+    let saving = Saving::start(store, market.clone()).context("saving prices")?;
     let no_feeds = site.feeds.is_empty();
     let formats = ExchangeFormats::new(site.paths.settings().join(MCX_LIST));
     let mut feeds = Feeds::start(Arc::new(Multicast), Arc::new(formats), site.feeds.clone(), market.clone());
-    let state = site.paths.state();
     let step = move || {
         feeds.tend();
         let mut checks = feeds.checks();
@@ -37,6 +43,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
         if no_feeds {
             checks.push(Check::new("Prices", State::Warning, "no feed is set up, see infra/.env.example"));
         }
+        checks.push(saving.check());
         checks.push(check_writable("Folder state", &state));
         board.post("Main loop", CYCLE * 10, checks);
     };

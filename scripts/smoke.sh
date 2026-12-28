@@ -8,6 +8,8 @@ work=$(mktemp -d)
 mkdir -p "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24" "$work/settings/mcx"
 printf owner-smoke > "$work/db_owner_password"
 printf app-smoke > "$work/db_app_password"
+echo '<templates><template name="Test" id="1"><uInt32 name="Number"/></template></templates>' \
+    > "$work/settings/mcx/MDIFastTemplates-1.1.xml"
 chmod 755 "$work"
 cat > "$work/env" <<E
 APP_SECRETS_DIR=$work
@@ -81,12 +83,8 @@ sender=$!
 step "all containers start and are healthy"
 if ! text=$(compose up -d --wait --wait-timeout 90 --no-build --quiet-pull 2>&1); then echo "$text"; exit 1; fi
 
-step "core receives all six segments, MCX as soon as its list of messages is there"
-for segment in "NSE cash" "NSE F&O" "NSE currency" "BSE cash" "BSE F&O"; do expect core core "$segment prices +receiving"; done
-expect core core "failed +MCX prices .*MCX's list of messages cannot be read"
-echo '<templates><template name="Test" id="1"><uInt32 name="Number"/></template></templates>' \
-    > "$work/settings/mcx/MDIFastTemplates-1.1.xml"
-expect core core "MCX prices +receiving"
+step "core receives all six segments"
+for segment in "NSE cash" "NSE F&O" "NSE currency" "BSE cash" "BSE F&O" "MCX"; do expect core core "$segment prices +receiving"; done
 
 step "every program reaches the others, and the web page shows them"
 for role in core intake web; do
@@ -105,6 +103,10 @@ E
 refuses "NSE F&O .*ready with gaps: the closing prices of 23 Dec 2026 are missing" \
     compose exec -T intake app load-day 2026-12-24
 expect web core "NSE F&O day .*24 Dec 2026, 1 contracts"
+
+refuses "core: the loaded day has no contract of NIFTY" compose exec -T web app show-prices NIFTY 2026-12-24
+text=$(compose exec -T web app show-prices NIFTY 2026-12-29)
+grep -Eq "NSE F&O +future" <<<"$text" || { echo "no future in: $text"; exit 1; }
 
 step "updating the database again changes nothing"
 compose run --rm --no-deps migrate >/dev/null 2>&1
@@ -133,6 +135,7 @@ compose start db >/dev/null 2>&1
 expect web core "ok +Database +connected"
 
 step "core that crashes is started again"
+expect web core "ok +Saved prices +as of"
 before=$(docker inspect -f '{{.State.Pid}}' smoke-core-1)
 if [ "$(id -u)" -eq 0 ]; then kill -9 "$before"; else sudo kill -9 "$before"; fi
 expect web core "MCX prices +receiving"

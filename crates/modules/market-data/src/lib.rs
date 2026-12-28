@@ -7,10 +7,12 @@ mod domain;
 
 pub use adapters::formats::ExchangeFormats;
 pub use adapters::multicast::Multicast;
+pub use adapters::saved_prices::SavedPrices;
 pub use application::feeds::Feeds;
 pub use application::market::{GreeksReport, Kept, KeptIndex, KeptPrice, KeptRatio, KeptTrade, Market, Slot, Taken};
-pub use application::ports::{FeedNetwork, PacketFormats, PacketReader, PacketSource};
+pub use application::ports::{FeedNetwork, PacketFormats, PacketReader, PacketSource, PriceStore};
 pub use application::receiving::CurrentMarket;
+pub use application::saving::{Saving, last_save};
 pub use domain::feed_address::{AddressError, FeedAddress};
 pub use domain::news::{ContractName, Mark, News, Reading};
 pub use domain::quote::{Greeks, NoGreeks, Quote, VolatilityFrom};

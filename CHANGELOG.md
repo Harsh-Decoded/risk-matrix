@@ -12,6 +12,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   finished day in memory.
 - NSE currency as the sixth segment.
 - Live prices of all six segments, with volatility and Greeks for the options that are asked for.
+- Today's prices are saved every ten seconds, and core has them again after a restart.
+- `show-prices` prints the prices, volatilities and Greeks that core holds for a name.
 - Trading hours and expiry moments of every segment. A segment that is silent for 30 seconds in trading hours has failed.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.

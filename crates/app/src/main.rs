@@ -8,6 +8,7 @@ mod load_day;
 mod migrate;
 mod node;
 mod settings;
+mod show_prices;
 mod status;
 mod web;
 
@@ -43,6 +44,13 @@ enum Command {
         #[arg(long)]
         accept_doubtful: bool,
     },
+    /// Show the prices, volatilities and Greeks that core holds for a name
+    ShowPrices {
+        /// As the exchange writes it, such as NIFTY
+        name: String,
+        /// Futures and options of this day, such as 2026-12-29. Without it: the shares
+        expiry: Option<Date>,
+    },
     /// Bring the database schema up to date, then end
     Migrate,
     /// Show how the programs are doing, all of them or one
@@ -69,6 +77,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Status { role } => return Ok(status::print(&site, role).await),
         Command::Healthy { role } => return Ok(status::healthy(&site, role).await),
         Command::LoadDay { day, accept_doubtful } => return load_day::run(&site, day, accept_doubtful).await,
+        Command::ShowPrices { name, expiry } => return show_prices::print(&site, name, expiry).await,
         _ => {}
     }
     logging::start(site.log_json);
@@ -81,9 +90,11 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Core => core::run(&site, stop).await?,
         Command::Intake => intake::run(&site, stop).await?,
         Command::Web => web::run(&site, stop).await?,
-        Command::Migrate | Command::Status { .. } | Command::Healthy { .. } | Command::LoadDay { .. } => {
-            unreachable!("handled above")
-        }
+        Command::Migrate
+        | Command::Status { .. }
+        | Command::Healthy { .. }
+        | Command::LoadDay { .. }
+        | Command::ShowPrices { .. } => unreachable!("handled above"),
     }
     tracing::info!("stopped");
     Ok(ExitCode::SUCCESS)

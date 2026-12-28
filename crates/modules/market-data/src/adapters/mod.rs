@@ -4,3 +4,4 @@ pub mod formats;
 mod mcx;
 pub mod multicast;
 mod nse;
+pub mod saved_prices;
