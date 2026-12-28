@@ -161,8 +161,7 @@ mod tests {
 
     #[test]
     fn a_contract_cannot_end_after_its_exchange_has_closed() {
-        let evening =
-            Holiday { segment: Segment::Mcx, date: TUESDAY, closure: Closure::Evening, occasion: "x".into() };
+        let evening = Holiday { segment: Segment::Mcx, date: TUESDAY, closure: Closure::Evening, occasion: "x".into() };
         let gold = Identity::Future { symbol: "GOLD".into(), expiry: TUESDAY };
         assert_eq!(clock(Calendar::new([evening]).expiry_moment(Segment::Mcx, &gold).unwrap()), "29 17:00");
     }

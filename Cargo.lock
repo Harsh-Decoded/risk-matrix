@@ -1170,9 +1170,13 @@ dependencies = [
 name = "market-data"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "kernel",
+ "reference",
+ "rust_decimal",
  "socket2",
  "thiserror",
+ "tokio",
  "tracing",
 ]
 
