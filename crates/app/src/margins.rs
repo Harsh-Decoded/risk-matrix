@@ -74,5 +74,5 @@ pub fn watch(site: &Installation, board: Arc<Board>, mut market: CurrentMarket) 
 
 async fn read(pool: &PgPool, folder: std::path::PathBuf, day: Arc<Snapshot>) -> Result<Arc<Bases>> {
     let choices = Choices::read(&mut *pool.acquire().await?, &day).await?;
-    Ok(spawn_blocking(move || Arc::new(choices.load(&folder, &day))).await?)
+    Ok(spawn_blocking(move || Arc::new(choices.load(&folder, day))).await?)
 }

@@ -1,0 +1,17 @@
+syntax = "proto3";
+package margins.v1;
+
+// Core answers this with the margins as they stand at this moment.
+service Margins {
+  rpc Explain(ExplainRequest) returns (ExplainResponse);
+}
+
+message ExplainRequest {
+  // The code of a client or a broker account.
+  string code = 1;
+}
+
+message ExplainResponse {
+  // Every step of the margin, for a person to read.
+  string text = 1;
+}

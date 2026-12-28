@@ -31,6 +31,12 @@ pub struct MarginInUse {
     pub is_complete: bool,
 }
 
+impl MarginInUse {
+    pub const fn none() -> Self {
+        Self { total: Decimal::ZERO, is_complete: true }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct HeldPosition<'a> {
     pub contract: &'a Contract,

@@ -55,7 +55,7 @@ impl Choices {
     }
 
     /// Reads the files and links them to the contracts. It takes seconds, so it needs a thread of its own.
-    pub fn load(&self, folder: &Path, snapshot: &Snapshot) -> Bases {
+    pub fn load(&self, folder: &Path, snapshot: Arc<Snapshot>) -> Bases {
         let mut rates = Rates::default();
         let mut risks: HashMap<(Segment, &str), RiskFile> = HashMap::new();
         let (mut in_use, mut unread) = (HashMap::new(), Vec::new());
@@ -91,11 +91,11 @@ impl Choices {
                 let Some(risks) = risks else { continue };
                 files.insert(*segment, (file_in_use(file, *day), risks));
             }
-            Arc::new(Basis::new(snapshot, files, &rates))
+            Arc::new(Basis::new(&snapshot, files, &rates))
         };
         let newest = basis(false, !has_two);
         let first = if has_two { basis(true, true) } else { Arc::clone(&newest) };
-        Bases { newest, first, choices: self.clone(), in_use, unread }
+        Bases { day: snapshot, newest, first, choices: self.clone(), in_use, unread }
     }
 }
 
@@ -140,6 +140,8 @@ fn add_rates(rates: &mut Rates, kind: FileKind, day: Date, bytes: &[u8]) -> Resu
 /// A day that margins can be calculated for.
 #[derive(Debug, Clone, Default)]
 pub struct Bases {
+    /// The contracts and clients that the files were linked to.
+    pub day: Arc<Snapshot>,
     /// For the live margin.
     pub newest: Arc<Basis>,
     /// For the peak and the end of the day.
@@ -152,6 +154,13 @@ pub struct Bases {
 }
 
 impl Bases {
+    /// Without files by name, for tests.
+    #[cfg(test)]
+    pub(crate) fn made_up(day: Arc<Snapshot>, basis: Basis) -> Self {
+        let basis = Arc::new(basis);
+        Self { day, newest: Arc::clone(&basis), first: basis, ..Self::default() }
+    }
+
     /// Whether reading the files again could give more.
     pub fn has_unread_files(&self) -> bool {
         !self.unread.is_empty()
@@ -263,7 +272,7 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_be_read_is_named_and_the_rest_goes_on() {
-        let bases = choices(&["nsccl.20270104.i01.spn"]).load(Path::new("/no such folder"), &snapshot());
+        let bases = choices(&["nsccl.20270104.i01.spn"]).load(Path::new("/no such folder"), Arc::new(snapshot()));
         assert!(bases.newest.segments[&Segment::NseFo].file.is_none());
         let check = bases.checks().pop().unwrap();
         assert_eq!(check.state, State::Warning);
@@ -283,7 +292,7 @@ mod tests {
         for name in &names[..2] {
             std::fs::write(day.join(format!("{name}.gz")), &packed).unwrap();
         }
-        let bases = choices(&names).load(&folder, &snapshot());
+        let bases = choices(&names).load(&folder, Arc::new(snapshot()));
         std::fs::remove_dir_all(&folder).unwrap();
         let file = |basis: &Basis| basis.segments[&Segment::NseFo].file.clone().unwrap().name;
         assert_eq!((&*file(&bases.newest), &*file(&bases.first)), (names[1], names[0]));

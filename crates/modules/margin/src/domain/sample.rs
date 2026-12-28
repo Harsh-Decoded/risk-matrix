@@ -53,17 +53,19 @@ impl Sample {
     }
 }
 
-/// The samples of a day. `hours` are those of the segments that trade on it, and `random` gives any number.
-pub fn plan(hours: &[(Segment, Hours)], mut random: impl FnMut() -> u64) -> Vec<Sample> {
+/// The samples of a day beyond those that are `known`: all of them at first, and later those of a segment that was
+/// loaded after the others. `hours` are those of the segments that trade on the day, and `random` gives any number.
+pub fn plan(hours: &[(Segment, Hours)], known: &[Sample], mut random: impl FnMut() -> u64) -> Vec<Sample> {
     let mut moments = Vec::new();
     let mut spread = |from: Timestamp, to: Timestamp, parts: i64| {
         let part = (to.as_second() - from.as_second()) / parts;
-        if part > 0 {
-            for nth in 0..parts {
-                let into = i64::try_from(random() % part.unsigned_abs()).expect("less than a day");
-                let at = Timestamp::from_second(from.as_second() + nth * part + into).expect("within the day");
-                moments.push((at, SampleKind::Random));
-            }
+        if part <= 0 || known.iter().any(|s| s.kind == SampleKind::Random && from <= s.at && s.at < to) {
+            return;
+        }
+        for nth in 0..parts {
+            let into = i64::try_from(random() % part.unsigned_abs()).expect("less than a day");
+            let at = Timestamp::from_second(from.as_second() + nth * part + into).expect("within the day");
+            moments.push((at, SampleKind::Random));
         }
     };
     let mcx = hours.iter().find(|(s, _)| *s == Segment::Mcx).map(|(_, h)| *h);
@@ -77,12 +79,15 @@ pub fn plan(hours: &[(Segment, Hours)], mut random: impl FnMut() -> u64) -> Vec<
     if let Some((mcx, evening)) = mcx.zip(evening) {
         spread(mcx.open.max(evening), mcx.close, RANDOM_IN_THE_EVENING);
     }
-    let mut closes: Vec<_> = hours.iter().map(|(_, h)| (h.close, SampleKind::Close)).collect();
+    let is_new = |at: &Timestamp| !known.iter().any(|s| (s.kind, s.at) == (SampleKind::Close, *at));
+    let mut closes: Vec<_> =
+        hours.iter().map(|(_, h)| h.close).filter(is_new).map(|at| (at, SampleKind::Close)).collect();
     closes.sort_by_key(|(at, _)| *at);
     closes.dedup();
     moments.extend(closes);
     moments.sort_by_key(|(at, _)| *at);
-    (1..).zip(moments).map(|(number, (at, kind))| Sample { number, kind, at, taken_at: None }).collect()
+    let last = known.iter().map(|s| s.number).max().unwrap_or(0);
+    (last + 1..).zip(moments).map(|(number, (at, kind))| Sample { number, kind, at, taken_at: None }).collect()
 }
 
 #[cfg(test)]
@@ -96,7 +101,7 @@ mod tests {
 
     fn samples_of(calendar: &Calendar, random: u64) -> Vec<(SampleKind, String)> {
         let hours: Vec<_> = Segment::ALL.into_iter().filter_map(|s| Some((s, calendar.hours(s, DAY)?))).collect();
-        let samples = plan(&hours, || random);
+        let samples = plan(&hours, &[], || random);
         assert!(samples.is_sorted_by_key(|s| s.at));
         samples.iter().map(|s| (s.kind, ist::from_utc(s.at).strftime("%H:%M:%S").to_string())).collect()
     }
@@ -147,6 +152,24 @@ mod tests {
         let all_day = samples_of(&closed(shares, Closure::Full), 0);
         assert_eq!(times(&all_day, SampleKind::Random)[..4], ["09:00:00", "11:00:00", "13:00:00", "15:00:00"]);
         assert!(samples_of(&closed(&Segment::ALL, Closure::Full), 0).is_empty());
+    }
+
+    #[test]
+    fn r13_a_segment_that_is_loaded_later_adds_its_moments() {
+        let hours: Vec<_> = Segment::ALL.map(|s| (s, Calendar::default().hours(s, DAY).unwrap())).into();
+        let (shares, mcx) = hours.split_at(5);
+        let known = plan(shares, &[], || 0);
+        let more = plan(&hours, &known, || 0);
+        let at = |samples: &[Sample]| -> Vec<String> {
+            samples.iter().map(|s| ist::from_utc(s.at).strftime("%H:%M").to_string()).collect()
+        };
+        assert_eq!(at(&more), ["17:00", "19:18", "21:36", "23:55"]);
+        assert_eq!(more[0].number, known.last().unwrap().number + 1);
+        let all = [known, more].concat();
+        assert!(plan(&hours, &all, || 0).is_empty(), "nothing is planned twice");
+        // the other way round, the random moments of the day are there already
+        let more = plan(&hours, &plan(mcx, &[], || 0), || 0);
+        assert_eq!(at(&more), ["15:30", "15:45", "17:00"]);
     }
 
     #[test]

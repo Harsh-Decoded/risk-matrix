@@ -12,11 +12,13 @@ use platform::board::Board;
 use platform::folders::check_writable;
 use platform::main_loop;
 use platform::stop::Stop;
+use tokio::sync::watch;
 use tonic::service::Routes;
 
+use crate::live_margins::Sources;
 use crate::node::{self, Role};
 use crate::settings::Installation;
-use crate::{day, limits, margins, positions, show_positions, show_prices};
+use crate::{day, limits, live_margins, margins, positions, show_margins, show_positions, show_prices};
 
 const CYCLE: Duration = Duration::from_secs(1);
 const HANGS_AFTER: Duration = Duration::from_secs(30);
@@ -40,12 +42,17 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     };
     let market = day::watch(site, Arc::clone(&board), saved)?;
     let positions = positions::watch(site, Arc::clone(&board), market.clone())?;
+    let (newest_margins, margins) = watch::channel(None);
+    let for_limits = margins.clone();
     let services = Routes::new(rpc::prices::server(show_prices::source(market.clone())))
-        .add_service(rpc::positions::server(show_positions::source(Arc::clone(&positions))));
+        .add_service(rpc::positions::server(show_positions::source(Arc::clone(&positions))))
+        .add_service(rpc::margins::server(show_margins::source(margins)));
     // Fails when another core answers. Nothing may be written before that.
     let answers = node::start(site, Role::Core, Arc::clone(&board), services, stop.clone())?;
-    margins::watch(site, Arc::clone(&board), market.clone())?;
-    limits::watch(site, Arc::clone(&board), positions)?;
+    let bases = margins::watch(site, Arc::clone(&board), market.clone())?;
+    let sources = Sources { bases, market: market.clone(), book: positions.book() };
+    let margins_saved = live_margins::start(site, Arc::clone(&board), sources, newest_margins, stop.clone())?;
+    limits::watch(site, Arc::clone(&board), positions, for_limits)?;
     let saving = Saving::start(store, market.clone()).context("saving prices")?;
     let no_feeds = site.feeds.is_empty();
     let formats = ExchangeFormats::new(mcx_list(site));
@@ -63,5 +70,6 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
         checks.push(check_writable("Folder state", &state));
         board.post("Main loop", CYCLE * 10, checks);
     };
-    tokio::try_join!(answers, main_loop::run(CYCLE, HANGS_AFTER, stop, step)).map(|_| ()).context("core")
+    tokio::try_join!(answers, main_loop::run(CYCLE, HANGS_AFTER, stop, step)).context("core")?;
+    margins_saved.await.context("saving the last margins")
 }

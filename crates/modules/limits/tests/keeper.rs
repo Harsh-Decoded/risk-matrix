@@ -1,5 +1,6 @@
 //! The keeper with live positions against a real PostgreSQL. `scripts/check.sh` starts one and runs these too.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use jiff::civil::{Date, date};
@@ -10,6 +11,7 @@ use limits::{
     Acknowledgement, Alert, Keeper, LimitLine, Limited, Reason, Scope, Severity, acknowledge, read_alerts, read_limits,
     remove_limits, save_limits, store_limits,
 };
+use margin::{Choices, ClientMargin, Margin, Margins, Parts, SegmentMargin, UnderlyingMargin};
 use market_data::{Mark, Market, News};
 use positions::{Opened, OpeningLine, store_opening};
 use reference::{
@@ -19,6 +21,7 @@ use reference::{
 };
 use rust_decimal::{Decimal, dec};
 use sqlx::PgPool;
+use tokio::sync::watch;
 
 const DAY: Date = date(2026, 12, 29);
 const FUTURE: i64 = 10;
@@ -28,6 +31,7 @@ struct Desk {
     db: PgPool,
     market: Arc<Market>,
     positions: positions::Keeper,
+    newest_margins: watch::Sender<Option<Arc<Margins>>>,
     limits: Keeper,
     now: Timestamp,
     traded: i64,
@@ -56,9 +60,10 @@ impl Desk {
         let codes: Vec<&str> = clients.iter().map(|(code, _)| *code).collect();
         open(&db, DAY, &codes).await;
         let positions = positions::Keeper::new(db.clone());
-        let limits = Keeper::new(db.clone(), positions.positions());
+        let (newest_margins, margins) = watch::channel(None);
+        let limits = Keeper::new(db.clone(), positions.positions(), margins);
         let market = market(&db, DAY).await;
-        let mut desk = Self { db, market, positions, limits, now: ist::at(DAY, 10, 0), traded: 0 };
+        let mut desk = Self { db, market, positions, newest_margins, limits, now: ist::at(DAY, 10, 0), traded: 0 };
         desk.price(dec!(100)).await;
         desk
     }
@@ -87,7 +92,7 @@ impl Desk {
 
     fn restart(&mut self) {
         self.positions = positions::Keeper::new(self.db.clone());
-        self.limits = Keeper::new(self.db.clone(), self.positions.positions());
+        self.limits = Keeper::new(self.db.clone(), self.positions.positions(), self.newest_margins.subscribe());
     }
 }
 
@@ -285,4 +290,49 @@ async fn everybody_can_read_how_much_of_each_limit_is_used(db: PgPool) {
     assert!(Arc::ptr_eq(&first.usage["B"], &read().usage["B"]));
     desk.price(dec!(79)).await;
     assert_eq!(read().usage["A"][0].share(), Some(dec!(1100)));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn a_margin_is_checked_when_it_changes_although_no_position_does(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000))), ("B", Some(dec!(0)))]).await;
+    let mut db = desk.db.acquire().await.unwrap();
+    store_limits(&mut db, &[limit(Limited::MarginUsed, dec!(80))]).await.unwrap();
+    drop(db);
+    let unsure = |checks: &[Check]| checks.iter().any(|c| c.name == "Checks of limits" && c.state == State::Warning);
+    assert!(unsure(&desk.after(1).await), "there are no margins yet");
+    assert!(desk.stored(DAY).await.is_empty());
+
+    let day = Arc::clone(desk.market.day());
+    let bases = Arc::new(Choices::default().load(Path::new(""), Arc::clone(&day)));
+    let margins = |of: [i64; 2], at| {
+        let one = |amount: i64| {
+            let parts = Parts { span: amount.into(), ..Parts::default() };
+            let underlyings = vec![UnderlyingMargin { parts, ..UnderlyingMargin::default() }];
+            let now = Margin { segments: vec![SegmentMargin { segment: NseFo, underlyings }], missing: vec![] };
+            Arc::new(ClientMargin { now, has_all_positions: true, ..ClientMargin::default() })
+        };
+        Some(Arc::new(Margins {
+            day: Arc::clone(&day),
+            bases: Arc::clone(&bases),
+            at,
+            missing_sources: vec![],
+            clients: [("A".into(), one(of[0])), ("B".into(), one(of[1]))].into(),
+            accounts: Default::default(),
+            peaks: Default::default(),
+        }))
+    };
+    desk.newest_margins.send_replace(margins([700, 0], desk.now));
+    assert!(!unsure(&desk.after(1).await));
+    let margin = Reason::Limit(Limited::MarginUsed);
+    assert_eq!(short(&desk.stored(DAY).await), [("A", margin, Severity::Warning, false)]);
+    desk.newest_margins.send_replace(margins([810, 5], desk.now));
+    desk.after(1).await;
+    let breaches = [("A", margin, Severity::Breach, false), ("B", margin, Severity::Breach, false)];
+    assert_eq!(short(&desk.stored(DAY).await), breaches);
+    // margins that nobody calculates any more say nothing about an alert
+    desk.newest_margins.send_replace(margins([0, 0], desk.now));
+    assert!(unsure(&desk.after(60).await));
+    desk.after(60).await;
+    assert_eq!(short(&desk.stored(DAY).await), breaches);
 }

@@ -162,6 +162,17 @@ How to describe the files and what the status page says about them:
 `day-cycle` checks every margin file and has `margin` keep it, packed, in the files volume with a row in
 `margin.day_file`. Core reads them when a load is finished.
 
+```mermaid
+flowchart LR
+  files([Margin files of the day]) -- load-day --> kept[(Files volume)]
+  kept -- at the end of a load --> basis[Files linked to the contracts]
+  book[Positions of every client] --> keeper[Keeper: twice a second, what has changed]
+  prices[Price table] --> keeper
+  basis --> keeper
+  keeper -- all margins at one moment --> readers[Limits, margin CODE]
+  keeper -- peaks, margins at the drawn moments --> db[(PostgreSQL)]
+```
+
 - **Linked once.** A `Basis` joins the files of a day to our contracts. A calculation then only looks numbers up. There are
   two: with the newest SPAN files for the live margin, with the first ones for the peak ([decision
   0040](decisions/0040-margin-file-of-the-peak.txt)).
@@ -172,10 +183,15 @@ How to describe the files and what the status page says about them:
   file that is missing ends the offset, never the margin.
 - **Kept up to date in one place.** `Live` has the margins of all clients and broker accounts. A change of positions, files
   or of a price that a margin follows from leads to a new calculation of just the clients concerned.
+- **One day at a time.** Positions, prices and files are used together only when they are of the same loaded day. After a
+  load they come one after the other, and the last margins stay until all three are there.
+- **Readers get finished margins.** `Margins` never changes and names its files. In the next one, the margins that did not
+  change are the same objects.
 - **Peaks and samples last.** The highest margin of each client is in `margin.peak`, and goes on after a restart. The
-  moments at which all margins are kept are drawn once a day; one that nobody took in time counts as missed.
+  moments at which all margins are kept are drawn once a day; one that nobody took in time counts as missed. Saving runs
+  beside the calculations and gives up after a few seconds, so a slow database never holds up a margin.
 - **Nothing counts as zero.** A contract without risk figures, rate or price is named in the result, and the margin is
-  marked as incomplete.
+  marked as incomplete. While the trades of an order system cannot be read, no margin counts as complete.
 
 ## Rules the build enforces
 

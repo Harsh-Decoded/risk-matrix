@@ -7,6 +7,7 @@ mod day;
 mod intake;
 mod left_out;
 mod limits;
+mod live_margins;
 mod load_day;
 mod margin_of;
 mod margins;
@@ -16,6 +17,7 @@ mod order_systems;
 mod positions;
 mod settings;
 mod show_alerts;
+mod show_margins;
 mod show_positions;
 mod show_prices;
 mod status;
@@ -85,9 +87,12 @@ enum Command {
         /// In the pcap format, as tcpdump writes it
         file: PathBuf,
     },
-    /// Show the margin of a list of positions step by step. The list comes in on the standard input, in the form of
-    /// docs/templates/positions.csv
+    /// Show the margin of a client or a broker account step by step, as it is now. Without a code: that of a list of
+    /// positions, which comes in on the standard input in the form of docs/templates/positions.csv
     Margin {
+        /// Of a client or a broker account
+        #[arg(conflicts_with_all = ["tomorrow", "first_file", "cross"])]
+        code: Option<String>,
         /// For the next trading day, without what expires today
         #[arg(long)]
         tomorrow: bool,
@@ -126,7 +131,10 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
             Ok(ended(migrate::run(&site).await))
         }
         Command::LoadDay { day, accept_doubtful } => load_day::run(&site, day, accept_doubtful).await,
-        Command::Margin { tomorrow, first_file, cross } => margin_of::run(&site, tomorrow, first_file, cross).await,
+        Command::Margin { code: Some(code), .. } => show_margins::print(&site, code).await,
+        Command::Margin { tomorrow, first_file, cross, code: None } => {
+            margin_of::run(&site, tomorrow, first_file, cross).await
+        }
         Command::Positions { code } => show_positions::print(&site, code).await,
         Command::LeftOut { day } => left_out::print(&site, day).await,
         Command::Alerts { day } => show_alerts::print(&site, day).await,

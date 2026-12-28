@@ -8,7 +8,8 @@ use kernel::Segment;
 use positions::{Kind, Live, TotalOf, Totals};
 use reference::{Funds, Snapshot};
 
-use crate::domain::client::{Checked, ClientFigures, HeldPosition, MarginInUse, OfUnderlying, Sums, check};
+use crate::application::margins::MarginsInUse;
+use crate::domain::client::{Checked, ClientFigures, HeldPosition, OfUnderlying, Sums, check};
 use crate::domain::limit::Limits;
 
 /// What the checks go by besides the positions.
@@ -30,17 +31,24 @@ pub struct Round {
     pub everybody: Option<HashSet<Arc<str>>>,
 }
 
-/// Checks the clients whose figures changed after the count of changes was `seen`, all of them when it is zero. The
-/// positions may have gone on to the next day since the basis was read.
-pub fn check_changed(live: &Live, basis: &Basis, seen: u64) -> Option<Round> {
+/// Checks the clients whose figures changed after the count of changes was `seen`, all of them when it is zero, and those
+/// with another margin than before. The positions may have gone on to the next day since the basis was read.
+pub fn check_changed(
+    live: &Live,
+    basis: &Basis,
+    seen: u64,
+    (before, margins): (&MarginsInUse, &MarginsInUse),
+) -> Option<Round> {
     if live.day() != basis.day {
         return None;
     }
     let changes = live.changes();
     // other positions were put in place of those that were counted before
-    let seen = if changes < seen { 0 } else { seen };
-    let checked = live.changed_since(seen).map(|(client, account)| {
-        let figures = figures(live, basis, client, None);
+    let seen = if changes < seen || margins.differ_for_everybody(before) { 0 } else { seen };
+    let moved: HashSet<&Arc<str>> = live.changed_since(seen).map(|(client, _)| client).collect();
+    let is_new = |client: &Arc<str>| moved.contains(client) || margins.differ_for(client, before);
+    let checked = live.changed_since(0).filter(|(client, _)| is_new(client)).map(|(client, account)| {
+        let figures = figures(live, basis, client, margins);
         let limits = basis.limits.of_client(client, account.map(|a| &**a));
         (Arc::clone(client), check(&figures, &limits))
     });
@@ -49,7 +57,7 @@ pub fn check_changed(live: &Live, basis: &Basis, seen: u64) -> Option<Round> {
     Some(Round { changes, clients, everybody })
 }
 
-fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, margin: Option<MarginInUse>) -> ClientFigures<'a> {
+fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, margins: &MarginsInUse) -> ClientFigures<'a> {
     let sums = |of: TotalOf| live.total(&of).map(sums).unwrap_or_default();
     let mut segments: BTreeMap<Segment, Sums> = BTreeMap::new();
     let mut open_interest: BTreeMap<i64, i64> = BTreeMap::new();
@@ -70,7 +78,7 @@ fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, margin: Opti
     ClientFigures {
         client: Arc::clone(client),
         funds: basis.funds.by_client.get(&**client).map(|f| f.total()),
-        margin,
+        margin: margins.of_client(client, !positions.is_empty()),
         total: sums(TotalOf::Client(Arc::clone(client))),
         segments: segments.into_iter().collect(),
         positions,
@@ -180,6 +188,11 @@ mod tests {
         market.take(Segment::NseFo, &news, ist::at(DAY, 10, 0));
     }
 
+    fn look(live: &Live, basis: &Basis, seen: u64) -> Option<Round> {
+        let margins = MarginsInUse::default();
+        check_changed(live, basis, seen, (&margins, &margins))
+    }
+
     fn codes(round: &Round) -> Vec<&str> {
         round.clients.iter().map(|(who, _)| &**who).collect()
     }
@@ -189,18 +202,18 @@ mod tests {
         // C0 holds the contracts 0 and 47, C1 the contracts 10 and 57
         let (mut live, market, mut basis) = desk(2, 100, 4);
         live.revalue(&market);
-        let first = check_changed(&live, &basis, 0).unwrap();
+        let first = look(&live, &basis, 0).unwrap();
         assert_eq!((codes(&first), first.everybody.as_ref().unwrap().len()), (vec!["C0", "C1"], 2));
         live.revalue(&market);
-        let nothing = check_changed(&live, &basis, first.changes).unwrap();
+        let nothing = look(&live, &basis, first.changes).unwrap();
         assert!(nothing.clients.is_empty() && nothing.everybody.is_none());
         price(&market, 57, dec!(20), 1);
         live.revalue(&market);
-        let second = check_changed(&live, &basis, first.changes).unwrap();
+        let second = look(&live, &basis, first.changes).unwrap();
         assert_eq!(codes(&second), ["C1"]);
         assert_eq!(second.clients[0].1.findings.len(), 1);
         basis.day = DAY.tomorrow().unwrap();
-        assert!(check_changed(&live, &basis, 0).is_none(), "the positions are of another day");
+        assert!(look(&live, &basis, 0).is_none(), "the positions are of another day");
     }
 
     /// For the real figure: cargo test --release -p limits --lib within -- --nocapture
@@ -218,7 +231,7 @@ mod tests {
             }
             let started = Instant::now();
             assert_eq!(live.revalue(&market), 50_000 / 20);
-            let found = check_changed(&live, &basis, seen).unwrap();
+            let found = look(&live, &basis, seen).unwrap();
             seen = found.changes;
             assert!(found.clients.len() > 100);
             for (who, checked) in found.clients {

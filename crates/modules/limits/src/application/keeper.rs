@@ -6,6 +6,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::{Check, State};
+use margin::Margins;
 use positions::Positions;
 use reference::Snapshot;
 use sqlx::{Connection, PgPool};
@@ -13,6 +14,7 @@ use tokio::sync::watch;
 use tokio::task::spawn_blocking;
 
 use crate::adapters::database;
+use crate::application::margins::MarginsInUse;
 use crate::application::round::{Basis, check_changed};
 use crate::domain::alert::Alert;
 use crate::domain::client::{Checked, Usage};
@@ -34,19 +36,31 @@ pub struct Standing {
 pub struct Keeper {
     db: PgPool,
     positions: Arc<Positions>,
+    margins: watch::Receiver<Option<Arc<Margins>>>,
     standing: watch::Sender<Option<Arc<Standing>>>,
     basis: Option<Arc<Basis>>,
     /// The positions' count of changes at the last checks.
     seen: u64,
+    /// The margins at the last checks.
+    compared: MarginsInUse,
     tracker: Tracker,
     /// Alerts that the database does not have as they are now.
     to_store: ToStore,
 }
 
 impl Keeper {
-    pub fn new(db: PgPool, positions: Arc<Positions>) -> Self {
-        let (tracker, to_store) = (Tracker::default(), BTreeMap::new());
-        Self { db, positions, standing: watch::Sender::new(None), basis: None, seen: 0, tracker, to_store }
+    pub fn new(db: PgPool, positions: Arc<Positions>, margins: watch::Receiver<Option<Arc<Margins>>>) -> Self {
+        Self {
+            db,
+            positions,
+            margins,
+            standing: watch::Sender::new(None),
+            basis: None,
+            seen: 0,
+            compared: MarginsInUse::default(),
+            tracker: Tracker::default(),
+            to_store: BTreeMap::new(),
+        }
     }
 
     /// `None` until the first checks of the day.
@@ -112,7 +126,10 @@ impl Keeper {
     async fn check(&mut self, basis: &Arc<Basis>, now: Timestamp) {
         let (day, positions, seen) = (basis.day, Arc::clone(&self.positions), self.seen);
         let basis = Arc::clone(basis);
-        let work = move || positions.read(|live| check_changed(live, &basis, seen));
+        let before = std::mem::take(&mut self.compared);
+        let margins = MarginsInUse::new(self.margins.borrow().clone(), day, now);
+        self.compared = margins.clone();
+        let work = move || positions.read(|live| check_changed(live, &basis, seen, (&before, &margins)));
         // a check that panics must not end quietly
         let Some(round) = spawn_blocking(work).await.expect("the limits can be checked").flatten() else {
             return;
