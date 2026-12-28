@@ -1,6 +1,6 @@
 [package]
 name = "market-data"
-description = "Market data module: exchange feeds, later prices, IV and Greeks"
+description = "Market data module: exchange feeds, latest prices, volatility and Greeks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,10 @@ workspace = true
 
 [dependencies]
 kernel.workspace = true
+reference.workspace = true
+jiff.workspace = true
+rust_decimal.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true

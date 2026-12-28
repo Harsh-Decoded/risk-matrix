@@ -58,7 +58,7 @@ A backup container follows with phase 7.
 | reference | Trading day, exchanges, contracts, underlyings, closing prices, clients, funds | nothing |
 | notices | Notifications and health | nothing |
 | access | Users, roles, settings, saved layouts, audit | reference |
-| market-data | Feeds, latest prices, IV and Greeks | reference |
+| market-data | Exchange lines, newest prices, volatility and Greeks | reference |
 | trades | OMS sources, client mapping, duplicate checks | reference, notices |
 | positions | Live book, valuation, MTM, client totals | reference, market-data, trades |
 | margin | SPAN, exposure, VaR, cross and peak margin | reference, market-data, positions |

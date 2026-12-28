@@ -1,0 +1,82 @@
+FEATURE BRIEF: PHASE 2, PRICES, VOLATILITY AND GREEKS
+Tracker id: P-2 | Risk level: R3 | Size: large | Approved by the owner on 2026-12-28, with its nine choices (decision 0020)
+
+WHAT THE USER GETS
+- The newest price of every contract in all six segments, in the memory of the calculation program. Positions, margin and
+  limits read it.
+- Volatility, delta, gamma, theta, vega and a theoretical price for the options somebody asks for, renewed once a second.
+- On the status page, for each segment: receiving, waiting or failed, lost packets, messages that could not be read.
+- show-prices NIFTY 2026-12-29 prints what the calculation program holds for a name and an expiry.
+- check-recording FILE reads a recording of an exchange line and compares the result with the loaded closing prices.
+There is no new screen.
+
+CHOICES
+C1  Options expire at 15:30 on NSE and BSE, at 12:30 in NSE currency, and at the evening close on MCX. Greeks and scenarios
+    use the same moment.
+C2  An option is measured against the future with the same expiry. Weekly index options have none, so they use the index
+    moved towards the next future, in proportion to the days.
+C3  No interest rate: the price of the future already contains it.
+C4  An option's volatility comes from its own last trade and stays until its next trade. Not traded today: from yesterday's
+    close. Neither works: the at-the-money volatility of the same expiry. The figure says which of the three it is.
+C5  The theoretical price of an option uses that same volatility.
+C6  During trading hours, a segment without any packet for 30 seconds counts as failed.
+C7  One new library, quick-xml (MIT), for MCX's message list, which is XML. The margin phase needs it for SPAN files.
+C8  Logs as under LOGS.
+C9  A bot opens one pull request a week with newer library versions. Nothing is merged without the owner.
+
+RULES: PRICES
+R1  A zero price means "no price". It is never stored as a price.
+R2  Below zero is a real price on MCX only. Such a contract gets no volatility and no Greeks.
+R3  An older trade never replaces a newer one.
+R4  A price says whether the contract traded today. Exchanges also send the last price of contracts that have not traded for
+    days.
+R5  The official close is kept apart from the last trade.
+R6  An underlying has a current price too: the index value, the cash share, or the nearest future of a commodity or currency.
+R7  When a newer day is loaded, today's prices move over to it by the permanent contract number.
+
+RULES: VOLATILITY AND GREEKS
+R8  They are calculated only for options that somebody asked for.
+R9  Theta is per calendar day, vega per volatility point, delta per unit.
+R10 An option at or after its expiry moment has no volatility. Its delta is 1, -1 or 0.
+R11 A price that no volatility can explain, such as one below the option's exercise value, does not produce a figure. The
+    next source of C4 is used.
+
+TRADING HOURS (India time)
+NSE and BSE cash 09:15 to 15:30. NSE and BSE F&O 09:15 to 15:45, contracts expiring that day to 15:30. NSE currency 09:00 to
+17:00, expiring contracts to 12:30. MCX 09:00 to 23:30, and to 23:55 while the USA is on winter time; farm goods to 17:00 or
+21:00. Closed mornings and evenings of MCX come from the holiday list.
+
+WHEN SOMETHING GOES WRONG
+E1  A message cannot be read: only that message is skipped, and it is counted.
+E2  An unknown kind of message: counted, and reading goes on.
+E3  Prices for contracts that the loaded day does not have: counted. Many of them mean that the day is old or wrong, and the
+    status page says so.
+E4  Packets are lost: counted. The next message for a contract corrects its price.
+E5  A line is silent for 30 seconds in trading hours: failed, with the time since the last packet.
+E6  MCX's message list is missing on the server: only MCX fails, and the status names the file.
+E7  An underlying has no price: its options have no Greeks, and the reason is given.
+E8  The calculation program restarts: it reads today's prices from its last save, at most ten seconds old. A save of another
+    day is not used.
+E9  The save cannot be written: the program goes on, and the status page shows it.
+
+LOGS (standard 8.0)
+JSON on the server and readable text while developing, one line for each event, with tracing. Every line has the time in
+UTC, level, program, version, environment, trace number, event name and a sentence. Docker keeps 200 MB for each program and
+deletes the oldest first; no outside service. The level is a setting and applies after a restart of that program. A trace
+number goes with every command, file load and request, from program to program. The record of who changed what is a table
+that can only be added to; it comes with sign-in and rights in phase 6, and until then day_cycle.input_file records every
+load. No passwords, no client names, PANs with their last four characters only. Read with docker compose logs. Alerts come
+from the status checks. A program goes on when logs cannot be written; a change whose audit record cannot be written is
+refused.
+
+OUT OF SCOPE
+The exchange's own delta and scenario prices (phase 5), a history of every trade, market depth, screens (phase 6), trading
+sessions on a weekend (K-3).
+
+ACCEPTANCE
+A1  Made-up packets of every message type are read correctly, and damaged ones never stop the program.
+A2  Volatility and Greeks match a textbook example (Hull) and the worked examples of C1 and C2.
+A3  100,000 price changes a second are taken in without a loss. The Greeks of 5,000 options take less than 50 milliseconds.
+A4  After a restart the prices are back.
+A5  Every rule above has a test.
+A6  One recorded session for each segment matches the exchange's closing prices. Waits for the Linux server (Q-20).

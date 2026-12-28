@@ -7,12 +7,14 @@ Q-1  | 2026-12-28 | One real trading day's exchange files, as downloaded | - | o
        cannot be reached from the agent's machine | - | - | -
 Q-2  | 2026-12-28 | How long must trades, margins, alerts and the audit record be kept by law? | - | open, needed before the
        clean-up job of phase 7 | kept until answered | - | 0004
-Q-3  | not yet | How are logs written, kept and read (standard 8.0)? | a proposal comes with the brief of phase 2 | to be
-       asked | - | - | -
-Q-4  | not yet | May a bot open a pull request each week for newer libraries (standard 7.4)? | yes; no, by hand | to be asked
-       with the brief of phase 2; first check that it works with SHA-256 commit ids | - | - | -
+Q-20 | 2026-12-28 | One recorded session of every exchange line, with the closing prices of that day | - | open, blocks
+       P-2.10; needs the Linux server | - | - | -
 
 ANSWERED
+Q-3  | 2026-12-28 | How are logs written, kept and read (standard 8.0)? | choice C8 of the brief of phase 2; an outside log
+       service | answered | as proposed | 2026-12-28 | 0020
+Q-4  | 2026-12-28 | May a bot open a pull request each week for newer libraries (standard 7.4)? | yes; no, by hand |
+       answered | yes, and only the owner merges | 2026-12-28 | 0020
 Q-5  | 2026-12-28 | Keep this repository public? | - | answered | keep it public | 2026-12-28 | 0003
 Q-6  | 2026-12-28 | Import clients, limits, rules and users once from the system in use today? | one import; enter them again |
        answered | enter them again | 2026-12-28 | 0001

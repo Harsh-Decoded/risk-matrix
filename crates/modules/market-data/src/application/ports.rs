@@ -1,9 +1,12 @@
-//! What the feeds need from the network. Tests bring their own.
+//! What the feeds need from outside. Tests bring their own.
 
 use std::collections::HashMap;
 use std::io;
 
+use kernel::Segment;
+
 use crate::domain::feed_address::FeedAddress;
+use crate::domain::news::Reading;
 
 pub trait FeedNetwork: Send + Sync {
     fn open(&self, address: &FeedAddress) -> io::Result<Box<dyn PacketSource>>;
@@ -21,4 +24,15 @@ pub trait PacketSource: Send {
     fn buffer_wanted(&self) -> usize;
 
     fn buffer_granted(&self) -> usize;
+}
+
+/// Reads the packets of one line. Some exchanges refer to earlier packets, so every line has a reader of its own.
+pub trait PacketReader: Send {
+    /// Adds what the packet says to `out`. Damage is counted there and never ends the reading of later packets.
+    fn read(&mut self, packet: &[u8], out: &mut Reading);
+}
+
+pub trait PacketFormats: Send + Sync {
+    /// `Err` holds the reason in words.
+    fn reader(&self, segment: Segment) -> Result<Box<dyn PacketReader>, String>;
 }
