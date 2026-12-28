@@ -8,7 +8,7 @@ if [ ! -e .env ]; then
     cp .env.example .env
     echo "created deploy/.env: fill in the feeds and folders"
 fi
-mkdir -p shares
+mkdir -p shares/day-files
 
 # Only the owner can enter the folder. The files inside must be readable for the containers' own users.
 mkdir -p -m 700 secrets

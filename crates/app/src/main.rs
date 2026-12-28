@@ -2,7 +2,9 @@
 
 mod brand;
 mod core;
+mod day;
 mod intake;
+mod load_day;
 mod migrate;
 mod node;
 mod settings;
@@ -12,6 +14,7 @@ mod web;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use jiff::civil::Date;
 use platform::{logging, stop};
 
 use crate::node::Role;
@@ -32,6 +35,14 @@ enum Command {
     Intake,
     /// The screens
     Web,
+    /// Load the files of a trading day and show what became of each
+    LoadDay {
+        /// The trading day, such as 2026-12-29
+        day: Date,
+        /// Load files that are much shorter than the last ones or have many lines that cannot be read
+        #[arg(long)]
+        accept_doubtful: bool,
+    },
     /// Bring the database schema up to date, then end
     Migrate,
     /// Show how the programs are doing, all of them or one
@@ -57,6 +68,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
         Command::Status { role } => return Ok(status::print(&site, role).await),
         Command::Healthy { role } => return Ok(status::healthy(&site, role).await),
+        Command::LoadDay { day, accept_doubtful } => return load_day::run(&site, day, accept_doubtful).await,
         _ => {}
     }
     logging::start(site.log_json);
@@ -69,7 +81,9 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Core => core::run(&site, stop).await?,
         Command::Intake => intake::run(&site, stop).await?,
         Command::Web => web::run(&site, stop).await?,
-        Command::Migrate | Command::Status { .. } | Command::Healthy { .. } => unreachable!("handled above"),
+        Command::Migrate | Command::Status { .. } | Command::Healthy { .. } | Command::LoadDay { .. } => {
+            unreachable!("handled above")
+        }
     }
     tracing::info!("stopped");
     Ok(ExitCode::SUCCESS)

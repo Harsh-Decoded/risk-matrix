@@ -5,9 +5,12 @@ Docker containers on a Linux server.
 
 ## Where it stands
 
-Phase 0 of 8, the foundation. All containers start, watch each other and recover from faults. The price receivers join
-the exchange feeds and count what arrives; they do not read prices yet. Receiving real prices from NSE, BSE and MCX is
-not tried yet, because it needs the Linux server.
+Phase 1 of 8, the day snapshot. One command loads a trading day for six segments: contracts, closing prices, holidays
+and clients. Core holds the finished day in memory. It is tested with made-up files only; a real day follows.
+
+All containers start, watch each other and recover from faults. The price receivers join the exchange feeds and count
+what arrives; they do not read prices yet. Receiving real prices from NSE, BSE and MCX is not tried yet, because it
+needs the Linux server.
 
 ## Start it
 
@@ -21,12 +24,13 @@ docker compose up -d --build
 docker compose exec web app status
 ```
 
-The status page is on <http://127.0.0.1:8080>. Preparing a real server: [docs/server.md](docs/server.md).
+The status page is on <http://127.0.0.1:8080>. Loading a trading day: [docs/loading-a-day.md](docs/loading-a-day.md).
+Preparing a real server: [docs/server.md](docs/server.md).
 
 ## Work on it
 
 ```sh
-scripts/check.sh                # format, lints, tests, module rules
+scripts/check.sh                # format, lints, tests, module rules; needs Docker for a test database
 docker build -f deploy/Dockerfile -t app:local . && scripts/smoke.sh
 ```
 

@@ -81,26 +81,27 @@ pub(super) async fn set_state(
 }
 
 /// The last step of a load. Until it is done, the running programs keep what they have.
-pub async fn finish_day(
-    db: &mut PgConnection,
-    date: Date,
-    states: &[(Segment, DayState)],
-    clients_changed: bool,
-) -> Result<(), StoreError> {
+pub async fn finish_day(db: &mut PgConnection, date: Date, states: &[(Segment, DayState)]) -> Result<(), StoreError> {
     for (segment, state) in states {
         set_state(db, *segment, date, *state).await?;
     }
-    sqlx::query(
-        "UPDATE reference.data_version SET version = version + 1, updated_at = now()
-         WHERE kind = 'day' OR (kind = 'clients' AND $1)",
-    )
-    .bind(clients_changed)
-    .execute(db)
-    .await?;
+    sqlx::query("UPDATE reference.data_version SET version = version + 1, updated_at = now()").execute(db).await?;
     Ok(())
+}
+
+/// Whether the contracts of `date` are loaded.
+pub async fn has_contracts(db: &mut PgConnection, segment: Segment, date: Date) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM reference.trading_day WHERE segment = $1::reference.segment AND date = $2::date
+                        AND state IN ('ready', 'ready_with_gaps'))",
+    )
+    .bind(segment.code())
+    .bind(date.to_string())
+    .fetch_one(db)
+    .await
 }
 
 /// Grows with every finished load.
 pub async fn data_version(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar("SELECT sum(version)::bigint FROM reference.data_version").fetch_one(db).await
+    sqlx::query_scalar("SELECT version FROM reference.data_version").fetch_one(db).await
 }

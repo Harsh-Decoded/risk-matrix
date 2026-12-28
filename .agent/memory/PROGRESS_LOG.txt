@@ -1,5 +1,17 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (day snapshot)   TASKS: P-1.1 to P-1.6
+DONE: load-day loads a trading day for six segments, and core holds the finished day in memory. Every rule and every error
+  case of the brief has a test; those that need PostgreSQL run in scripts/check.sh. Measured with 260 000 made-up
+  contracts and as many closing prices: 13 seconds to load, under 4 seconds more until core has it.
+IN PROGRESS: nothing.
+NEXT STEP: P-1.7, one real day, as soon as the files of Q-1 are there. Compare the counts of each file with a separate count.
+BLOCKERS / WAITING ON: Q-1.
+DECISIONS MADE: none new.
+NOTES: Choices made while building: an option that expires closes at its value in the money; clients that are missing in a
+  new list stay as they are; two series of a share are two contracts with one underlying; a share is the same contract
+  when two of name, token and ISIN stay.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (day snapshot)   TASKS: P-1.0
 DONE: The product's name stands in brand/ only, with a test that keeps it so. The engineering standard, this memory folder,
   the approved brief of phase 1 and decisions 0001 to 0008 are in the repository.

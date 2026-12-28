@@ -4,3 +4,7 @@ ID | WHAT | IMPACT | WORKAROUND | OWNER
 
 K-1 | The Linux server does not exist yet, so no real exchange price has been received | faults that only a real line shows
       are still possible | test packets in scripts/smoke.sh | the owner provides the server
+K-2 | The day snapshot has only been tested with made-up files | a column or value that only a real file has can make it be
+      refused, or counted as a bad line | the result of load-day names every line it leaves out | Q-1
+K-3 | A trading session on a weekend cannot be loaded | on such a day the segment counts as closed | none; needs a way to
+      enter special sessions, planned with the calendar page of phase 6 | agent

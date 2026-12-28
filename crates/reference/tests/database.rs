@@ -52,7 +52,7 @@ fn close(line: &ContractLine, on: Date, close: Option<Decimal>) -> ClosingLine {
 async fn load(pool: &PgPool, segment: Segment, day: Date, lines: &[ContractLine]) -> ContractsStored {
     let mut tx = pool.begin().await.unwrap();
     let stored = store_contracts(&mut tx, segment, day, lines).await.unwrap();
-    finish_day(&mut tx, day, &[(segment, DayState::Ready)], false).await.unwrap();
+    finish_day(&mut tx, day, &[(segment, DayState::Ready)]).await.unwrap();
     tx.commit().await.unwrap();
     stored
 }

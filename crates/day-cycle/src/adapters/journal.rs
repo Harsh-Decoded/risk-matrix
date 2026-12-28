@@ -1,0 +1,91 @@
+//! The record of every file that was loaded or refused.
+
+use jiff::civil::Date;
+use sqlx::PgConnection;
+
+use crate::domain::acceptance::Size;
+use crate::domain::input::Input;
+
+pub struct Entry<'a> {
+    pub day: Date,
+    pub input: Input,
+    pub file_name: &'a str,
+    pub hash: &'a str,
+    pub size: Size,
+    /// How many lines were loaded, or `None` when the file was refused.
+    pub loaded: Option<usize>,
+    pub remarks: &'a [String],
+}
+
+fn to_i64(count: usize) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+pub async fn add(db: &mut PgConnection, e: Entry<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO day_cycle.input_file (trading_day, input, file_name, content_hash, result, lines, loaded, remarks)
+         VALUES ($1::date, $2, $3, $4, $5::day_cycle.load_result, $6, $7, $8)",
+    )
+    .bind(e.day.to_string())
+    .bind(e.input.code())
+    .bind(e.file_name)
+    .bind(e.hash)
+    .bind(if e.loaded.is_some() { "loaded" } else { "refused" })
+    .bind(to_i64(e.size.lines))
+    .bind(to_i64(e.loaded.unwrap_or(0)))
+    .bind(e.remarks)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The hash of the file that is in use: for a standing list the last one of this name, otherwise the last one that was
+/// loaded for `day`.
+pub async fn hash_in_use(
+    db: &mut PgConnection,
+    input: Input,
+    day: Date,
+    file_name: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT content_hash FROM day_cycle.input_file
+         WHERE input = $1 AND result = 'loaded' AND CASE WHEN $2 THEN file_name = $3 ELSE trading_day = $4::date END
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(input.code())
+    .bind(input.is_standing())
+    .bind(file_name)
+    .bind(day.to_string())
+    .fetch_optional(db)
+    .await
+}
+
+/// How many lines the last loaded file had.
+pub async fn last_lines(db: &mut PgConnection, input: Input) -> Result<Option<usize>, sqlx::Error> {
+    let lines: Option<i64> = sqlx::query_scalar(
+        "SELECT lines FROM day_cycle.input_file WHERE input = $1 AND result = 'loaded' ORDER BY id DESC LIMIT 1",
+    )
+    .bind(input.code())
+    .fetch_optional(db)
+    .await?;
+    Ok(lines.and_then(|l| usize::try_from(l).ok()))
+}
+
+/// The latest earlier day for which the very same file was loaded.
+pub async fn earlier_day_of(
+    db: &mut PgConnection,
+    input: Input,
+    day: Date,
+    hash: &str,
+) -> Result<Option<Date>, sqlx::Error> {
+    let date: Option<String> = sqlx::query_scalar(
+        "SELECT max(trading_day)::text FROM day_cycle.input_file
+         WHERE input = $1 AND result = 'loaded' AND content_hash = $2 AND trading_day < $3::date",
+    )
+    .bind(input.code())
+    .bind(hash)
+    .bind(day.to_string())
+    .fetch_one(db)
+    .await?;
+    date.map(|d| d.parse().map_err(|_| sqlx::Error::Decode("a date of the database cannot be read".into()))).transpose()
+}

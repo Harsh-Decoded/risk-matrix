@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
-mkdir -p "$work/shares/backoffice" "$work/shares/oms-1"
+mkdir -p "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24"
 printf owner-smoke > "$work/db_owner_password"
 printf app-smoke > "$work/db_app_password"
 chmod 755 "$work"
@@ -91,6 +91,15 @@ for role in core intake web; do
     done
 done
 curl -fsS http://127.0.0.1:18080/ | grep -q "NSE F&amp;O prices"
+
+step "a trading day is loaded and reaches core"
+cat > "$work/shares/day-files/2026-12-24/NSE_FO_contract_24122026.csv" <<E
+FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl
+100,1,FUTIDX,NIFTY,1483021800,-1,XX,65,5
+E
+refuses "NSE F&O .*ready with gaps: the closing prices of 23 Dec 2026 are missing" \
+    compose exec -T intake app load-day 2026-12-24
+expect web core "NSE F&O day .*24 Dec 2026, 1 contracts"
 
 step "updating the database again changes nothing"
 compose run --rm --no-deps migrate >/dev/null 2>&1

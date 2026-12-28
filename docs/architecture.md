@@ -21,7 +21,7 @@ A backup container follows with phase 7.
 
 | Module | Owns | May use |
 |---|---|---|
-| reference | Trading day, exchanges, contracts, underlyings, clients, funds | nothing |
+| reference | Trading day, exchanges, contracts, underlyings, closing prices, clients, funds | nothing |
 | notices | Notifications and health | nothing |
 | access | Users, roles, settings, saved layouts, audit | reference |
 | market-data | Feeds, latest prices, IV and Greeks | reference |
@@ -32,17 +32,32 @@ A backup container follows with phase 7.
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-Only market-data has code so far. A module gets its crate, `crates/<module>`, when its phase starts.
+reference, market-data and day-cycle have code so far. A module gets its crate, `crates/<module>`, when its phase starts.
 
 Inside a module:
 
 - `domain/` holds the calculations. They are pure: no files, network, database or clock. The time is an argument.
-- `ports.rs` says what the module needs from outside, as traits.
-- `adapters/` holds the real implementations of the ports.
+- `ports.rs` says what the module needs from outside, as traits, where tests need a stand-in: an exchange line, for
+  example. The database has no trait, because its tests run against a real PostgreSQL.
+- `adapters/` holds what talks to the outside: the implementations of the ports, files and the module's own tables.
 - `lib.rs` exports the public interface. Other modules see nothing else.
 
 Around the modules stand `kernel` (words every module shares), `platform` (what a program needs to run in a container),
 `rpc` (questions between the programs) and `app` (the program itself, which only wires things together).
+
+## The trading day
+
+`day-cycle` reads the files of a day and `reference` stores what is in them. Each file is one database transaction
+together with its entry in `day_cycle.input_file`, so a load can stop anywhere and be started again.
+
+- **A contract has one number for ever.** The exchange's token only says which contract it is on one day. Futures and
+  options are recognised by name, expiry, strike and side; shares by at least two of name, token and ISIN.
+- **What the exchange can change has versions.** `contract_version` keeps token, lot, multiplier and tick with the first
+  and last day they applied. The open version has no last day.
+- **One underlying for all exchanges.** Shares join by ISIN, everything else by its symbol.
+- **One way to count money.** A gain is price change × quantity × multiplier in every segment, in rupees.
+- **Core reads a finished day at once.** The last step of a load raises `reference.data_version`. Core looks at it every
+  two seconds and reads the whole day in one database snapshot, so it never sees half a load.
 
 ## Rules the build enforces
 

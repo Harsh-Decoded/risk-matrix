@@ -20,17 +20,20 @@ platform = { path = "crates/platform" }
 rpc = { path = "crates/rpc" }
 market-data = { path = "crates/market-data" }
 reference = { path = "crates/reference" }
+day-cycle = { path = "crates/day-cycle" }
 
 anyhow = "1.0.104"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 clap = { version = "=4.6.9", features = ["derive"] }
 csv = "1.4.0"
+flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 prost = "0.14.6"
 protox = "0.10.0"
 rust_decimal = { version = "1.43.0", features = ["macros"] }
 serde_json = "1.0.157"
+sha2 = "0.11.1"
 socket2 = { version = "0.6.5", features = ["all"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "rust_decimal"] }
 thiserror = "2.0.21"
@@ -42,6 +45,7 @@ tonic-prost-build = "0.14.9"
 tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
 lto = "thin"

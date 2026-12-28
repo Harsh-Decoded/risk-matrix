@@ -82,3 +82,25 @@ pub async fn store_index_closes(
     .await?;
     Ok(())
 }
+
+pub async fn has_closing_prices(db: &mut PgConnection, segment: Segment, date: Date) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM reference.daily_close d JOIN reference.contract c ON c.id = d.contract_id
+                        WHERE d.trade_date = $2::date AND c.segment = $1::reference.segment)",
+    )
+    .bind(segment.code())
+    .bind(date.to_string())
+    .fetch_one(db)
+    .await
+}
+
+pub async fn has_index_closes(db: &mut PgConnection, exchange: Exchange, date: Date) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM reference.index_close
+                        WHERE trade_date = $1::date AND exchange = $2::reference.exchange)",
+    )
+    .bind(date.to_string())
+    .bind(exchange.code())
+    .fetch_one(db)
+    .await
+}

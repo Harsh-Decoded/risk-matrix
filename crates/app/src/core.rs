@@ -1,4 +1,4 @@
-//! Core: prices now; positions, margins and limits as their phases are built.
+//! Core: the trading day and prices now; positions, margins and limits as their phases are built.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,6 +11,7 @@ use platform::folders::check_writable;
 use platform::main_loop;
 use platform::stop::Stop;
 
+use crate::day;
 use crate::node::{self, Role};
 use crate::settings::Installation;
 
@@ -20,6 +21,7 @@ const HANGS_AFTER: Duration = Duration::from_secs(30);
 pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let board = Arc::new(Board::default());
     let answers = node::start(site, Role::Core, Arc::clone(&board), stop.clone())?;
+    day::watch(site, Arc::clone(&board))?;
     let no_feeds = site.feeds.is_empty();
     let mut feeds = Feeds::start(Arc::new(Multicast), site.feeds.clone());
     let state = site.paths.state();
