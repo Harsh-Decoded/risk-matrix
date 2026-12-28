@@ -491,6 +491,8 @@ mod tests {
                 "Tomorrow 13500.00 without what expires today",
                 "Highest today 13500.00 at 12:00:00",
                 "NSE F&O 13500.00 at 12:00:00, with made up",
+                "Each position alone",
+                "13500.00 NSE F&O ALPHA 28 Jan 2027 future",
             ],
         );
         has(

@@ -187,6 +187,13 @@ pub fn margin(basis: &Basis, on: On, positions: impl IntoIterator<Item = (i64, i
     Margin { segments, missing }
 }
 
+/// What a position would need if it were the only one, so without what the others offset. A bought option needs nothing.
+/// `None` when something it follows from is missing.
+pub fn margin_alone(basis: &Basis, position: (i64, i64), prices: &impl Prices) -> Option<Decimal> {
+    let alone = margin(basis, On::Today, [position], prices);
+    alone.missing.is_empty().then(|| alone.total())
+}
+
 fn entry(underlyings: &mut Underlyings, underlying: i64) -> &mut UnderlyingMargin {
     underlyings.entry(underlying).or_insert_with(|| UnderlyingMargin { underlying, ..Default::default() })
 }
@@ -381,6 +388,27 @@ mod tests {
         day.future(Segment::NseFo, "ALPHA", JAN);
         let bse = day.future(Segment::BseFo, "ALPHA", JAN);
         assert_eq!(one(&today(&day, &[(bse, 100)])).parts.exposure, dec!(3500));
+    }
+
+    #[test]
+    fn r16_a_position_alone_offsets_nothing() {
+        let mut day = Day::new(MONDAY);
+        let near = day.future(Segment::NseFo, "ALPHA", JAN);
+        let far = day.future(Segment::NseFo, "ALPHA", FEB);
+        let bought = day.option(Segment::NseFo, "ALPHA", JAN, Call, dec!(900));
+        let share = day.share("ALPHA", Some(dec!(12.5)));
+        let oil = day.commodity("OIL", JAN, dec!(100), dec!(4200));
+        let (without_risk, without_rate) = (day.future(Segment::NseFo, "BETA", JAN), day.share("GAMMA", None));
+        day.leave_out_of_the_file(without_risk);
+        let basis = day.basis();
+        let alone = |position| margin_alone(&basis, position, &SharePrice(dec!(1000)));
+        // SPAN and exposure of a hundred
+        assert_eq!((alone((near, 100)), alone((far, -100))), (Some(dec!(13500)), Some(dec!(13500))));
+        assert!(today(&day, &[(near, 100), (far, -100)]).total() < dec!(13500));
+        assert_eq!(alone((bought, 100)), Some(dec!(0)));
+        assert_eq!(alone((share, -40)), Some(dec!(5000)));
+        assert_eq!(alone((oil, 1)), Some(dec!(10200)), "with what MCX adds, and without its delivery margin");
+        assert_eq!((alone((without_risk, 1)), alone((without_rate, 1))), (None, None));
     }
 
     #[test]

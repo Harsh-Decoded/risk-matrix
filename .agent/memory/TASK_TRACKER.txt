@@ -46,6 +46,7 @@ P-4.4 | Broker accounts, tomorrow's margin, peaks and samples | done | agent | 2
 P-4.5 | Live positions and prices | done | agent | 2026-12-28 | 2026-12-28 | application/keeper.rs, margins.rs; crates/app/src/live_margins.rs
 P-4.6 | Cross margin | done | agent | 2026-12-28 | 2026-12-28 | domain/cross.rs; decision 0043
 P-4.7 | One real day of margin files and a clearing statement | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-40
+P-4.8 | Margin of each position alone | done | agent | 2026-12-28 | 2026-12-28 | domain/margin.rs, live.rs; decision 0044
 P-5   | Limits and alerts | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
 P-6   | Screens | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief and pictures
 P-7   | Day cycle, downloads, reports, backup | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief; own closing

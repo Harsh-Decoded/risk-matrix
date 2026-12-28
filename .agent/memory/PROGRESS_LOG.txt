@@ -1,5 +1,14 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (margin)   TASKS: P-4.8
+DONE: ClientMargin.alone has the margin that each position would need as the only one, for the screens. app margin CODE
+  prints it below the client's margin. All margins of 50,000 positions are new in 0.16 seconds on the release build.
+IN PROGRESS: nothing.
+NEXT STEP: P-4.7 as soon as Q-40 is answered.
+BLOCKERS / WAITING ON: Q-40.
+DECISIONS MADE: 0044.
+NOTES: Docker can be started by hand on the agent's machine with dockerd; scripts/smoke.sh then runs there before a push.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (margin)   TASKS: P-4.5
 DONE: Core joins positions, prices and margin files and keeps the margins of all clients and broker accounts, twice a second.
   It saves peaks and samples, also when it is stopped, and app margin CODE prints a live margin with every step. A trade in
