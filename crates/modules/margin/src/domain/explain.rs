@@ -1,5 +1,6 @@
 //! A margin step by step, for a person who wants to follow it.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use kernel::Segment;
@@ -26,6 +27,21 @@ pub fn explain(margin: &Margin, basis: &Basis, on: On, day: &Snapshot) -> String
         for missing in &margin.missing {
             let name = contract_name(day, missing.contract);
             let _ = writeln!(out, "  {name}: {}", missing.what.in_words());
+        }
+    }
+    out
+}
+
+/// What each position would need alone, by contract.
+pub fn explain_alone(alone: &BTreeMap<i64, Option<Decimal>>, day: &Snapshot) -> String {
+    let mut out = String::from("Each position alone\n");
+    for (contract, margin) in alone {
+        let name = contract_name(day, *contract);
+        match margin {
+            Some(margin) => line(&mut out, 2, "", *margin, &name),
+            None => {
+                let _ = writeln!(out, "  {:>40}  {name}", "not known");
+            }
         }
     }
     out
@@ -107,7 +123,7 @@ fn steps(span: &Span) -> String {
     steps
 }
 
-fn line(out: &mut String, indent: usize, what: &str, amount: Decimal, note: &str) {
+pub fn line(out: &mut String, indent: usize, what: &str, amount: Decimal, note: &str) {
     let width = 24 - indent;
     let text = format!("{:indent$}{what:<width$}{:>18}  {note}", "", rupees(amount));
     out.push_str(text.trim_end());

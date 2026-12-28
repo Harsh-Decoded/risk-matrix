@@ -87,6 +87,15 @@ the column `cross_margin` of `broker-accounts.csv` get cross margin. When a shar
 the file, that index offsets nothing against its shares, and `app status core` names the share. It also names the indices
 that are not known. When one of them has futures, add its name to `other-names.csv`.
 
+### The margin of a client
+
+```sh
+docker compose exec core app margin C1             # a client or a broker account, as it is now
+```
+
+It prints every step with the files, the margin of tomorrow and the highest one of the day. What makes a margin
+incomplete stands below it. `app status core` counts the clients whose margin is not complete.
+
 ### The margin of a list of positions
 
 ```sh

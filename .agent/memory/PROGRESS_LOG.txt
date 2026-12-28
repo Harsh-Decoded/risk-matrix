@@ -1,5 +1,25 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (margin)   TASKS: P-4.8
+DONE: ClientMargin.alone has the margin that each position would need as the only one, for the screens. app margin CODE
+  prints it below the client's margin. All margins of 50,000 positions are new in 0.16 seconds on the release build.
+IN PROGRESS: nothing.
+NEXT STEP: P-4.7 as soon as Q-40 is answered.
+BLOCKERS / WAITING ON: Q-40.
+DECISIONS MADE: 0044.
+NOTES: Docker can be started by hand on the agent's machine with dockerd; scripts/smoke.sh then runs there before a push.
+
+DATE: 2026-12-28   AGENT/PERSON: agent (margin)   TASKS: P-4.5
+DONE: Core joins positions, prices and margin files and keeps the margins of all clients and broker accounts, twice a second.
+  It saves peaks and samples, also when it is stopped, and app margin CODE prints a live margin with every step. A trade in
+  an order system's file reached the margin in 0.3 to 0.8 seconds. Every rule and fault of the brief has a test; A3 is open.
+IN PROGRESS: nothing.
+NEXT STEP: P-4.7 as soon as Q-40 is answered: compare one real day with the clearing corporation's figures.
+BLOCKERS / WAITING ON: Q-40, a real day of margin files and a clearing statement.
+DECISIONS MADE: none new.
+NOTES: Other modules read margin::Margins from the watch channel in core. A client whose margin did not change has the same
+  object in it as before.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (positions)   TASKS: P-3.7, P-3.8
 DONE: Only a real correction restates a client, so a peak margin survives a restart or a new client list. A source whose file
   cannot be read after its segment opened stands in Book::missing_sources, on the status page and above the output of

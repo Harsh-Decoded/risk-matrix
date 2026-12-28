@@ -47,9 +47,17 @@ async fn r13_the_moments_of_a_day_are_drawn_once_and_each_is_taken_once(pool: Pg
     let mut db = pool.acquire().await.unwrap();
     let sample = |number, kind, minute| Sample { number, kind, at: at(minute), taken_at: None };
     let planned = [sample(1, SampleKind::Random, 30), sample(2, SampleKind::Close, 375)];
-    assert_eq!(day_record::samples(&mut db, DAY, &planned).await.unwrap(), planned);
-    let after_a_restart = [sample(1, SampleKind::Random, 99)];
-    assert_eq!(day_record::samples(&mut db, DAY, &after_a_restart).await.unwrap(), planned);
+    let first = |known: &[Sample]| {
+        assert!(known.is_empty());
+        planned.to_vec()
+    };
+    assert_eq!(day_record::samples(&mut db, DAY, first).await.unwrap(), planned);
+    let later = sample(3, SampleKind::Close, 880);
+    let another_segment = |known: &[Sample]| {
+        assert_eq!(known, planned);
+        vec![later]
+    };
+    assert_eq!(day_record::samples(&mut db, DAY, another_segment).await.unwrap(), [planned[0], planned[1], later]);
 
     let margin = |client: &str, cash| SampleMargin {
         client: client.into(),
@@ -61,11 +69,26 @@ async fn r13_the_moments_of_a_day_are_drawn_once_and_each_is_taken_once(pool: Pg
     let taken = Sample { taken_at: Some(at(31)), ..planned[0] };
     day_record::save_sample(&mut db, DAY, 1, at(31), &[margin("C1", dec!(10)), margin("C2", dec!(20))]).await.unwrap();
     day_record::save_sample(&mut db, DAY, 1, at(32), &[margin("C1", dec!(999))]).await.unwrap();
-    assert_eq!(day_record::samples(&mut db, DAY, &[]).await.unwrap(), [taken, planned[1]]);
+    assert_eq!(day_record::samples(&mut db, DAY, |_| vec![]).await.unwrap(), [taken, planned[1], later]);
     let kept: Vec<(String, Decimal, Decimal)> =
         sqlx::query_as("SELECT client, cash, span FROM margin.sample_margin ORDER BY client")
             .fetch_all(&mut *db)
             .await
             .unwrap();
     assert_eq!(kept, [("C1".into(), dec!(10), dec!(-5.5)), ("C2".into(), dec!(20), dec!(-5.5))]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn a_row_that_somebody_holds_ends_a_save_after_a_few_seconds(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let peaks = [(Arc::from("C1"), vec![peak(PeakOf::Everything, dec!(70), 5)])];
+    day_record::save_peaks(&mut db, DAY, &peaks).await.unwrap();
+    let mut other = pool.begin().await.unwrap();
+    sqlx::query("UPDATE margin.peak SET margin = 1").execute(&mut *other).await.unwrap();
+    let started = std::time::Instant::now();
+    assert!(day_record::save_peaks(&mut db, DAY, &peaks).await.is_err());
+    assert!(started.elapsed().as_secs() < 10);
+    other.rollback().await.unwrap();
+    day_record::save_peaks(&mut db, DAY, &peaks).await.unwrap();
 }

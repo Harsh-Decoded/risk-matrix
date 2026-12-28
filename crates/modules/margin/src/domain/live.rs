@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 use crate::domain::account::{AccountMargin, netted};
 use crate::domain::basis::{Basis, On};
 use crate::domain::cross::cross_margin;
-use crate::domain::margin::{Margin, Parts, Prices, margin};
+use crate::domain::margin::{Margin, Parts, Prices, margin, margin_alone};
 use crate::domain::peak::{PeakOf, Peaks};
 
 /// What a client holds, as the positions say.
@@ -38,6 +38,9 @@ pub struct ClientMargin {
     pub for_the_peak: Margin,
     /// On the next trading day, when today's expiries are gone.
     pub tomorrow: Margin,
+    /// What each contract that the client holds would need if it were the only one, `None` when something is missing for
+    /// it. They add up to no margin that anybody pays: what they are more than `now` is what the positions offset.
+    pub alone: BTreeMap<i64, Option<Decimal>>,
     /// Whether the positions are. A margin can be incomplete for reasons of its own.
     pub has_all_positions: bool,
 }
@@ -122,6 +125,8 @@ pub struct Live {
     accounts: BTreeMap<Arc<str>, Account>,
     /// Accounts that take part in cross margin.
     with_cross_margin: BTreeSet<Arc<str>>,
+    /// Whether trades of somebody unknown are missing, so that nobody's positions are certain.
+    are_trades_missing: bool,
     peaks: Peaks,
     /// Clients whose peaks came from positions that were wrong, and whether the day's first files are other ones than
     /// before. Both wait for a calculation that counts: when the day is over, nothing could take the place of its peaks.
@@ -139,16 +144,30 @@ impl Live {
             clients: BTreeMap::new(),
             accounts: BTreeMap::new(),
             with_cross_margin: BTreeSet::new(),
+            are_trades_missing: false,
             peaks,
             corrected: BTreeSet::new(),
             has_other_first_files: true,
         }
     }
 
-    /// Other files of the same day.
-    pub fn use_files(&mut self, newest: Arc<Basis>, first: Arc<Basis>) {
-        (self.newest, self.first) = (newest, first);
+    /// Other files of the same day, which can start earlier when a segment has joined it.
+    pub fn use_files(&mut self, newest: Arc<Basis>, first: Arc<Basis>, start: Timestamp) {
+        (self.newest, self.first, self.start) = (newest, first, start);
         self.has_other_first_files = true;
+        self.start_over();
+    }
+
+    /// Whether the trades of an order system cannot be read now.
+    pub fn miss_trades(&mut self, are_missing: bool) {
+        if self.are_trades_missing != are_missing {
+            self.are_trades_missing = are_missing;
+            self.peaks.doubt_all(are_missing);
+            self.start_over();
+        }
+    }
+
+    fn start_over(&mut self) {
         self.clients.values_mut().for_each(|c| c.is_stale = true);
         self.accounts.values_mut().for_each(|a| a.is_stale = true);
     }
@@ -241,8 +260,9 @@ impl Live {
                 self.peaks.see(code, &self.first, &for_the_peak, positions.is_complete, now);
             }
             let tomorrow = of(&self.newest, On::Tomorrow, &positions.held);
-            let has_all_positions = positions.is_complete;
-            client.margin = Arc::new(ClientMargin { now: margins, for_the_peak, tomorrow, has_all_positions });
+            let alone = positions.held.iter().map(|p| (p.0, margin_alone(&self.newest, *p, &prices))).collect();
+            let has_all_positions = positions.is_complete && !self.are_trades_missing;
+            client.margin = Arc::new(ClientMargin { now: margins, for_the_peak, tomorrow, alone, has_all_positions });
             client.used = prices.used.into_inner();
             client.is_stale = false;
             calculated += 1;
@@ -270,7 +290,7 @@ impl Live {
             } else {
                 (account.margin.margin.clone(), account.margin.cross.clone())
             };
-            let has_all_positions = clients().all(|c| c.positions.is_complete);
+            let has_all_positions = !self.are_trades_missing && clients().all(|c| c.positions.is_complete);
             account.margin = Arc::new(AccountMargin { margin, of_clients, cross, has_all_positions });
             account.is_stale = false;
         }
@@ -298,7 +318,7 @@ impl Live {
         let mut out = Vec::new();
         for (code, client) in &self.clients {
             let margin = &client.margin.for_the_peak;
-            let has_all = client.positions.is_complete;
+            let has_all = client.positions.is_complete && !self.are_trades_missing;
             for part in margin.segments.iter().filter(|s| covers(s.segment)) {
                 let segment = part.segment;
                 let file = self.first.segments[&segment].file.as_ref().map(|f| Arc::clone(&f.name));
@@ -418,7 +438,7 @@ mod tests {
         desk.set("FUTURES", None, &[(desk.future, 200)]);
         assert_eq!(desk.calculate(3), 1);
         let basis = Arc::clone(&desk.live.newest);
-        desk.live.use_files(Arc::clone(&basis), basis);
+        desk.live.use_files(Arc::clone(&basis), basis, at(0));
         assert_eq!(desk.calculate(4), 2, "other files touch everybody");
     }
 
@@ -431,6 +451,22 @@ mod tests {
         let (one, two) = (desk.margin("C1"), desk.margin("C2"));
         assert!(one.now.total() > two.now.total());
         assert_eq!(one.tomorrow, two.tomorrow);
+    }
+
+    #[test]
+    fn r16_the_margin_of_each_position_alone_follows_its_quantity_and_price() {
+        let mut desk = Desk::new();
+        let (future, share) = (desk.future, desk.share);
+        desk.set("C1", None, &[(future, 100), (share, 10)]);
+        desk.calculate(0);
+        assert_eq!(desk.margin("C1").alone, BTreeMap::from([(future, Some(dec!(13500))), (share, Some(dec!(2000)))]));
+        desk.market.price.set(dec!(1100));
+        desk.set("C1", None, &[(future, -200), (share, 10)]);
+        desk.calculate(1);
+        assert_eq!(desk.margin("C1").alone, BTreeMap::from([(future, Some(dec!(27000))), (share, Some(dec!(2200)))]));
+        desk.set("C1", None, &[(share, 10)]);
+        desk.calculate(2);
+        assert_eq!(desk.margin("C1").alone.keys().collect::<Vec<_>>(), [&share]);
     }
 
     #[test]
@@ -469,12 +505,34 @@ mod tests {
     }
 
     #[test]
+    fn e5_while_the_trades_of_an_order_system_are_missing_no_margin_is_complete() {
+        let mut desk = Desk::new();
+        desk.set("C1", Some("A"), &[(desk.future, 300)]);
+        desk.calculate(0);
+        desk.live.peaks_mut().take_unsaved();
+        let is_complete = |desk: &mut Desk| {
+            let peaks = desk.live.peaks_mut().take_unsaved();
+            let peak = peaks[0].1.iter().all(|(_, p)| p.is_complete);
+            let sample = desk.live.sample(|_| true)[0].is_complete;
+            [desk.margin("C1").is_complete(), desk.account("A").is_complete(), sample, peak]
+        };
+        desk.live.miss_trades(true);
+        desk.calculate(1);
+        assert_eq!(is_complete(&mut desk), [false; 4]);
+        desk.live.miss_trades(false);
+        desk.calculate(2);
+        assert_eq!(is_complete(&mut desk), [true; 4]);
+        desk.live.miss_trades(false);
+        assert!(desk.live.peaks_mut().take_unsaved().is_empty());
+    }
+
+    #[test]
     fn r11_cross_margin_is_switched_on_for_single_accounts() {
         let mut day = Day::new(MONDAY);
         let (future, share) = (day.future(Segment::NseFo, "ALPHA", JAN), day.share("ALPHA", Some(dec!(20))));
         let basis = Arc::new(day.basis());
         let mut desk = Desk::new();
-        desk.live.use_files(Arc::clone(&basis), basis);
+        desk.live.use_files(Arc::clone(&basis), basis, at(0));
         for account in ["A", "B"] {
             desk.set(&format!("{account}1"), Some(account), &[(future, -100)]);
             desk.set(&format!("{account}2"), Some(account), &[(share, 100)]);
@@ -536,7 +594,7 @@ mod tests {
         // when the day is over, a correction or other files leave its peaks as they are
         desk.live.set(positions(1, 10));
         let other = Arc::new(Day::new(JAN).basis());
-        desk.live.use_files(Arc::clone(&other), other);
+        desk.live.use_files(Arc::clone(&other), other, at(0));
         desk.live.calculate(&desk.market, &desk.market, at(2), false);
         assert_eq!(desk.peak("C1"), peak);
         desk.live.peaks_mut().take_unsaved();
