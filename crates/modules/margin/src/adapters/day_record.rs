@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::Segment;
 use rust_decimal::Decimal;
-use sqlx::{Connection, PgConnection};
+use sqlx::{Connection, PgConnection, PgTransaction};
 
 use crate::domain::live::SampleMargin;
 use crate::domain::margin::Parts;
@@ -38,6 +38,16 @@ fn code(of: PeakOf) -> &'static str {
     }
 }
 
+/// For everything that changes rows. It gives up after a few seconds, for instance when somebody holds a row, so that the
+/// caller can say so and try again.
+async fn begin(db: &mut PgConnection) -> Result<PgTransaction<'_>, sqlx::Error> {
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT set_config('lock_timeout', '3s', true), set_config('statement_timeout', '10s', true)")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 pub async fn peaks(db: &mut PgConnection, day: Date) -> Result<Vec<SavedPeaks>, sqlx::Error> {
     let rows: Vec<PeakRow> = sqlx::query_as(
         "SELECT client, segment, margin, (extract(epoch FROM reached_at) * 1000000)::bigint, is_complete, file_name,
@@ -65,7 +75,7 @@ pub async fn save_peaks(db: &mut PgConnection, day: Date, peaks: &[SavedPeaks]) 
     let clients: Vec<&str> = peaks.iter().map(|(client, _)| &**client).collect();
     let rows: Vec<(&str, PeakOf, &Peak)> =
         peaks.iter().flat_map(|(client, peaks)| peaks.iter().map(|(of, peak)| (&**client, *of, peak))).collect();
-    let mut tx = db.begin().await?;
+    let mut tx = begin(db).await?;
     sqlx::query("DELETE FROM margin.peak WHERE trading_day = $1::date AND client = ANY($2)")
         .bind(day.to_string())
         .bind(&clients)
@@ -89,31 +99,41 @@ pub async fn save_peaks(db: &mut PgConnection, day: Date, peaks: &[SavedPeaks]) 
     tx.commit().await
 }
 
-/// The day's samples. The first ones that were ever planned for the day stay, whatever `planned` says.
-pub async fn samples(db: &mut PgConnection, day: Date, planned: &[Sample]) -> Result<Vec<Sample>, sqlx::Error> {
-    let mut tx = db.begin().await?;
+/// The day's samples. `more` gets those that are planned already and says which ones to add.
+pub async fn samples(
+    db: &mut PgConnection,
+    day: Date,
+    more: impl FnOnce(&[Sample]) -> Vec<Sample>,
+) -> Result<Vec<Sample>, sqlx::Error> {
+    let mut tx = begin(db).await?;
     // two programs that start at once must not mix their plans
     sqlx::query("LOCK TABLE margin.sample IN SHARE ROW EXCLUSIVE MODE").execute(&mut *tx).await?;
+    let mut samples = planned(&mut tx, day).await?;
+    let more = more(&samples);
     sqlx::query(
         "INSERT INTO margin.sample (trading_day, number, kind, planned_for)
-         SELECT $1::date, * FROM unnest($2::smallint[], $3::text[]::margin.sample_kind[], $4::text[]::timestamptz[])
-         WHERE NOT EXISTS (SELECT FROM margin.sample WHERE trading_day = $1::date)",
+         SELECT $1::date, * FROM unnest($2::smallint[], $3::text[]::margin.sample_kind[], $4::text[]::timestamptz[])",
     )
     .bind(day.to_string())
-    .bind(planned.iter().map(|s| s.number).collect::<Vec<_>>())
-    .bind(planned.iter().map(|s| in_the_database(s.kind)).collect::<Vec<_>>())
-    .bind(planned.iter().map(|s| s.at.to_string()).collect::<Vec<_>>())
+    .bind(more.iter().map(|s| s.number).collect::<Vec<_>>())
+    .bind(more.iter().map(|s| in_the_database(s.kind)).collect::<Vec<_>>())
+    .bind(more.iter().map(|s| s.at.to_string()).collect::<Vec<_>>())
     .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
+    samples.extend(more);
+    Ok(samples)
+}
+
+async fn planned(db: &mut PgConnection, day: Date) -> Result<Vec<Sample>, sqlx::Error> {
     let rows: Vec<(i16, String, Micros, Option<Micros>)> = sqlx::query_as(
         "SELECT number, kind::text, (extract(epoch FROM planned_for) * 1000000)::bigint,
              (extract(epoch FROM taken_at) * 1000000)::bigint
          FROM margin.sample WHERE trading_day = $1::date ORDER BY number",
     )
     .bind(day.to_string())
-    .fetch_all(&mut *tx)
+    .fetch_all(db)
     .await?;
-    tx.commit().await?;
     let sample = |(number, kind, at, taken_at): (i16, String, Micros, Option<Micros>)| {
         let kind = [SampleKind::Random, SampleKind::Close].into_iter().find(|k| in_the_database(*k) == kind);
         let kind = kind.ok_or_else(|| unexpected("an unknown kind of sample"))?;
@@ -137,7 +157,7 @@ pub async fn save_sample(
     taken_at: Timestamp,
     margins: &[SampleMargin],
 ) -> Result<(), sqlx::Error> {
-    let mut tx = db.begin().await?;
+    let mut tx = begin(db).await?;
     let marked = sqlx::query(
         "UPDATE margin.sample SET taken_at = $3::timestamptz, updated_at = now()
          WHERE trading_day = $1::date AND number = $2 AND taken_at IS NULL",

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
 use kernel::ist;
@@ -22,13 +23,13 @@ pub async fn run(site: &Installation, tomorrow: bool, first_file: bool, with_cro
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
     let pool = db::pool(&login, 1);
     let mut db = pool.acquire().await.context("connecting to the database")?;
-    let day = reference::read_snapshot(&mut db, ist::now().date()).await?;
+    let day = Arc::new(reference::read_snapshot(&mut db, ist::now().date()).await?);
     // a contract can stand in the list twice
     let mut positions: BTreeMap<i64, i64> = BTreeMap::new();
     for position in &lines.good {
         *positions.entry(find(&day, position)?).or_default() += position.quantity;
     }
-    let bases = Choices::read(&mut db, &day).await?.load(&site.paths.margin_files(), &day);
+    let bases = Choices::read(&mut db, &day).await?.load(&site.paths.margin_files(), Arc::clone(&day));
     let basis = if first_file { &bases.first } else { &bases.newest };
     let on = if tomorrow { On::Tomorrow } else { On::Today };
     let prices = ClosingPrices::new(&day);

@@ -107,7 +107,7 @@ fn steps(span: &Span) -> String {
     steps
 }
 
-fn line(out: &mut String, indent: usize, what: &str, amount: Decimal, note: &str) {
+pub fn line(out: &mut String, indent: usize, what: &str, amount: Decimal, note: &str) {
     let width = 24 - indent;
     let text = format!("{:indent$}{what:<width$}{:>18}  {note}", "", rupees(amount));
     out.push_str(text.trim_end());

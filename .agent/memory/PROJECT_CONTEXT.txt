@@ -3,9 +3,8 @@ Updated: 2026-12-28
 
 WHAT      Live positions, margins and limits for a broker on NSE, BSE and MCX. It sends no orders.
 WHO       The broker's risk desk and back office. The owner decides; agents build.
-PHASE     1 (day snapshot), 2 (prices, Greeks) and 3 (trades, positions) are built. They wait for one real day of files
-          (Q-1, Q-30) and for recorded exchange lines (Q-20). 4 (margin) is being built. Briefs: .agent/briefs/. Tasks:
-          TASK_TRACKER.txt.
+PHASE     1 (day snapshot), 2 (prices, Greeks), 3 (trades, positions) and 4 (margin) are built. They wait for one real day
+          of files (Q-1, Q-30, Q-40) and for recorded exchange lines (Q-20). Briefs: .agent/briefs/. Tasks: TASK_TRACKER.txt.
 STACK     Rust (one program, several roles), PostgreSQL, Docker Compose on one Linux server. The web screens come in
           phase 6.
 SHAPE     docs/architecture.md: every folder, containers, ten modules, the rules the build enforces.
