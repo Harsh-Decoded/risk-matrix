@@ -10,3 +10,7 @@ NO. | DATE | TITLE | STATUS
 0006 | 2026-12-28 | NSE currency is included from the start | accepted
 0007 | 2026-12-28 | How a trading day is loaded | accepted
 0008 | 2026-12-28 | Libraries for exchange files | accepted
+0009 | 2026-12-28 | One program in containers on one Linux server | accepted
+0010 | 2026-12-28 | PostgreSQL only, with room for tick data later | accepted
+0011 | 2026-12-28 | Dates use jiff, and libraries with known faults are updated | accepted
+0012 | 2026-12-28 | The repository follows the engineering standard | accepted

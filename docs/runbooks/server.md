@@ -53,5 +53,48 @@ Logs: `docker compose logs -f core`.
 git pull && cd infra && docker compose up -d --build
 ```
 
-Update core only outside trading hours: prices, margins and limits stand still while it restarts. The database schema
-moves forward only, so going back to an older version needs a backup taken before the update.
+Update core only outside trading hours: prices, margins and limits stand still while it restarts.
+
+## Going back to the version before
+
+The database schema moves forward only. If the update brought no new file in `migrations/`, check out the version before
+and start it as above. If it did, the older program reports a failure until the database is as it was before the update.
+That needs a backup, and automatic backups come with phase 7. Until then, take one before every update, in `infra/`:
+
+```sh
+docker compose exec -T db sh -c \
+  'PGPASSWORD=$(cat /run/secrets/db_owner_password) pg_dump -U app_owner -Fc app' > before-update.dump
+```
+
+To put it back, stop the programs, set the present database aside and fill a new one:
+
+```sh
+docker compose stop core intake web
+docker compose exec db sh -c '
+  export PGPASSWORD=$(cat /run/secrets/db_owner_password)
+  psql -U app_owner -d postgres -c "ALTER DATABASE app RENAME TO app_set_aside" -c "CREATE DATABASE app"'
+docker compose exec -T db sh -c \
+  'PGPASSWORD=$(cat /run/secrets/db_owner_password) pg_restore -U app_owner -d app --exit-on-error' < before-update.dump
+```
+
+Then check out the version before and start it as above. When all is well, delete the database `app_set_aside`, because it
+is in the way the next time. The backup contains client data: keep it on the server.
+
+## Stopping and starting
+
+```sh
+docker compose stop             # ends every program within seconds; all data stays
+docker compose up -d            # starts again where it stopped
+```
+
+`docker compose down` keeps the data too. `docker compose down -v` deletes the database.
+
+## Recovery
+
+- **A program crashes**: Docker starts it again by itself. `docker compose ps` shows how long each has been running.
+- **The server restarts**: all containers start again with Docker.
+- **The database is lost**: run `docker compose up -d` for an empty one, then restore a backup or load the latest day
+  again, see [loading a day](loading-a-day.md).
+
+Who to call when a line, a share or the server itself fails is to be filled in by the owner on the server. Names and phone
+numbers do not belong in this public repository.

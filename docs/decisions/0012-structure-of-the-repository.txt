@@ -1,0 +1,24 @@
+DECISION 0012: The repository follows the engineering standard
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+Folders and records follow sections 6, 20 and 23 of the standard. docs/architecture.md lists every folder. Three things
+differ from its reference layout:
+- crates/ takes the place of apps/ and packages/, because that is the usual layout for Rust.
+- The interface between the programs stands in crates/rpc/proto and not in docs/api, because the build compiles it.
+- The use cases of a module call its database code directly, without an interface between them. The tests use a real
+  PostgreSQL, so an interface would have one implementation only.
+
+OPTIONS CONSIDERED:
+Keep the first layout; follow the standard.
+
+WHY:
+The owner asked for the structure of the standard. It is the same in every project, so people and agents find their way.
+
+CONSEQUENCES:
+Two tests in crates/architecture fail when a module stands elsewhere or has other folders inside.
+
+REVISIT WHEN:
+The standard changes, or the screens of phase 6 need a second program.

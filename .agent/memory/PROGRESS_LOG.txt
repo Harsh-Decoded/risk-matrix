@@ -1,5 +1,17 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (day snapshot)   TASKS: P-1.8
+DONE: The repository compared with the standard, section by section. Modules moved to crates/modules with domain, application
+  and adapters inside, deploy/ became infra/, runbooks have a folder, the brief carries its tracker id. Added: licence,
+  editor settings, a hook before commits, every setting explained, going back and restoring (both tried in containers),
+  options and consequences in the decisions, answered questions, decisions 0009 to 0012. scripts/check.sh and
+  scripts/smoke.sh pass.
+IN PROGRESS: nothing.
+NEXT STEP: P-1.7 when the files of Q-1 are there. Otherwise the brief of phase 2, with proposals for Q-3 and Q-4.
+BLOCKERS / WAITING ON: Q-1.
+DECISIONS MADE: 0009 to 0012; 0009 to 0011 were made earlier that day and had no record yet.
+NOTES: Known differences from the standard are in decision 0012 and in K-4 and K-5.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (day snapshot)   TASKS: P-1.1 to P-1.6
 DONE: load-day loads a trading day for six segments, and core holds the finished day in memory. Every rule and every error
   case of the brief has a test; those that need PostgreSQL run in scripts/check.sh. Measured with 260 000 made-up

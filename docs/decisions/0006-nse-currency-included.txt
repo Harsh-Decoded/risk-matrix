@@ -7,8 +7,14 @@ DECISION:
 Six segments: NSE cash, NSE F&O, NSE currency, BSE cash, BSE F&O and MCX. In NSE currency only currency futures and
 options are loaded. Interest rate contracts are counted as left out.
 
+OPTIONS CONSIDERED:
+Leave it out until it is traded (recommended at the time); include it from the start.
+
 WHY:
 The owner's choice. Interest rate contracts are priced and margined differently.
+
+CONSEQUENCES:
+One more price feed, contract file and closing price file to receive every day.
 
 REVISIT WHEN:
 Interest rate contracts are traded.

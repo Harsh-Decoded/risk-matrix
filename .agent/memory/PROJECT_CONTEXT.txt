@@ -7,9 +7,10 @@ PHASE     1 of 8: the day snapshot. Built; waits for one real day of files (Q-1)
           .agent/briefs/P-1_DAY_SNAPSHOT.txt. Tasks: TASK_TRACKER.txt.
 STACK     Rust (one program, several roles), PostgreSQL, Docker Compose on one Linux server. The web screens come in
           phase 6.
-SHAPE     docs/architecture.md: containers, ten modules, the rules the build enforces.
+SHAPE     docs/architecture.md: every folder, containers, ten modules, the rules the build enforces.
 RUN       README.md. Server: docs/runbooks/server.md.
 TEST      scripts/check.sh (format, lints, tests, module rules) and scripts/smoke.sh (containers and faults).
 RULES     .agent/instructions/. Decisions: docs/decisions/, listed in DECISIONS_INDEX.txt.
+SETTINGS  infra/.env.example explains every one.
 GIT       main is the base of every pull request. Commit ids are SHA-256 (64 characters), so GitHub Actions need
           actions/checkout v7 or later.

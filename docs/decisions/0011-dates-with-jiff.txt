@@ -1,0 +1,20 @@
+DECISION 0011: Dates use jiff, and libraries with known faults are updated
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+Dates and times use jiff. A library with a known fault is updated at once. Every other new library or version needs the
+owner's yes.
+
+OPTIONS CONSIDERED:
+chrono; jiff.
+
+WHY:
+chrono is no longer maintained.
+
+CONSEQUENCES:
+cargo deny fails the build on a known fault or an unmaintained library.
+
+REVISIT WHEN:
+jiff is no longer maintained.

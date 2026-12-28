@@ -11,6 +11,10 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - The day snapshot: `load-day` loads contracts, closing prices, holidays and clients for six segments, and core holds the
   finished day in memory.
 - NSE currency as the sixth segment.
+- A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
+- How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.
 
 ### Changed
+- The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in
+  `docs/runbooks`.
 - The product's name stands in `brand/` only. Settings start with `APP_`, and the program is called `app`.

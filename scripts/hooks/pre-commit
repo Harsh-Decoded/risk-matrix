@@ -1,0 +1,5 @@
+#!/bin/sh
+# Format and lints before every commit. The tests take longer and run with scripts/check.sh and on GitHub.
+set -e
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings

@@ -24,12 +24,13 @@ docker compose up -d --build
 docker compose exec web app status
 ```
 
-The status page is on <http://127.0.0.1:8080>. Loading a trading day: [docs/runbooks/loading-a-day.md](docs/runbooks/loading-a-day.md).
-Preparing a real server: [docs/runbooks/server.md](docs/runbooks/server.md).
+The status page is on <http://127.0.0.1:8080>. Next: [loading a trading day](docs/runbooks/loading-a-day.md) and
+[preparing a real server](docs/runbooks/server.md).
 
 ## Work on it
 
 ```sh
+git config core.hooksPath scripts/hooks   # once: checks format and lints before each commit
 scripts/check.sh                # format, lints, tests, module rules; needs Docker for a test database
 docker build -f infra/Dockerfile -t app:local . && scripts/smoke.sh
 ```
@@ -37,7 +38,11 @@ docker build -f infra/Dockerfile -t app:local . && scripts/smoke.sh
 `smoke.sh` starts every container with test packets in place of the exchange lines, then stops the database, crashes
 core, mistypes a setting and so on, and checks what happens.
 
-How the code is divided and which rules the build enforces: [docs/architecture.md](docs/architecture.md).
+What is in which folder, how the code is divided and which rules the build enforces:
+[docs/architecture.md](docs/architecture.md). Why it is so: [docs/decisions](docs/decisions). Every setting is explained
+in [infra/.env.example](infra/.env.example).
+
+Rules, open tasks and questions are in [.agent](.agent/README.txt). Read them before changing anything.
 
 **This repository is public.** Passwords, client data, office addresses and exchange line addresses belong in
 `infra/.env` and `infra/secrets` on the server, which git ignores.
@@ -46,3 +51,7 @@ How the code is divided and which rules the build enforces: [docs/architecture.m
 
 Change `brand/name.txt`. The name users see comes from there. Everything else has neutral names, such as the program
 `app` and its `APP_` settings, and `scripts/check.sh` fails when the product's name appears anywhere else.
+
+## Licence
+
+Anyone can read this code, but it is not open source: all rights reserved, see [LICENSE](LICENSE).

@@ -2,7 +2,41 @@
 
 The system is a modulith: ten modules in one program. The program is started once per container in a different role.
 
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `.agent/` | Rules for agents, and the project's memory: tasks, questions, progress, briefs |
+| `AGENTS.md`, `CLAUDE.md` | Pointers to `.agent/`, because each AI tool looks for its own file name |
+| `brand/` | The product's name, and nothing else has it |
+| `crates/app` | The program that runs: it only wires the parts together |
+| `crates/modules/` | The business modules, one folder each |
+| `crates/kernel` | Words every module shares, such as the segments |
+| `crates/platform` | What a program needs to run in a container: settings, logs, health, database connection |
+| `crates/rpc` | How the programs ask each other. `proto/` is the interface |
+| `crates/architecture` | The rules below, as tests |
+| `migrations/` | Changes of the database schema, in order |
+| `infra/` | Compose file, image, example settings, server settings |
+| `scripts/` | The checks, and `hooks/` with the one that runs before a commit |
+| `docs/decisions/` | One file for each decision |
+| `docs/runbooks/` | How to run the server and load a day |
+| `docs/templates/` | Example files that users fill in |
+| `.github/` | The same checks on GitHub |
+
+Approved pictures of screens will be in `docs/design/screens/` from phase 6 on.
+
 ## Containers
+
+```mermaid
+flowchart LR
+  exchanges([Exchange prices]) --> core
+  files([Files and OMS shares]) --> intake
+  intake -- stores --> db[(PostgreSQL)]
+  db --> core
+  core -- live figures --> web
+  db --> web
+  web --> desk([Risk desk])
+```
 
 | Container | Role | Network |
 |---|---|---|
@@ -32,18 +66,20 @@ A backup container follows with phase 7.
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-reference, market-data and day-cycle have code so far. A module gets its crate, `crates/<module>`, when its phase starts.
+reference, market-data and day-cycle have code so far. A module gets its crate, `crates/modules/<module>`, when its phase
+starts.
 
-Inside a module:
+Inside a module, a folder exists only when it has content:
 
 - `domain/` holds the calculations. They are pure: no files, network, database or clock. The time is an argument.
-- `ports.rs` says what the module needs from outside, as traits, where tests need a stand-in: an exchange line, for
-  example. The database has no trait, because its tests run against a real PostgreSQL.
+- `application/` holds what the module does, step by step, such as loading a day. Its `ports.rs` says what the module
+  needs from outside, as traits, where tests need a stand-in: an exchange line, for example. The database has no trait,
+  because its tests run against a real PostgreSQL.
 - `adapters/` holds what talks to the outside: the implementations of the ports, files and the module's own tables.
+- `api/` and `ui/` will hold the requests and screens of the module from phase 6 on.
 - `lib.rs` exports the public interface. Other modules see nothing else.
 
-Around the modules stand `kernel` (words every module shares), `platform` (what a program needs to run in a container),
-`rpc` (questions between the programs) and `app` (the program itself, which only wires things together).
+Tests of one file stand at its end. Tests that need a database are in the module's `tests/` folder.
 
 ## The trading day
 
@@ -67,7 +103,8 @@ together with its entry in `day_cycle.input_file`, so a load can stop anywhere a
 2. SQL in a module names a table of another module's schema,
 3. a file in `domain/` uses files, the network, the database, threads or the clock,
 4. a new crate is neither a module nor part of the frame,
-5. a file outside `brand/` contains the product's name.
+5. a module stands outside `crates/modules`, or has a file or folder beside those named above,
+6. a file outside `brand/` contains the product's name.
 
 A change of these rules is a change of that file, so it shows in review.
 

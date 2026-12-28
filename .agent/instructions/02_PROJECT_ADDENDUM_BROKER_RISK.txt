@@ -30,6 +30,8 @@ D.1 A module uses only the modules its row allows, and names only its own tables
 D.2 Files in domain/ are pure: no files, network, database, threads or clock. The time is an argument.
 D.3 The product's name stands in brand/ only.
 D.4 Every crate is a module or part of the frame.
+D.5 Modules stand in crates/modules. Inside, they have the folders domain, application, adapters, api and ui, and only
+    those they need. docs/architecture.md says what every folder is for.
 
 E. RULES FOR REVIEW
 E.1 Store only what something reads: a column needs a calculation, a screen, a report or a legal duty.
