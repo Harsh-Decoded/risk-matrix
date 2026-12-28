@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use jiff::civil::Date;
 use kernel::Segment;
+use market_data::{Market, Slot};
 use reference::{Contract, Snapshot};
 use rust_decimal::Decimal;
 use trades::{Side, Standing, TradeChange};
 
 use crate::domain::book::{Book, ClientBook, Holding};
 use crate::domain::figures::{Basis, Figures, Kind, Mark, Sensitivity, Totals};
-use crate::domain::market::{Market, Slot};
 use crate::domain::opening::{Booked, Opening};
 use crate::domain::price::{previous_price, valuation_price};
 use crate::domain::rupees::rupees_per_unit;
@@ -229,7 +229,7 @@ impl Live {
         changed
     }
 
-    /// Takes in changed prices. Says how many positions have other figures now.
+    /// Takes in changed prices of the market of the same day. Says how many positions have other figures now.
     pub fn revalue(&mut self, market: &Market) -> usize {
         let mut changed = 0;
         for at in 0..self.contracts.len() {
@@ -255,13 +255,6 @@ impl Live {
             }
         }
         changed
-    }
-
-    /// Forgets where the prices were, for a market that was built anew.
-    pub fn forget_slots(&mut self) {
-        for c in &mut self.contracts {
-            (c.slot, c.seen) = (None, None);
-        }
     }
 
     /// Adds up the totals of the next `clients` clients again from their positions and corrects what differs. Says which
@@ -641,11 +634,12 @@ impl ClientState {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
+    use kernel::ist;
+    use market_data::{Mark as TradeMark, News, Quote};
     use reference::{Client, ClientStatus, ClosingPrices, DayState, Identity, SegmentDay, Side as OptionSide, Terms};
     use rust_decimal::dec;
 
     use super::*;
-    use crate::domain::market::Quote;
     use crate::domain::opening::OpeningLine;
 
     const DAY: Date = date(2026, 12, 29);
@@ -730,12 +724,13 @@ mod tests {
     }
 
     fn market() -> Market {
-        Market::made_up([
+        let quotes = [
             (SHARE, last(dec!(110))),
             (SHARE_FUTURE, last(dec!(112))),
             (INDEX_OPTION, last(dec!(95))),
             (GOLD, last(dec!(101))),
-        ])
+        ];
+        Market::made_up(snapshot(clients()), quotes)
     }
 
     fn some_trades() -> Vec<TradeChange> {
@@ -779,10 +774,11 @@ mod tests {
     #[test]
     fn a_price_changes_the_positions_in_its_contract_and_nothing_else() {
         let mut live = live(&opening(vec![line("C1", SHARE, 100)]), &some_trades());
-        let mut market = market();
+        let market = market();
         let book = Arc::clone(live.book());
         assert_eq!(live.revalue(&market), 0);
-        market.set(SHARE_FUTURE, last(dec!(115)));
+        let news = News::Trade { token: SHARE_FUTURE, price: dec!(115), mark: TradeMark::Quantity(1) };
+        market.take(Segment::NseFo, &news, ist::at(DAY, 10, 0));
         assert_eq!(live.revalue(&market), 2);
         assert_eq!(day_mtm(&live, of_client("C2")), dec!(-40));
         assert_eq!(day_mtm(&live, TotalOf::BrokerAccount("HOUSE".into())), dec!(1100));

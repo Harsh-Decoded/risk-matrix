@@ -1,0 +1,23 @@
+DECISION 0021: One price table for each loaded day
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent, within the approved brief of phase 2
+
+DECISION:
+When a day is loaded, a new price table (Market) is built beside the one in use, takes over its prices, and replaces it in
+one step. One thread for each exchange line writes into the table directly, with a lock for each contract. Readers ask the
+table and compare a counter for each contract to find out what changed.
+
+OPTIONS CONSIDERED:
+A queue from the lines to one calculating thread. A shared table that changes its contracts while it is read.
+
+WHY:
+A queue grows when its reader is slow, and then every price is late. Here a slow reader skips prices and always sees the
+newest one. A table that never changes its contracts needs no lock around the whole.
+
+CONSEQUENCES:
+Whoever keeps places (Slot) of a table looks them up again when the table is replaced. Prices are refused while the loaded
+day is not today, because an exchange can give yesterday's number to another contract.
+
+REVISIT WHEN:
+A price of every single trade is needed, not only the newest.

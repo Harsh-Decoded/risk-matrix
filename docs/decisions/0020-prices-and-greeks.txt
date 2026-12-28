@@ -1,0 +1,31 @@
+DECISION 0020: How options are measured, how silence is judged, how logs are written
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner, with the brief of phase 2 (.agent/briefs/P-2_PRICES.txt, choices C1 to C9)
+
+DECISION:
+C1 Options expire at 15:30 on NSE and BSE, at 12:30 in NSE currency, at the evening close on MCX.
+C2 An option is measured against the future with the same expiry. Where there is none, against the index moved towards the
+   next future in proportion to the days.
+C3 No interest rate, because the price of the future contains it.
+C4 The volatility of an option comes from its own last trade, else from yesterday's close, else from the options at the
+   money. The figure says which.
+C5 The theoretical price uses the same volatility.
+C6 A segment without a packet for 30 seconds in trading hours has failed.
+C7 quick-xml reads XML.
+C8 Logs as the brief describes: JSON lines with UTC time and an event name, kept by Docker, no outside service.
+C9 A bot proposes library updates once a week, and nobody but the owner merges them.
+
+OPTIONS CONSIDERED:
+C1: the end of the day, which leaves time value in an option that has expired. C2: always the nearest future, which makes
+the call and the put of a weekly strike disagree. C4 and C5: one volatility for all strikes, which misprices the far ones.
+
+WHY:
+These follow what the exchanges do at expiry, and they make call and put of a strike agree.
+
+CONSEQUENCES:
+Greeks differ from those of programs that use the end of the day or the nearest future, most of all in the last days of a
+weekly option.
+
+REVISIT WHEN:
+An exchange changes its hours or its final settlement price.

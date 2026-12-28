@@ -2,12 +2,12 @@
 
 use std::ops::{AddAssign, SubAssign};
 
+use market_data::Greeks;
 use reference::Identity;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive;
 
 use crate::domain::book::Holding;
-use crate::domain::market::Greeks;
 use crate::domain::price::{PriceSource, ValuationPrice};
 
 /// What kind of contract a position is in. Money paid and gained is shown apart for each.
@@ -204,6 +204,7 @@ each_figure!(SubAssign, sub_assign, -=);
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
+    use market_data::VolatilityFrom;
     use rust_decimal::dec;
 
     use super::*;
@@ -317,7 +318,16 @@ mod tests {
     #[test]
     fn an_option_has_its_greeks_times_the_quantity() {
         let option = Basis { kind: Kind::Option, multiplier: dec!(10), ..basis() };
-        let greeks = Greeks { delta: 0.5, gamma: 0.01, theta: -2.5, vega: 3.0, ..Greeks::default() };
+        let greeks = Greeks {
+            volatility: 0.12,
+            volatility_from: VolatilityFrom::LastTrade,
+            underlying_traded_today: true,
+            delta: 0.5,
+            gamma: 0.01,
+            theta: -2.5,
+            vega: 3.0,
+            theoretical: dec!(210),
+        };
         let sold = Holding { contract: 1, carried: -4, ..Holding::default() };
         let mark = Mark { greeks: Some(greeks), ..at(dec!(210)) };
         let f = Figures::new(&sold, Decimal::ZERO, &option, &mark);

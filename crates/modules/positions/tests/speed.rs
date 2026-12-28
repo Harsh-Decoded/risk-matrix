@@ -4,8 +4,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jiff::civil::date;
-use kernel::Segment;
-use positions::{Greeks, Live, Market, Opening, OpeningLine, Quote, TotalOf};
+use kernel::{Segment, ist};
+use market_data::{Greeks, Mark, Market, News, Quote, VolatilityFrom};
+use positions::{Live, Opening, OpeningLine, TotalOf};
 use reference::{Client, ClientStatus, ClosingPrices, Contract, DayState, Identity, SegmentDay, Side, Snapshot, Terms};
 use rust_decimal::Decimal;
 
@@ -14,7 +15,16 @@ const CONTRACTS: i64 = 5_000;
 const POSITIONS: i64 = 50_000;
 
 fn quote(price: i64) -> Quote {
-    let greeks = Greeks { delta: 0.4312, gamma: 0.0021, theta: -3.71, vega: 7.93, ..Greeks::default() };
+    let greeks = Greeks {
+        volatility: 0.12,
+        volatility_from: VolatilityFrom::LastTrade,
+        underlying_traded_today: true,
+        delta: 0.4312,
+        gamma: 0.0021,
+        theta: -3.71,
+        vega: 7.93,
+        theoretical: Decimal::new(price, 2),
+    };
     Quote { last: Some(Decimal::new(price, 2)), traded_today: true, greeks: Some(greeks), ..Quote::default() }
 }
 
@@ -54,11 +64,11 @@ fn a4_one_price_in_twenty_reaches_every_total_of_50_000_positions_within_50_mill
     });
     let opening = Opening { day, load: 1, lines: lines.collect(), booked: vec![], unrecognised: vec![] };
     let started = Instant::now();
-    let mut live = Live::new(snapshot, &opening, &[], &[], None);
+    let mut live = Live::new(Arc::clone(&snapshot), &opening, &[], &[], None);
     println!("{} positions built in {:?}", live.len(), started.elapsed());
     assert_eq!(live.len(), POSITIONS as usize);
 
-    let mut market = Market::made_up((0..CONTRACTS).map(|id| (id, quote(10_000 + id))));
+    let market = Market::made_up(snapshot, (0..CONTRACTS).map(|id| (id, quote(10_000 + id))));
     let started = Instant::now();
     live.revalue(&market);
     println!("every price: {:?}", started.elapsed());
@@ -66,7 +76,9 @@ fn a4_one_price_in_twenty_reaches_every_total_of_50_000_positions_within_50_mill
     let mut longest = Duration::ZERO;
     for round in 0..20 {
         for id in (round..CONTRACTS).step_by(20) {
-            market.set(id, quote(9_000 + id + round));
+            let price = Decimal::new(9_000 + id + round, 2);
+            let news = News::Trade { token: id, price, mark: Mark::Quantity(round + 1) };
+            market.take(Segment::NseFo, &news, ist::at(day, 10, 0));
         }
         let started = Instant::now();
         assert_eq!(live.revalue(&market), POSITIONS as usize / 20);

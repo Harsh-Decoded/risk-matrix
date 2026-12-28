@@ -1,9 +1,8 @@
 //! The one price a position is valued at.
 
+use market_data::Quote;
 use reference::{Contract, Identity};
 use rust_decimal::Decimal;
-
-use crate::domain::market::Quote;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PriceSource {
@@ -65,11 +64,11 @@ pub fn previous_price(contract: &Contract) -> Option<ValuationPrice> {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
+    use market_data::{Greeks, VolatilityFrom};
     use reference::{ClosingPrices, Side, Terms};
     use rust_decimal::dec;
 
     use super::*;
-    use crate::domain::market::Greeks;
 
     fn contract(identity: Identity) -> Contract {
         Contract {
@@ -103,7 +102,16 @@ mod tests {
             last: Some(dec!(101)),
             traded_today: true,
             official_close: None,
-            greeks: Some(Greeks { theoretical: dec!(100), ..Greeks::default() }),
+            greeks: Some(Greeks {
+                volatility: 0.12,
+                volatility_from: VolatilityFrom::YesterdaysClose,
+                underlying_traded_today: true,
+                delta: 0.5,
+                gamma: 0.01,
+                theta: -2.5,
+                vega: 3.0,
+                theoretical: dec!(100),
+            }),
             ..Quote::default()
         }
     }

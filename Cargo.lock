@@ -1170,9 +1170,13 @@ dependencies = [
 name = "market-data"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "kernel",
+ "reference",
+ "rust_decimal",
  "socket2",
  "thiserror",
+ "tokio",
  "tracing",
 ]
 
@@ -1424,6 +1428,7 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "kernel",
+ "market-data",
  "reference",
  "rust_decimal",
  "trades",
@@ -2494,7 +2499,12 @@ name = "trades"
 version = "0.1.0"
 dependencies = [
  "jiff",
+ "kernel",
+ "reference",
  "rust_decimal",
+ "sha2",
+ "sqlx",
+ "thiserror",
 ]
 
 [[package]]

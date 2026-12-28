@@ -3,31 +3,20 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use kernel::{Check, Segment};
+use jiff::Timestamp;
+use kernel::{Check, Segment, ist};
 
-use crate::application::ports::FeedNetwork;
+use crate::application::ports::{FeedNetwork, PacketFormats};
+use crate::application::receiving::{Counters, CurrentMarket, Receiving};
 use crate::domain::feed_address::FeedAddress;
 use crate::domain::feed_health::{FeedReading, judge};
 
-/// No exchange sends larger packets than one UDP datagram can hold.
-const LARGEST_PACKET: usize = 65_536;
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
-
-/// Written by the receiving thread, read by the main loop.
-#[derive(Default)]
-struct Counters {
-    packets: AtomicU64,
-    /// Milliseconds after the feed's start, plus one, so that zero means never.
-    last_packet: AtomicU64,
-    source_id: AtomicU64,
-    buffer_wanted: AtomicUsize,
-    buffer_granted: AtomicUsize,
-}
 
 struct Feed {
     segment: Segment,
@@ -46,12 +35,20 @@ struct Feed {
 
 pub struct Feeds {
     network: Arc<dyn FeedNetwork>,
+    formats: Arc<dyn PacketFormats>,
+    market: CurrentMarket,
     stop: Arc<AtomicBool>,
     feeds: Vec<Feed>,
 }
 
 impl Feeds {
-    pub fn start(network: Arc<dyn FeedNetwork>, addresses: Vec<(Segment, FeedAddress)>) -> Self {
+    /// The prices go into the newest `market`, from the next packet on when it changes.
+    pub fn start(
+        network: Arc<dyn FeedNetwork>,
+        formats: Arc<dyn PacketFormats>,
+        addresses: Vec<(Segment, FeedAddress)>,
+        market: CurrentMarket,
+    ) -> Self {
         let now = Instant::now();
         let feeds = addresses
             .into_iter()
@@ -69,7 +66,7 @@ impl Feeds {
                 lost_now: 0,
             })
             .collect();
-        let mut out = Self { network, stop: Arc::default(), feeds };
+        let mut out = Self { network, formats, market, stop: Arc::default(), feeds };
         out.tend();
         out
     }
@@ -82,14 +79,29 @@ impl Feeds {
                 feed.ended();
             }
             if feed.thread.is_none() && Instant::now() >= feed.retry_at {
-                feed.open(&self.network, &self.stop);
+                feed.open(Receiving {
+                    segment: feed.segment,
+                    address: feed.address,
+                    network: Arc::clone(&self.network),
+                    formats: Arc::clone(&self.formats),
+                    market: self.market.clone(),
+                    counters: Arc::clone(&feed.counters),
+                    counts_from: feed.started,
+                    stop: Arc::clone(&self.stop),
+                });
             }
             feed.settle(&lost);
         }
     }
 
     pub fn checks(&self) -> Vec<Check> {
-        self.feeds.iter().map(|f| judge(f.segment, &f.reading())).collect()
+        let now = Timestamp::now();
+        let market = self.market.borrow().clone();
+        let trading_since = |segment| {
+            let hours = market.as_ref()?.day().calendar.hours(segment, ist::from_utc(now).date())?;
+            hours.contain(now).then(|| Duration::try_from(now.duration_since(hours.open)).unwrap_or_default())
+        };
+        self.feeds.iter().map(|f| judge(f.segment, &f.reading(trading_since(f.segment), market.is_some()))).collect()
     }
 }
 
@@ -104,12 +116,9 @@ impl Drop for Feeds {
 }
 
 impl Feed {
-    fn open(&mut self, network: &Arc<dyn FeedNetwork>, stop: &Arc<AtomicBool>) {
-        let (network, stop, counters) = (Arc::clone(network), Arc::clone(stop), Arc::clone(&self.counters));
-        let (address, started) = (self.address, self.started);
-        let spawned = thread::Builder::new()
-            .name(format!("feed-{}", self.segment.code()))
-            .spawn(move || receive(&*network, &address, &counters, started, &stop));
+    fn open(&mut self, receiving: Receiving) {
+        let spawned =
+            thread::Builder::new().name(format!("feed-{}", self.segment.code())).spawn(move || receiving.run());
         match spawned {
             Ok(thread) => {
                 tracing::info!(segment = self.segment.code(), address = %self.address, "opening the feed");
@@ -155,50 +164,53 @@ impl Feed {
         }
     }
 
-    fn reading(&self) -> FeedReading {
+    fn reading(&self, trading_since: Option<Duration>, has_day: bool) -> FeedReading {
         let c = &self.counters;
-        let since_last_packet = c
-            .last_packet
-            .load(Ordering::Relaxed)
-            .checked_sub(1)
-            .map(|at| self.started.elapsed().saturating_sub(Duration::from_millis(at)));
+        let since_last_packet = c.last_packet.load(Ordering::Relaxed).checked_sub(1);
         FeedReading {
             problem: self.problem.clone(),
             packets: c.packets.load(Ordering::Relaxed),
             lost: self.lost_before + self.lost_now,
-            since_last_packet,
+            since_last_packet: since_last_packet
+                .map(|at| self.started.elapsed().saturating_sub(Duration::from_millis(at))),
+            trading_for: trading_since.map(|open| open.min(self.started.elapsed())),
+            unreadable: c.unreadable.load(Ordering::Relaxed),
+            prices: has_day.then(|| c.prices()),
             buffer_wanted: c.buffer_wanted.load(Ordering::Relaxed),
             buffer_granted: c.buffer_granted.load(Ordering::Relaxed),
         }
     }
 }
 
-fn receive(
-    network: &dyn FeedNetwork,
-    address: &FeedAddress,
-    counters: &Counters,
-    started: Instant,
-    stop: &AtomicBool,
-) -> io::Result<()> {
-    let mut source = network.open(address)?;
-    counters.buffer_wanted.store(source.buffer_wanted(), Ordering::Relaxed);
-    counters.buffer_granted.store(source.buffer_granted(), Ordering::Relaxed);
-    counters.source_id.store(source.id(), Ordering::Relaxed);
-    let mut buffer = vec![0u8; LARGEST_PACKET];
-    while !stop.load(Ordering::Relaxed) {
-        if source.receive(&mut buffer)?.is_some() {
-            counters.packets.fetch_add(1, Ordering::Relaxed);
-            counters.last_packet.store(started.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::application::ports::PacketSource;
+    use std::io;
+    use std::sync::atomic::AtomicU64;
+
     use kernel::State;
+    use tokio::sync::watch;
+
+    use super::*;
+    use crate::application::market::Market;
+    use crate::application::market::tests::day_long_ago;
+    use crate::application::ports::{PacketReader, PacketSource};
+    use crate::domain::news::{Mark, News, Reading};
+
+    /// Every packet holds one trade of a contract that nobody has loaded, and one damaged message.
+    struct OneTrade;
+
+    impl PacketFormats for OneTrade {
+        fn reader(&self, segment: Segment) -> Result<Box<dyn PacketReader>, String> {
+            if segment == Segment::Mcx { Err("the list of messages is missing".into()) } else { Ok(Box::new(Self)) }
+        }
+    }
+
+    impl PacketReader for OneTrade {
+        fn read(&mut self, _: &[u8], out: &mut Reading) {
+            out.news.push(News::Trade { token: 1, price: 1.into(), mark: Mark::Quantity(1) });
+            out.unreadable += 1;
+        }
+    }
 
     /// The first source of NSE cash fails, or crashes its thread; every other one delivers.
     struct Unsteady {
@@ -249,7 +261,9 @@ mod tests {
     fn run(crash: bool, expected: &str) {
         let address = |port| FeedAddress { port, ..FeedAddress::sample() };
         let network = Arc::new(Unsteady { opened: AtomicU64::new(0), crash });
-        let mut feeds = Feeds::start(network, vec![(Segment::NseCash, address(1)), (Segment::Mcx, address(2))]);
+        let lines = vec![(Segment::NseCash, address(1)), (Segment::BseCash, address(2))];
+        let (_day, no_day) = watch::channel(None);
+        let mut feeds = Feeds::start(network, Arc::new(OneTrade), lines, no_day);
         thread::sleep(Duration::from_millis(20));
         feeds.tend();
         thread::sleep(Duration::from_millis(200));
@@ -257,7 +271,7 @@ mod tests {
         let checks = feeds.checks();
         assert_eq!(checks[0].state, State::Failed);
         assert!(checks[0].detail.contains(expected), "{}", checks[0].detail);
-        assert_eq!(checks[1].state, State::Ok, "the other feed must not notice");
+        assert!(checks[1].detail.contains("receiving"), "the other feed must not notice: {}", checks[1].detail);
 
         thread::sleep(FIRST_RETRY);
         feeds.tend();
@@ -266,6 +280,32 @@ mod tests {
         let back = &feeds.checks()[0];
         assert_eq!(back.state, State::Warning, "{}", back.detail);
         assert!(back.detail.contains("12 packets lost"), "losses of both sources count: {}", back.detail);
+    }
+
+    #[test]
+    fn a_line_that_cannot_be_read_fails_alone_and_says_why() {
+        let network = Arc::new(Unsteady { opened: AtomicU64::new(1), crash: false });
+        let lines = vec![(Segment::Mcx, FeedAddress::sample()), (Segment::BseCash, FeedAddress::sample())];
+        let (_day, no_day) = watch::channel(None);
+        let mut feeds = Feeds::start(network, Arc::new(OneTrade), lines, no_day);
+        thread::sleep(Duration::from_millis(200));
+        feeds.tend();
+        let checks = feeds.checks();
+        assert_eq!(checks[0].state, State::Failed);
+        assert!(checks[0].detail.contains("the list of messages is missing"), "{}", checks[0].detail);
+        assert!(checks[1].detail.contains("messages could not be read"), "{}", checks[1].detail);
+    }
+
+    #[test]
+    fn prices_go_into_the_newest_day() {
+        let network = Arc::new(Unsteady { opened: AtomicU64::new(1), crash: false });
+        let (day, newest) = watch::channel(None);
+        let feeds = Feeds::start(network, Arc::new(OneTrade), vec![(Segment::NseCash, FeedAddress::sample())], newest);
+        thread::sleep(Duration::from_millis(200));
+        assert!(feeds.checks()[0].detail.contains("before a trading day is loaded"), "{}", feeds.checks()[0].detail);
+        day.send_replace(Some(Arc::new(Market::new(day_long_ago()))));
+        thread::sleep(Duration::from_millis(200));
+        assert!(feeds.checks()[0].detail.contains("today's contracts are not loaded"), "{}", feeds.checks()[0].detail);
     }
 
     #[test]
