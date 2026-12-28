@@ -151,9 +151,11 @@ fn without_pans(line: String) -> String {
     };
     let bytes = line.as_bytes();
     let is_word = |at: Option<usize>| at.and_then(|at| bytes.get(at)).is_some_and(u8::is_ascii_alphanumeric);
+    // the letter of \n or \t, which stand for a new line and a tab
+    let is_escape = |at: usize| at.checked_sub(2).is_some_and(|at| bytes[at] == b'\\');
     let found: Vec<usize> = (0..(bytes.len() + 1).saturating_sub(LENGTH))
         .filter(|at| is_pan(&bytes[*at..at + LENGTH]))
-        .filter(|at| !is_word(at.checked_sub(1)) && !is_word(Some(at + LENGTH)))
+        .filter(|at| (!is_word(at.checked_sub(1)) || is_escape(*at)) && !is_word(Some(at + LENGTH)))
         .collect();
     let mut out = line;
     for at in found {
@@ -238,6 +240,8 @@ mod tests {
     fn a_pan_shows_its_last_four_characters_only() {
         let text = logged(true, || tracing::error!(event = "file.refused", line = "7,ABCDE1234F,x", "of abcde1234f"));
         assert!(text.contains("7,******234F,x") && text.contains("of ******234f"), "{text}");
+        let text = logged(true, || tracing::error!(event = "file.refused", "two lines\nABCDE1234F"));
+        assert!(text.contains("******234F") && !text.contains("ABCDE"), "{text}");
         for fine in ["NIFTY26DEC24000CE", "XABCDE1234F", "ABCDE1234F5", "ABCDE1234", ""] {
             assert_eq!(without_pans(fine.into()), fine);
         }
