@@ -3,13 +3,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::{Check, State, ist};
 use market_data::{CurrentMarket, Kept, Market};
 use platform::board::Board;
-use platform::db::{self, PgPool};
+use platform::db::{self, PgConnection, PgPool};
 use reference::Snapshot;
 use tokio::sync::watch;
 use tokio::task::spawn_blocking;
@@ -110,6 +110,15 @@ fn checks(held: Option<&Held>, today: Date, cannot_be_read: bool) -> Vec<Check> 
         (false, _) => {}
     }
     out
+}
+
+/// For the commands about a day: the one that was asked for, or the newest loaded one up to today.
+pub async fn or_newest(day: Option<Date>, db: &mut PgConnection) -> Result<Date> {
+    if let Some(day) = day {
+        return Ok(day);
+    }
+    let newest = reference::read_snapshot(db, ist::now().date()).await?;
+    newest.days.values().map(|d| d.date).max().context("no trading day is loaded")
 }
 
 #[cfg(test)]

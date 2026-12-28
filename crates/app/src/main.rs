@@ -70,7 +70,7 @@ enum Command {
     },
     /// List the alerts of a day, the open ones first
     Alerts {
-        /// Such as 2026-12-29. Without it: today
+        /// Such as 2026-12-29. Without it: the newest loaded day
         day: Option<Date>,
     },
     /// Show the prices, volatilities and Greeks that core holds for a name

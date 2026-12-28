@@ -4,13 +4,14 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, ensure};
 use jiff::civil::Date;
-use kernel::{State, ist};
+use kernel::State;
 use platform::db;
 use platform::logging::without_pans;
 use positions::{LeftOut, opening_left_out};
-use reference::{in_words, read_snapshot};
+use reference::in_words;
 use trades::{Disagreement, LineLeftOut, disagreements, left_out};
 
+use crate::day;
 use crate::settings::Installation;
 use crate::table::in_columns;
 
@@ -20,13 +21,7 @@ pub async fn print(site: &Installation, day: Option<Date>) -> Result<ExitCode> {
     let check = db::check(&pool).await;
     ensure!(check.state == State::Ok, "the database {}", check.detail);
     let mut db = pool.acquire().await.context("connecting to the database")?;
-    let day = match day {
-        Some(day) => day,
-        None => {
-            let newest = read_snapshot(&mut db, ist::now().date()).await?;
-            newest.days.values().map(|d| d.date).max().context("no trading day is loaded")?
-        }
-    };
+    let day = day::or_newest(day, &mut db).await?;
     let opening = opening_left_out(&mut db, day).await?;
     let lines = left_out(&mut db, day).await?;
     let different = disagreements(&mut db, day).await?;

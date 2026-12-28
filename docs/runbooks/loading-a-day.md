@@ -21,7 +21,9 @@ shares/day-files/
   broker-accounts.csv         templates: docs/templates
   clients.csv
   other-names.csv             only if others call an index otherwise than the exchange
+  limits.csv                  see limits-and-alerts.md
   2026-12-29/                 the files of this trading day
+    funds.csv                 what the clients have with the broker, see limits-and-alerts.md
 ```
 
 ## Clients
