@@ -8,11 +8,13 @@ K-2 | The day snapshot has only been tested with made-up files | a column or val
       refused, or counted as a bad line | the result of load-day names every line it leaves out | Q-1
 K-3 | A trading session on a weekend cannot be loaded | on such a day the segment counts as closed | none; needs a way to
       enter special sessions, planned with the calendar page of phase 6 | agent
-K-4 | Logs do not yet follow section 8 of the standard: times are India time and not UTC, lines carry no version,
-      environment, event name or trace id, and the level cannot be set in infra/.env | following one action through
-      several programs is hard | the status page shows the state of each part | Q-3
-K-5 | Nothing proposes updates of libraries by itself (standard 7.4) | an old library is noticed only when a fault in it is
-      known and somebody pushes | cargo deny on every push | Q-4
+K-5 | The weekly bot for library updates (.github/dependabot.yml) has not run yet: GitHub reads its file from the default
+      branch only. GitHub's own check of the file passed, but it is not known whether the bot can work with SHA-256 commit
+      ids | an old library is noticed only when a fault in it is known and somebody pushes | cargo deny on every push |
+      agent, looks after the first Saturday with main as the default branch
+K-20 | BSE's line has a field for the closing price, but what it holds during the day is not known | BSE's official close of
+      today does not come from the line, so the last trade stays in use until the closing prices of the day are loaded |
+      none needed | a recorded session answers it, Q-20
 K-40 | MCX's SPAN file has credits for positions in related commodities. They are not given | the margin of a client with
       such positions is higher than the exchange's | none; the reader and rule can be added once a margin statement of the
       exchange shows how it gives them | agent, needs Q-40

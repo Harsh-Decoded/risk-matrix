@@ -1,0 +1,38 @@
+# Once a week one pull request with newer versions of everything this system is built from. Nobody but the owner merges it.
+# GitHub reads this file from the default branch only.
+version: 2
+
+multi-ecosystem-groups:
+  everything:
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    commit-message:
+      prefix: "build(deps)"
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: everything
+    cooldown:
+      default-days: 7
+      # a new major version is taken only after its first corrections
+      semver-major-days: 30
+
+  - package-ecosystem: docker
+    directory: /infra
+    patterns: ["*"]
+    multi-ecosystem-group: everything
+
+  - package-ecosystem: docker-compose
+    directory: /infra
+    patterns: ["*"]
+    multi-ecosystem-group: everything
+
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: everything

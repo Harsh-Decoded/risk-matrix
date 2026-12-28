@@ -31,7 +31,7 @@ pub enum ContractName {
 /// Tells an older trade from a newer one, and one of today from one of last week.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// When the trade took place, in seconds since 1970 in UTC.
+    /// When the trade took place, in nanoseconds since 1970 in UTC.
     Time(i64),
     /// How much was traded today so far, where the exchange gives no time.
     Quantity(i64),

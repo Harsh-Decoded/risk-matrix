@@ -10,7 +10,9 @@ mod snapshot;
 pub use clients::{ClientsStored, store_clients};
 pub use contracts::{ContractsStored, store_contracts};
 pub use days::{calendar, close_day, data_version, finish_day, has_contracts, store_holidays};
-pub use prices::{ClosesStored, has_closing_prices, has_index_closes, store_closing_prices, store_index_closes};
+pub use prices::{
+    ClosesStored, closing_prices, has_closing_prices, has_index_closes, store_closing_prices, store_index_closes,
+};
 pub use snapshot::read_snapshot;
 
 use jiff::civil::Date;

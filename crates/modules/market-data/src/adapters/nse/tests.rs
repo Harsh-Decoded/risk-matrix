@@ -89,7 +89,7 @@ fn news(prices: Prices, packet: &[u8]) -> Vec<News> {
 
 fn trade(token: i64, price: Decimal) -> News {
     let at = kernel::ist::at(date(2026, 12, 29), 10, 0).as_second();
-    News::Trade { token, price, mark: Mark::Time(at) }
+    News::Trade { token, price, mark: Mark::Time(at * 1_000_000_000) }
 }
 
 #[test]

@@ -9,7 +9,7 @@ use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 
 use super::{Market, OptionRole, Role, Slot, lock};
 use crate::domain::option_price::Moment;
-use crate::domain::quote::{Greeks, NoGreeks, VolatilityFrom};
+use crate::domain::quote::{Greeks, NoGreeks, Quote, VolatilityFrom};
 
 const SECONDS_A_YEAR: f64 = 365.0 * 86_400.0;
 /// A trade this old is no longer measured against a price of the underlying that came later.
@@ -65,6 +65,23 @@ impl Market {
         for slot in before.into_iter().filter(|s| slots.binary_search(s).is_err()) {
             self.change(slot, |held| (held.quote.greeks, held.quote.no_greeks) = (None, None));
         }
+    }
+
+    /// Quotes with Greeks for the moment `now`, without asking for them from now on.
+    pub fn look(&self, contract_ids: impl IntoIterator<Item = i64>, now: Timestamp) -> Vec<Quote> {
+        let mut at_the_money = AtTheMoney::new();
+        let slots = contract_ids.into_iter().map(|id| self.slot(id));
+        slots
+            .map(|slot| {
+                let Some(slot) = slot else { return Quote::default() };
+                let mut quote = self.quote(slot);
+                if let Role::Option(option) = &self.place(slot).role {
+                    let greeks = self.greeks(slot, option, now, &mut at_the_money);
+                    (quote.greeks, quote.no_greeks) = (greeks.ok(), greeks.err());
+                }
+                quote
+            })
+            .collect()
     }
 
     /// The contracts of the last [`Market::want_greeks`].
