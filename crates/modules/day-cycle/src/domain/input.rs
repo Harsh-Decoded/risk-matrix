@@ -10,6 +10,9 @@ pub enum Input {
     BrokerAccounts,
     Clients,
     OtherNames,
+    Limits,
+    /// What the clients have with the broker.
+    Funds,
     Contracts(Segment),
     ClosingPrices(Segment),
     IndexCloses(Exchange),
@@ -26,6 +29,8 @@ impl Input {
             Self::BrokerAccounts => "broker accounts".into(),
             Self::Clients => "clients".into(),
             Self::OtherNames => "other names".into(),
+            Self::Limits => "limits".into(),
+            Self::Funds => "funds".into(),
             Self::Contracts(s) => format!("contracts {}", s.code()),
             Self::ClosingPrices(s) => format!("closing prices {}", s.code()),
             Self::IndexCloses(e) => format!("index closes {}", e.code()),
@@ -40,6 +45,8 @@ impl Input {
             Self::BrokerAccounts => "Broker accounts".into(),
             Self::Clients => "Clients".into(),
             Self::OtherNames => "Other names of contracts".into(),
+            Self::Limits => "Limits".into(),
+            Self::Funds => "Funds".into(),
             Self::Contracts(s) => format!("{s} contracts"),
             Self::ClosingPrices(s) => format!("{s} closing prices"),
             Self::IndexCloses(e) => format!("{} index closing values", e.code()),
@@ -50,7 +57,12 @@ impl Input {
 
     /// Lists that hold until a newer one comes. They lie next to the folders of the days and not in them.
     pub fn is_standing(self) -> bool {
-        matches!(self, Self::Holidays | Self::BrokerAccounts | Self::Clients | Self::OtherNames)
+        matches!(self, Self::Holidays | Self::BrokerAccounts | Self::Clients | Self::OtherNames | Self::Limits)
+    }
+
+    /// Whether one line that cannot be read stops the whole file. A client whose limit is left out would have none.
+    pub fn needs_every_line(self) -> bool {
+        self == Self::Limits
     }
 
     /// Whether several files of this kind are in use beside each other. Their names tell them apart.
@@ -63,7 +75,7 @@ impl Input {
         match self {
             // the exchanges publish the contracts of a day on the evening before, or in its early morning
             Self::Contracts(_) => (previous, day),
-            Self::Opening => (day, day),
+            Self::Opening | Self::Funds => (day, day),
             // until the day has its own, the last ones of the trading day before are in use
             Self::Margin(_) => (previous, day),
             _ => (previous, previous),
@@ -107,6 +119,8 @@ pub fn recognise(file_name: &str) -> Option<(Input, Option<Date>)> {
         "broker-accounts.csv" => return Some((Input::BrokerAccounts, None)),
         "clients.csv" => return Some((Input::Clients, None)),
         "other-names.csv" => return Some((Input::OtherNames, None)),
+        "limits.csv" => return Some((Input::Limits, None)),
+        "funds.csv" => return Some((Input::Funds, None)),
         n if n.starts_with("holidays") && n.ends_with(".json") => return Some((Input::Holidays, None)),
         _ => {}
     }
@@ -147,6 +161,8 @@ mod tests {
             ("DailyIndexFile29122026.csv", Input::IndexCloses(Exchange::Mcx), day),
             ("MCXScrips.bcp", Input::Contracts(Segment::Mcx), None),
             ("holidays-2027.json", Input::Holidays, None),
+            ("limits.csv", Input::Limits, None),
+            ("Funds.csv", Input::Funds, None),
             ("C_VAR1_29122026_2.DAT", Input::Margin(DayFile { kind: margin::FileKind::CashRates, edition: 2 }), day),
         ] {
             assert_eq!(recognise(name), Some((input, date)), "{name}");

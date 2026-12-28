@@ -140,6 +140,7 @@ impl Files {
         let shares = format!("#{name}|IW_{short}|\nNIFTY,65,ACME,10.5\nSENSEX,20,OTHER,3\n##2|13.5\n");
         self.put(day, &format!("IW_{short}"), &shares);
         self.put(day, &format!("IB_{short}"), &format!("#{name}|IB_{short}|\nNIFTY,65,SENSEX,0.5,70,60\n##1|70,60\n"));
+        self.put(day, "funds.csv", "code,ledger,ad_hoc\nC1,1000,0\n");
     }
 
     /// Every margin file made on `made_on`, in the folder of `day`.
@@ -494,6 +495,59 @@ async fn clients_that_share_a_pan_or_a_trade_id_stop_the_whole_list(pool: PgPool
     let remarks = "SELECT count(*) FROM day_cycle.input_file WHERE remarks::text LIKE '%ABCDE1234F%'";
     assert_eq!(sqlx::query_scalar::<_, i64>(remarks).fetch_one(&pool).await.unwrap(), 0);
     assert!(kept.contains("234F"));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r2_a_day_without_its_own_funds_goes_on_with_the_last_ones(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(MONDAY, date(2026, 12, 24));
+    files.put(MONDAY, "funds.csv", "code,ledger,ad_hoc\nC1,1000.50,500\nC9,7,\n");
+    let report = load(&pool, &files, MONDAY).await;
+    assert!(about(&report, "Funds").contains("2 left out: not in the client list: C1, C9"), "{report}");
+
+    // the clients come later than their funds
+    files.list("clients.csv", "code,name,status,pan,broker_account,trade_ids\nC1,One,open,ABCDE1234F,,T1\n");
+    let report = load(&pool, &files, MONDAY).await;
+    assert!(about(&report, "Funds").contains("loaded 1 of 2 lines"), "{report}");
+    let total = |day: Snapshot| (day.funds.of, day.funds.by_client.get("C1").map(|f| f.total()));
+    assert_eq!(total(read(&pool, MONDAY).await), (Some(MONDAY), Some(dec!(1500.50))));
+
+    files.whole_day(TUESDAY, MONDAY);
+    files.remove(TUESDAY, "funds.csv");
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Funds").contains("missing"), "{report}");
+    assert!(report.is_good(), "{report}");
+    assert_eq!(total(read(&pool, TUESDAY).await), (Some(MONDAY), Some(dec!(1500.50))));
+
+    // the file of the day before, put into the new folder
+    files.put(TUESDAY, "funds.csv", "code,ledger,ad_hoc\nC1,1000.50,500\nC9,7,\n");
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Funds").contains("the same file as on 28 Dec 2026"), "{report}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_list_of_limits_with_a_bad_line_leaves_the_one_before_in_use(pool: PgPool) {
+    let files = Files::new();
+    let names = "client,broker_account,segment,margin_used_percent,loss_percent,gross_exposure,net_exposure,position,\
+                 open_interest,delta_open_interest,warn_percent";
+    files.list("limits.csv", &format!("{names}\n,,,80,10,,,,,,\nC1,,NSEFO,,5,,,,,,\n"));
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Limits").contains("loaded"), "{report}");
+    let stored = async || {
+        let sql = "SELECT count(*) FROM limits.client_limit";
+        sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap()
+    };
+    assert_eq!(stored().await, 3);
+    files.list("limits.csv", &format!("{names}\n,,,eighty,10,,,,,,\nC1,,NSEFO,,5,,,,,,\n"));
+    let report = load(&pool, &files, TUESDAY).await;
+    let limits = about(&report, "Limits");
+    assert!(limits.contains("REFUSED") && limits.contains("margin_used_percent is not a number"), "{report}");
+    assert_eq!(stored().await, 3);
+    files.list("limits.csv", &format!("{names}\n,,,70,,,,,,,\n"));
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(stored().await, 1);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

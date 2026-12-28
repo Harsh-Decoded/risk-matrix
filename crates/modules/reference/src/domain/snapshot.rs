@@ -9,6 +9,7 @@ use crate::domain::calendar::Calendar;
 use crate::domain::client::{BrokerAccount, Client};
 use crate::domain::closing::ClosingPrices;
 use crate::domain::contract::{Identity, Terms};
+use crate::domain::funds::Funds;
 use crate::domain::underlyings::Underlying;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,6 +66,7 @@ pub struct Snapshot {
     pub underlyings: HashMap<i64, Underlying>,
     pub clients: Vec<Client>,
     pub broker_accounts: Vec<BrokerAccount>,
+    pub funds: Funds,
     /// What others call a symbol of the exchange, such as an index.
     pub other_names: HashMap<(Segment, String), String>,
 }

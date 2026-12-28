@@ -27,7 +27,7 @@ pub const MODULES: [Module; 10] = [
     Module {
         name: "day-cycle",
         schema: "day_cycle",
-        may_use: &["reference", "market-data", "trades", "positions", "margin", "notices"],
+        may_use: &["reference", "market-data", "trades", "positions", "margin", "limits", "notices"],
     },
     Module {
         name: "reports",
