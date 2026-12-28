@@ -40,6 +40,36 @@ Closing values of indices: `ind_close_all_28122026.csv` (NSE) and `DailyIndexFil
 
 A contract file named after the evening before, or after a day since the last trading day, is accepted too.
 
+## Margin files
+
+They are for the day itself and come during the day. Put each new one into the folder and run the command again: the
+margins use it a few seconds later. All of them are kept, because the live margin takes the newest SPAN file and the
+day's highest margin the first one.
+
+| For | SPAN | Rates |
+|---|---|---|
+| NSE and BSE shares | | `C_VAR1_29122026_1.DAT` |
+| NSE F&O | `nsccl.20261229.i01.spn`, after the close `nsccl.20261229.s.spn` | `ael_29122026.csv`, `F_AEL_OPT_CONTRACTS_29122026.csv` |
+| NSE currency | `nsccl_x.20261229.i01.spn` or `nsccl_ix.…` | `CDSael_29122026.csv` |
+| BSE F&O | `BSERISK20261229-00.spn` or `.xml` | those of NSE |
+| MCX | `MCXRPF-20261229-01.spn` | `Margin Detail Report 20261229.csv` |
+
+Until the first file of the day is there, the last ones of the trading day before are used, so put those into the folder
+too if they were never loaded. `app status core` then says that the files are old.
+
+Without `F_AEL_OPT_CONTRACTS`, which NSE gives only to its members, sold options pay the rates of the general rule.
+
+### The margin of a list of positions
+
+```sh
+# the form of the list: docs/templates/positions.csv
+docker compose exec -T intake app margin < positions.csv
+```
+
+It prints every step. Quantities are counted as the exchange counts them, lots on MCX, and are negative when sold.
+`--tomorrow` leaves out what expires today, and `--first-file` takes the files of the day's highest margin. Shares count
+at the closing price of the day before.
+
 ## What the result means
 
 | It says | Meaning |

@@ -9,6 +9,8 @@ Q-2  | 2026-12-28 | How long must trades, margins, alerts and the audit record b
        clean-up job of phase 7 | kept until answered | - | 0004
 Q-20 | 2026-12-28 | One recorded session of every exchange line, with the closing prices of that day | - | open, blocks
        P-2.10; needs the Linux server | - | - | -
+Q-40 | 2026-12-28 | The margin files of one real trading day, and the clearing corporation's margin statement for a few
+       clients of that day | - | open, blocks P-4.7 | - | - | -
 
 ANSWERED
 Q-3  | 2026-12-28 | How are logs written, kept and read (standard 8.0)? | choice C8 of the brief of phase 2; an outside log
@@ -26,3 +28,11 @@ Q-9  | 2026-12-28 | Leave NSE currency out until it is traded? | leave out; incl
        the start | 2026-12-28 | 0006
 Q-10 | 2026-12-28 | Approve the brief of phase 1 and its seven choices? | approve; change | answered | approved | 2026-12-28 |
        0007, 0008
+Q-41 | 2026-12-28 | Which SPAN file does a client's peak use? | the day's first; the newest | answered | the day's first, for the
+       peak and the end-of-day requirement | 2026-12-28 | 0040
+Q-42 | 2026-12-28 | Delivery margin of bought stock options? | exchange steps, in the total; shown apart; 20 to 100 % | answered
+       | 20 to 100 %, shown apart, not in the total | 2026-12-28 | 0041
+Q-43 | 2026-12-28 | NSE and BSE margins apart or together? | apart; together | answered | apart, then added | 2026-12-28 | 0042
+Q-44 | 2026-12-28 | Which share trades need cash margin? | today's; also yesterday's; the whole holding | answered | the
+       whole open position | 2026-12-28 | 0041
+Q-45 | 2026-12-28 | Approve the brief of phase 4? | approve; without cross margin; not yet | answered | approved | 2026-12-28 | -

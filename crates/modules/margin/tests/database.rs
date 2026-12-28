@@ -1,0 +1,69 @@
+//! The module against a real PostgreSQL. `scripts/check.sh` starts one and runs these too.
+
+use std::sync::Arc;
+
+use jiff::civil::{Date, date};
+use jiff::{Timestamp, ToSpan};
+use kernel::{Segment, ist};
+use margin::{Parts, Peak, PeakOf, Sample, SampleKind, SampleMargin, day_record};
+use rust_decimal::{Decimal, dec};
+use sqlx::PgPool;
+
+const DAY: Date = date(2027, 1, 4);
+
+fn at(minute: i64) -> Timestamp {
+    ist::at(DAY, 9, 15) + minute.minutes() + 123_456.microseconds()
+}
+
+fn peak(of: PeakOf, margin: Decimal, minute: i64) -> (PeakOf, Peak) {
+    let file = matches!(of, PeakOf::Segment(Segment::NseFo)).then(|| Arc::from("nsccl.20270104.i01.spn"));
+    (of, Peak { margin, at: at(minute), is_complete: minute > 0, file })
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e6_peaks_are_read_back_as_they_were_saved(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let fo = PeakOf::Segment(Segment::NseFo);
+    let first = (Arc::from("C1"), vec![peak(PeakOf::Everything, dec!(150.25), 0), peak(fo, dec!(150.25), 0)]);
+    let second = (Arc::from("C2"), vec![peak(PeakOf::Everything, dec!(9), 3)]);
+    day_record::save_peaks(&mut db, DAY, &[first.clone(), second.clone()]).await.unwrap();
+    assert_eq!(day_record::peaks(&mut db, DAY).await.unwrap(), [first, second.clone()]);
+    assert!(day_record::peaks(&mut db, date(2027, 1, 5)).await.unwrap().is_empty());
+
+    // one that started again keeps no old segment, and another client is not touched
+    let lower = (Arc::from("C1"), vec![peak(PeakOf::Everything, dec!(70), 5)]);
+    day_record::save_peaks(&mut db, DAY, std::slice::from_ref(&lower)).await.unwrap();
+    assert_eq!(day_record::peaks(&mut db, DAY).await.unwrap(), [lower, second.clone()]);
+    day_record::save_peaks(&mut db, DAY, &[(Arc::from("C1"), vec![])]).await.unwrap();
+    assert_eq!(day_record::peaks(&mut db, DAY).await.unwrap(), [second]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r13_the_moments_of_a_day_are_drawn_once_and_each_is_taken_once(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let sample = |number, kind, minute| Sample { number, kind, at: at(minute), taken_at: None };
+    let planned = [sample(1, SampleKind::Random, 30), sample(2, SampleKind::Close, 375)];
+    assert_eq!(day_record::samples(&mut db, DAY, &planned).await.unwrap(), planned);
+    let after_a_restart = [sample(1, SampleKind::Random, 99)];
+    assert_eq!(day_record::samples(&mut db, DAY, &after_a_restart).await.unwrap(), planned);
+
+    let margin = |client: &str, cash| SampleMargin {
+        client: client.into(),
+        segment: Segment::NseCash,
+        parts: Parts { cash, span: dec!(-5.5), ..Parts::default() },
+        is_complete: true,
+        file: None,
+    };
+    let taken = Sample { taken_at: Some(at(31)), ..planned[0] };
+    day_record::save_sample(&mut db, DAY, 1, at(31), &[margin("C1", dec!(10)), margin("C2", dec!(20))]).await.unwrap();
+    day_record::save_sample(&mut db, DAY, 1, at(32), &[margin("C1", dec!(999))]).await.unwrap();
+    assert_eq!(day_record::samples(&mut db, DAY, &[]).await.unwrap(), [taken, planned[1]]);
+    let kept: Vec<(String, Decimal, Decimal)> =
+        sqlx::query_as("SELECT client, cash, span FROM margin.sample_margin ORDER BY client")
+            .fetch_all(&mut *db)
+            .await
+            .unwrap();
+    assert_eq!(kept, [("C1".into(), dec!(10), dec!(-5.5)), ("C2".into(), dec!(20), dec!(-5.5))]);
+}
