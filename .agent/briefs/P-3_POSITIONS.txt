@@ -6,8 +6,9 @@ WHAT THE USER GETS
 For every client and contract, figures that follow each trade and each price within a second or two:
 - Position: net quantity, average price, quantity and value bought and sold today, the price in use and where it comes from.
 - MTM: of the day, of today's trades alone, and since the start of the month.
-- Exposure, option premium and Greeks of the position.
-- Totals of these per client and underlying, per client and segment, per client, and per broker account.
+- What the open quantity cost, what it is worth, exposure, and Greeks.
+- Totals of these per client and underlying, per client and segment, per client and kind (options, futures, shares), per
+  client, and per broker account.
 Users: the risk desk and the back office.
 
 HOW IT IS USED
@@ -26,8 +27,9 @@ C1  The broker's opening file always opens the day: it alone holds the correctio
 C2  No standby. One calculation program runs. If it stops, figures freeze until it is back, in 30 seconds at most.
 C3  Office shares with the OMS files are connected once, on the Linux server.
 C4  The same trade from two OMS sources counts once. It is recognised by segment, day, contract, exchange trade number, and
-    buy or sell.
-C5  A position without any price shows no MTM, and its client's totals are marked incomplete.
+    buy or sell. If one file splits a trade over several trade IDs, each of them counts.
+C5  A position without any price stands at its own average price. So it shows no gain or loss, and it is marked, together
+    with its client's totals.
 C6  Until the pages of phase 6, OMS sources stand in a settings file, and results show on the status page and through two
     commands.
 C7  OMS files only. Reading trades from an OMS database comes later, if the owner uses it.
@@ -43,28 +45,36 @@ T6  A trade ID that no client has opens a pending client, so the position is vis
     owner, the trades move to that client.
 T7  A line whose contract is unknown is tried again after each newer day load.
 T8  Trades are saved before they count. After a restart nothing is lost and nothing counts twice.
+T9  A trade whose time is missing or cannot be read still counts. The status page gives the number of such trades.
+T10 One source can write lines in more than one layout. Each line is read with the first layout that fits it.
 
 RULES: OPENING POSITIONS
 O1  The broker's file carries the date of the day it opens, and one file covers all exchanges.
-O2  Contracts are matched exactly first, then through a short list of other names. What finds no contract is listed.
+O2  Contracts are matched exactly, with a short list of other names. Then come two rules for what brokers' files often have
+    wrong: a share in a series that no longer trades is the same share in the one other series that does, and an expiry that
+    a holiday moved by up to three trading days is the listed expiry, if there is only one. Every contract matched by these
+    two rules is named in the report of the load. What finds no contract is listed.
 O3  Several lines for one client and contract are added up.
-O4  Lines that are flat or whose contract has expired become the client's MTM booked earlier this month.
+O4  A line without a quantity stays a position of quantity 0, and its amount is part of the month's MTM. A contract that has
+    expired is valued at its final price and listed for the client as booked this month.
 O5  A file that arrives late or is corrected replaces the earlier one in one step.
 
 RULES: PRICE OF A POSITION
 One rule, used by positions, margin and limits. The first line that applies gives the price:
-V1  Today's official close, once the exchange has sent it and the contract traded today.
+V1  Today's official close, once the exchange has sent it. For an option only if it traded today.
 V2  The last traded price, if the contract traded today.
 V3  For options: the theoretical price.
 V4  The previous settlement price (futures and options) or the previous close (cash).
-V5  None: C5 applies.
+V5  The last traded price of an earlier day.
+V6  None: C5 applies.
 
 RULES: MTM
 M1  MTM of the day compares with the previous settlement price for futures and options, and with the previous close for cash.
+    Without one it starts from what the position cost, and the position is marked.
 M2  MTM of the month uses the amounts in the broker's opening file, plus what was booked earlier this month.
 M3  A segment that is closed today shows its positions at the last price and no MTM of the day.
-M4  Currency pairs quoted in another currency are converted to rupees with the previous day's reference rate. Without a rate,
-    C5 applies.
+M4  Currency pairs quoted in another currency are converted to rupees with the previous day's reference rate. Without a rate
+    there are no figures in rupees, and the position is marked.
 M5  Money is exact decimals. Every total is counted again in full once a minute; a difference is corrected and shown as a
     fault.
 Example: 100 carried at a previous settlement of 200, cost 190. Bought 50 at 204, sold 30 at 207, price now 210.
@@ -90,8 +100,9 @@ actions (phase 7); trades typed in by hand; OMS databases (C7).
 
 TECHNICAL IMPACT
 New modules trades (runs in intake) and positions (runs in core). New tables: trades, the place reached in each OMS file,
-lines left out, opening positions, amounts booked earlier this month, other names of contracts. No new library, no new
-container. The layouts of the OMS files and of the opening file stand in settings on the server, never in this repository.
+lines left out, opening positions, amounts booked this month in expired contracts, other names of contracts. No new
+library, no new container. The layouts of the OMS files and of the opening file stand in settings on the server, never in
+this repository.
 Other modules read a finished, unchanging book per client with a version number.
 
 ACCEPTANCE

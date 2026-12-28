@@ -3,16 +3,26 @@
 use jiff::civil::Date;
 use rust_decimal::Decimal;
 
-/// One contract of one client since the start of the month. Amounts are in rupees.
+/// One contract of one client. A line without a quantity stays: its gain belongs to the month.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpeningLine {
     /// As the file names the client.
     pub client: String,
     pub contract: i64,
-    pub bought: i64,
-    pub sold: i64,
-    pub bought_amount: Decimal,
-    pub sold_amount: Decimal,
+    /// Negative when sold.
+    pub quantity: i64,
+    /// What was paid for it since the start of the month, less what was received. In the currency of the contract.
+    pub cost: Decimal,
+}
+
+/// What a client gained this month in a contract that has expired.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Booked {
+    pub client: String,
+    /// In words, because the contract is no longer listed.
+    pub contract: String,
+    /// In rupees.
+    pub amount: Decimal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,8 +32,7 @@ pub struct Opening {
     /// Rises when the file is loaded again.
     pub load: u64,
     pub lines: Vec<OpeningLine>,
-    /// What a client gained this month in contracts that are flat or gone.
-    pub booked: Vec<(String, Decimal)>,
+    pub booked: Vec<Booked>,
     /// The client of every line whose contract nobody recognised.
     pub unrecognised: Vec<String>,
 }

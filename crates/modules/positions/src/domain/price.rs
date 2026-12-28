@@ -14,6 +14,8 @@ pub enum PriceSource {
     /// Of the trading day before.
     PreviousSettlement,
     PreviousClose,
+    /// Nobody has a price for the contract, so the position stands at what it cost and shows no gain or loss.
+    OwnAverage,
 }
 
 impl PriceSource {
@@ -24,6 +26,7 @@ impl PriceSource {
             Self::Theoretical => "theoretical",
             Self::PreviousSettlement => "previous settlement",
             Self::PreviousClose => "previous close",
+            Self::OwnAverage => "own average price, no other price is known",
         }
     }
 }
@@ -37,15 +40,15 @@ pub struct ValuationPrice {
 /// Works for any contract, held or not. `None` when there is no price at all, which must never be taken for zero.
 pub fn valuation_price(contract: &Contract, quote: &Quote) -> Option<ValuationPrice> {
     let found = |price: Option<Decimal>, from| price.map(|price| ValuationPrice { price, from });
-    let today = |price: Option<Decimal>| price.filter(|_| quote.traded_today);
-    let theoretical = match contract.identity {
-        Identity::Option { .. } => quote.greeks.map(|g| g.theoretical),
-        _ => None,
-    };
-    found(today(quote.official_close), PriceSource::OfficialClose)
-        .or_else(|| found(today(quote.last), PriceSource::LastTrade))
-        .or_else(|| found(theoretical, PriceSource::Theoretical))
+    let is_option = matches!(contract.identity, Identity::Option { .. });
+    let last = found(quote.last, PriceSource::LastTrade);
+    // the exchange gives an option that nobody traded a close too, and that close is worth little
+    found(quote.official_close.filter(|_| quote.traded_today || !is_option), PriceSource::OfficialClose)
+        .or(last.filter(|_| quote.traded_today))
+        .or_else(|| found(quote.greeks.filter(|_| is_option).map(|g| g.theoretical), PriceSource::Theoretical))
         .or_else(|| previous_price(contract))
+        // from an earlier day, but better than nothing
+        .or(last)
 }
 
 /// What the trading day before ended at, and what the MTM of the day starts from: the settlement price of a future or an
@@ -103,11 +106,12 @@ mod tests {
     }
 
     #[test]
-    fn v1_todays_official_close_comes_first_when_the_contract_traded_today() {
+    fn v1_todays_official_close_comes_first_but_not_for_an_option_that_did_not_trade() {
         let closed = Quote { official_close: Some(dec!(102)), ..quote() };
         assert_eq!(price(&option(), &closed), (dec!(102), PriceSource::OfficialClose));
         let untraded = Quote { traded_today: false, ..closed };
-        assert_eq!(price(&share(), &untraded), (dec!(98), PriceSource::PreviousClose));
+        assert_eq!(price(&share(), &untraded), (dec!(102), PriceSource::OfficialClose));
+        assert_eq!(price(&option(), &untraded), (dec!(100), PriceSource::Theoretical));
     }
 
     #[test]
@@ -134,8 +138,10 @@ mod tests {
     }
 
     #[test]
-    fn v5_no_price_is_no_price_and_not_zero() {
+    fn v5_after_that_the_last_trade_of_an_earlier_day_counts_and_no_price_is_never_zero() {
         let unknown = Contract { closing: None, ..share() };
+        let earlier = Quote { traded_today: false, ..quote() };
+        assert_eq!(price(&unknown, &earlier), (dec!(101), PriceSource::LastTrade));
         assert_eq!(valuation_price(&unknown, &Quote::default()), None);
         let empty = Contract { closing: Some(ClosingPrices::default()), ..share() };
         assert_eq!(valuation_price(&empty, &Quote::default()), None);

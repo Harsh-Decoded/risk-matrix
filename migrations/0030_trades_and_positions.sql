@@ -48,7 +48,8 @@ CREATE TABLE trades.trade (
     -- counted as the exchange counts quantities
     quantity       bigint NOT NULL CHECK (quantity > 0),
     price          numeric(18, 6) NOT NULL,
-    traded_at      timestamptz NOT NULL,
+    -- empty when the file has no time or one that nobody can read
+    traded_at      timestamptz,
     standing       trades.standing NOT NULL,
     -- grows over all trades with every change, so that a reader can ask for what is new to it
     change_number  bigint NOT NULL,
@@ -56,7 +57,8 @@ CREATE TABLE trades.trade (
     updated_at     timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (file_id, trading_day) REFERENCES trades.source_file (id, trading_day)
 );
-CREATE UNIQUE INDEX trade_counts_once ON trades.trade (trading_day, contract_id, trade_number, side)
+-- A file may split one trade of the exchange over several trade IDs, and then each of them counts.
+CREATE UNIQUE INDEX trade_counts_once ON trades.trade (trading_day, contract_id, trade_number, side, trade_id)
     WHERE standing = 'counts' AND trade_number IS NOT NULL;
 CREATE INDEX trade_by_number ON trades.trade (trading_day, contract_id, trade_number, side);
 CREATE INDEX trade_by_file ON trades.trade (file_id);
@@ -94,29 +96,31 @@ CREATE TABLE positions.opening (
     updated_at   timestamptz NOT NULL DEFAULT now()
 );
 
--- Quantities and amounts since the broker began to count, usually the start of the month.
+-- A line without a quantity stays: its gain belongs to the month.
 CREATE TABLE positions.opening_line (
     trading_day    date NOT NULL REFERENCES positions.opening ON DELETE CASCADE,
     client         text NOT NULL,
     contract_id    bigint NOT NULL REFERENCES reference.contract,
-    bought         bigint NOT NULL CHECK (bought >= 0),
-    sold           bigint NOT NULL CHECK (sold >= 0),
-    -- in rupees
-    bought_amount  numeric(24, 6) NOT NULL,
-    sold_amount    numeric(24, 6) NOT NULL,
+    -- below zero when sold
+    quantity       bigint NOT NULL,
+    -- what was paid since the start of the month less what was received, in the currency of the contract
+    cost           numeric(24, 6) NOT NULL,
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (trading_day, client, contract_id)
 );
 
--- MTM of the month that is booked already, from lines that are flat or whose contract has expired.
+-- What a client gained this month in contracts that have expired.
 CREATE TABLE positions.opening_booked (
     trading_day  date NOT NULL REFERENCES positions.opening ON DELETE CASCADE,
     client       text NOT NULL,
+    -- in words, because the contract may be from before the first day in this database
+    contract     text NOT NULL,
+    -- in rupees
     amount       numeric(24, 6) NOT NULL,
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (trading_day, client)
+    PRIMARY KEY (trading_day, client, contract)
 );
 
 -- Lines of a client whose contract nobody knows, so the client's figures are not complete.
@@ -125,6 +129,7 @@ CREATE TABLE positions.opening_left_out (
     line         bigint NOT NULL CHECK (line > 0),
     client       text NOT NULL,
     contract     text NOT NULL,
+    reason       text NOT NULL,
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (trading_day, line)

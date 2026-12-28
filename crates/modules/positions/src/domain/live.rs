@@ -6,14 +6,14 @@ use std::sync::Arc;
 
 use jiff::civil::Date;
 use kernel::Segment;
-use reference::{Contract, Identity, Snapshot};
+use reference::{Contract, Snapshot};
 use rust_decimal::Decimal;
 use trades::{Side, Standing, TradeChange};
 
 use crate::domain::book::{Book, ClientBook, Holding};
-use crate::domain::figures::{Basis, Carried, Figures, Mark, Totals};
+use crate::domain::figures::{Basis, Figures, Kind, Mark, Sensitivity, Totals};
 use crate::domain::market::{Market, Slot};
-use crate::domain::opening::Opening;
+use crate::domain::opening::{Booked, Opening};
 use crate::domain::price::{previous_price, valuation_price};
 use crate::domain::rupees::rupees_per_unit;
 
@@ -23,6 +23,8 @@ pub enum TotalOf {
     Client(Arc<str>),
     /// Of a client in one segment.
     Segment(Arc<str>, Segment),
+    /// Of a client in options, in futures or in shares.
+    Kind(Arc<str>, Kind),
     /// Of a client in everything that depends on one underlying.
     Underlying(Arc<str>, i64),
     BrokerAccount(Arc<str>),
@@ -34,7 +36,8 @@ pub struct PositionView<'a> {
     pub contract: &'a Contract,
     pub segment: Segment,
     pub holding: &'a Holding,
-    pub carried: Carried,
+    /// Of the opening position, in the currency of the contract.
+    pub cost: Decimal,
     pub mark: &'a Mark,
     pub figures: &'a Figures,
 }
@@ -44,7 +47,7 @@ struct ClientState {
     pending: bool,
     broker_account: Option<Arc<str>>,
     positions: Vec<usize>,
-    booked: Decimal,
+    booked: Vec<Booked>,
     /// Lines of this client whose contract nobody recognised, by where they come from.
     unrecognised: u32,
     waiting: u32,
@@ -67,7 +70,7 @@ struct ContractState {
 struct Position {
     contract: usize,
     holding: Holding,
-    carried: Carried,
+    cost: Decimal,
     figures: Figures,
     totals: Vec<usize>,
 }
@@ -175,7 +178,9 @@ impl Live {
     /// All totals of a client, in a fixed order.
     pub fn totals_of(&self, client: &str) -> Vec<(&TotalOf, &Totals)> {
         let is_mine = |of: &TotalOf| match of {
-            TotalOf::Client(c) | TotalOf::Segment(c, _) | TotalOf::Underlying(c, _) => **c == *client,
+            TotalOf::Client(c) | TotalOf::Segment(c, _) | TotalOf::Kind(c, _) | TotalOf::Underlying(c, _) => {
+                **c == *client
+            }
             TotalOf::BrokerAccount(_) => false,
         };
         // a trade that was taken back leaves an empty total behind
@@ -194,10 +199,15 @@ impl Live {
         out
     }
 
+    /// What a client gained this month in contracts that have expired. It is in the client's totals.
+    pub fn booked_of(&self, client: &str) -> &[Booked] {
+        self.by_code.get(client).map_or(&[], |at| &self.clients[*at].booked)
+    }
+
     /// The contracts with an option position, so that somebody calculates their Greeks.
     pub fn options(&self) -> Vec<i64> {
-        let mut out: Vec<i64> =
-            self.contract_at.iter().filter(|(_, at)| self.contracts[**at].basis.is_option).map(|(id, _)| *id).collect();
+        let is_option = |at: usize| self.contracts[at].basis.kind == Kind::Option;
+        let mut out: Vec<i64> = self.contract_at.iter().filter(|(_, at)| is_option(**at)).map(|(id, _)| *id).collect();
         out.sort_unstable();
         out
     }
@@ -269,7 +279,7 @@ impl Live {
                 }
             }
             if let Some(at) = self.total_at.get(&TotalOf::Client(Arc::clone(&client.code))) {
-                sums.entry(*at).or_default().month_mtm += client.booked;
+                sums.entry(*at).or_default().money.month_mtm += client.booked.iter().map(|b| b.amount).sum::<Decimal>();
             }
             sums.retain(|at, _| !matches!(self.totals[*at].0, TotalOf::BrokerAccount(_)));
             self.correct(sums, &mut wrong);
@@ -312,7 +322,7 @@ impl Live {
             contract: &self.snapshot.days[&c.segment].contracts()[c.place],
             segment: c.segment,
             holding: &p.holding,
-            carried: p.carried,
+            cost: p.cost,
             mark: &c.mark,
             figures: &p.figures,
         }
@@ -328,16 +338,15 @@ impl Live {
             };
             let at = self.position(client, contract);
             let position = &mut self.positions[at];
-            position.holding.carried += line.bought - line.sold;
-            position.carried.bought_amount += line.bought_amount;
-            position.carried.sold_amount += line.sold_amount;
+            position.holding.carried += line.quantity;
+            position.cost += line.cost;
             self.refresh(at);
         }
-        for (client, amount) in &opening.booked {
-            let client = self.client_by_code(client);
-            self.clients[client].booked += *amount;
+        for booked in &opening.booked {
+            let client = self.client_by_code(&booked.client);
+            self.clients[client].booked.push(booked.clone());
             for total in self.common_totals(client) {
-                self.totals[total].1.month_mtm += *amount;
+                self.totals[total].1.money.month_mtm += booked.amount;
             }
         }
         for client in &opening.unrecognised {
@@ -439,7 +448,7 @@ impl Live {
 
     fn figures_of(&self, position: &Position) -> Figures {
         let contract = &self.contracts[position.contract];
-        Figures::new(&position.holding, position.carried, &contract.basis, &contract.mark)
+        Figures::new(&position.holding, position.cost, &contract.basis, &contract.mark)
     }
 
     fn client_by_code(&mut self, code: &str) -> usize {
@@ -471,11 +480,12 @@ impl Live {
         let day = &self.snapshot.days[&segment];
         let contract = &day.contracts()[place];
         let basis = Basis {
-            multiplier: contract.terms.multiplier,
-            rupees_per_unit: rupees_per_unit(&self.snapshot, segment, contract),
+            // without zeros at the end, or long products would be rounded and the totals no longer exact
+            multiplier: contract.terms.multiplier.normalize(),
+            rupees_per_unit: rupees_per_unit(&self.snapshot, segment, contract).map(|rate| rate.normalize()),
             previous: previous_price(contract).map(|p| p.price),
             open: day.date >= self.day,
-            is_option: matches!(contract.identity, Identity::Option { .. }),
+            kind: Kind::of(&contract.identity),
         };
         // until the market is looked at for the first time, the day before is all that is known
         let mark = Mark { price: previous_price(contract), greeks: None };
@@ -501,15 +511,16 @@ impl Live {
         let state = &self.contracts[contract];
         let (segment, place) = (state.segment, state.place);
         let of = &self.snapshot.days[&segment].contracts()[place];
-        let (id, underlying) = (of.id, of.underlying_id);
+        let (id, underlying, kind) = (of.id, of.underlying_id, state.basis.kind);
         let code = Arc::clone(&self.clients[client].code);
         let mut totals = self.common_totals(client);
         totals.push(self.total_place(TotalOf::Segment(Arc::clone(&code), segment)));
+        totals.push(self.total_place(TotalOf::Kind(Arc::clone(&code), kind)));
         totals.push(self.total_place(TotalOf::Underlying(code, underlying)));
         // a position without any quantity adds nothing, whatever its price is
-        let figures = Figures::flat();
+        let figures = Figures { sensitivity: Some(Sensitivity::default()), ..Figures::default() };
         let holding = Holding { contract: id, ..Holding::default() };
-        self.positions.push(Position { contract, holding, carried: Carried::default(), figures, totals });
+        self.positions.push(Position { contract, holding, cost: Decimal::ZERO, figures, totals });
         let at = self.positions.len() - 1;
         self.position_at.insert((client, contract), at);
         self.clients[client].positions.push(at);
@@ -618,7 +629,7 @@ impl ClientState {
             pending,
             broker_account,
             positions: Vec::new(),
-            booked: Decimal::ZERO,
+            booked: Vec::new(),
             unrecognised: 0,
             waiting: 0,
             replaced: 0,
@@ -630,7 +641,7 @@ impl ClientState {
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
-    use reference::{Client, ClientStatus, ClosingPrices, DayState, SegmentDay, Side as OptionSide, Terms};
+    use reference::{Client, ClientStatus, ClosingPrices, DayState, Identity, SegmentDay, Side as OptionSide, Terms};
     use rust_decimal::dec;
 
     use super::*;
@@ -688,10 +699,13 @@ mod tests {
         vec![client("C1", &["T1", "T1B"], Some("HOUSE")), client("C2", &["T2"], Some("HOUSE")), client("C3", &[], None)]
     }
 
-    fn line(client: &str, contract: i64, bought: i64, sold: i64) -> OpeningLine {
-        let amount = |quantity: i64| Decimal::from(quantity * 90);
-        let (bought_amount, sold_amount) = (amount(bought), amount(sold));
-        OpeningLine { client: client.into(), contract, bought, sold, bought_amount, sold_amount }
+    /// At 90 each.
+    fn line(client: &str, contract: i64, quantity: i64) -> OpeningLine {
+        OpeningLine { client: client.into(), contract, quantity, cost: Decimal::from(quantity * 90) }
+    }
+
+    fn booked(client: &str, amount: Decimal) -> Booked {
+        Booked { client: client.into(), contract: "INDEX 01 Dec 2026 future".into(), amount }
     }
 
     fn opening(lines: Vec<OpeningLine>) -> Opening {
@@ -735,12 +749,12 @@ mod tests {
     }
 
     fn day_mtm(live: &Live, of: TotalOf) -> Decimal {
-        live.total(&of).unwrap_or_else(|| panic!("no total of {of:?}")).day_mtm
+        live.total(&of).unwrap_or_else(|| panic!("no total of {of:?}")).money.day_mtm
     }
 
     #[test]
     fn totals_add_up_per_underlying_segment_client_and_broker_account() {
-        let live = live(&opening(vec![line("C1", SHARE, 100, 0), line("C1", INDEX_OPTION, 0, 20)]), &some_trades());
+        let live = live(&opening(vec![line("C1", SHARE, 100), line("C1", INDEX_OPTION, -20)]), &some_trades());
         // 100 shares gained 10 each, 10 futures 1 each, 2 lots of gold half a rupee × 100, the sold option 5 each
         let c1 = |of: fn(Arc<str>) -> TotalOf| day_mtm(&live, of("C1".into()));
         assert_eq!(c1(|c| TotalOf::Underlying(c, COMPANY)), dec!(1010));
@@ -749,12 +763,14 @@ mod tests {
         assert_eq!(c1(TotalOf::Client), dec!(1210));
         assert_eq!(day_mtm(&live, of_client("C2")), dec!(-10));
         assert_eq!(day_mtm(&live, TotalOf::BrokerAccount("HOUSE".into())), dec!(1200));
-        assert_eq!(live.total(&of_client("C1")).unwrap().premium, dec!(-1900));
+        assert_eq!(c1(|c| TotalOf::Kind(c, Kind::Option)), dec!(100));
+        let options = live.total(&TotalOf::Kind("C1".into(), Kind::Option)).unwrap().money;
+        assert_eq!((options.value, options.cost), (dec!(-1900), dec!(-1800)));
     }
 
     #[test]
     fn a_price_changes_the_positions_in_its_contract_and_nothing_else() {
-        let mut live = live(&opening(vec![line("C1", SHARE, 100, 0)]), &some_trades());
+        let mut live = live(&opening(vec![line("C1", SHARE, 100)]), &some_trades());
         let mut market = market();
         let book = Arc::clone(live.book());
         assert_eq!(live.revalue(&market), 0);
@@ -785,14 +801,14 @@ mod tests {
     #[test]
     fn t6_an_unknown_trade_id_is_a_pending_client_until_the_list_names_the_owner() {
         let trades = [trade(1, "T9", SHARE, Side::Buy, 5, dec!(100))];
-        let before = live(&opening(vec![line("T9", GOLD, 1, 0)]), &trades);
+        let before = live(&opening(vec![line("T9", GOLD, 1)]), &trades);
         let pending = before.book().client("T9").unwrap();
         assert!(pending.pending);
         assert_eq!(pending.holdings.len(), 2);
 
         let mut list = clients();
         list[2].trade_ids.push("T9".into());
-        let opening = opening(vec![line("T9", GOLD, 1, 0), line("C2", SHARE, 1, 0)]);
+        let opening = opening(vec![line("T9", GOLD, 1), line("C2", SHARE, 1)]);
         let after = Live::new(snapshot(list), &opening, &trades, &[], Some(&before));
         assert!(after.book().client("T9").is_none());
         let owner = after.book().client("C3").unwrap();
@@ -816,33 +832,32 @@ mod tests {
     #[test]
     fn o1_trades_from_before_the_opening_are_in_it_already() {
         let early = TradeChange { day: date(2026, 12, 28), ..some_trades()[0].clone() };
-        let live = live(&opening(vec![line("C1", SHARE_FUTURE, 10, 0)]), &[early]);
+        let live = live(&opening(vec![line("C1", SHARE_FUTURE, 10)]), &[early]);
         assert_eq!(live.book().client("C1").unwrap().holdings[0].net(), 10);
     }
 
     #[test]
     fn o3_several_lines_for_one_client_and_contract_are_added_up() {
-        let live =
-            live(&opening(vec![line("C1", SHARE, 100, 0), line("C1", SHARE, 20, 50), line("T1", SHARE, 5, 0)]), &[]);
+        let live = live(&opening(vec![line("C1", SHARE, 100), line("C1", SHARE, -30), line("T1", SHARE, 5)]), &[]);
         assert_eq!(live.len(), 1);
         assert_eq!(live.book().client("C1").unwrap().holdings[0].carried, 75);
-        // 75 are worth 110 now, and 125 bought and 50 sold at 90 each
-        assert_eq!(live.total(&of_client("C1")).unwrap().month_mtm, dec!(1500));
+        // 75 are worth 110 now and cost 90 each
+        assert_eq!(live.total(&of_client("C1")).unwrap().money.month_mtm, dec!(1500));
     }
 
     #[test]
     fn o4_what_was_booked_this_month_counts_for_the_client_and_the_broker_account() {
-        let booked = Opening { booked: vec![("C2".into(), dec!(-750))], ..opening(vec![line("C2", SHARE, 10, 0)]) };
+        let booked = Opening { booked: vec![booked("C2", dec!(-750))], ..opening(vec![line("C2", SHARE, 10)]) };
         let live = live(&booked, &[]);
-        assert_eq!(live.total(&of_client("C2")).unwrap().month_mtm, dec!(-550));
-        assert_eq!(live.total(&TotalOf::BrokerAccount("HOUSE".into())).unwrap().month_mtm, dec!(-550));
-        assert_eq!(live.total(&TotalOf::Segment("C2".into(), Segment::NseCash)).unwrap().month_mtm, dec!(200));
-        assert_eq!(live.total(&of_client("C2")).unwrap().day_mtm, dec!(100));
+        assert_eq!(live.total(&of_client("C2")).unwrap().money.month_mtm, dec!(-550));
+        assert_eq!(live.total(&TotalOf::BrokerAccount("HOUSE".into())).unwrap().money.month_mtm, dec!(-550));
+        assert_eq!(live.total(&TotalOf::Segment("C2".into(), Segment::NseCash)).unwrap().money.month_mtm, dec!(200));
+        assert_eq!(live.total(&of_client("C2")).unwrap().money.day_mtm, dec!(100));
     }
 
     #[test]
     fn e7_an_opening_line_without_a_contract_leaves_its_client_incomplete() {
-        let missing = Opening { unrecognised: vec!["C1".into()], ..opening(vec![line("C2", SHARE, 1, 0)]) };
+        let missing = Opening { unrecognised: vec!["C1".into()], ..opening(vec![line("C2", SHARE, 1)]) };
         let live = live(&missing, &[]);
         assert!(!live.book().client("C1").unwrap().complete);
         assert!(live.book().client("C2").unwrap().complete);
@@ -850,13 +865,13 @@ mod tests {
 
     #[test]
     fn m5_a_total_that_is_wrong_is_found_and_corrected() {
-        let opening = Opening { booked: vec![("C1".into(), dec!(7))], ..opening(vec![line("C1", SHARE, 100, 0)]) };
+        let opening = Opening { booked: vec![booked("C1", dec!(7))], ..opening(vec![line("C1", SHARE, 100)]) };
         let mut live = live(&opening, &some_trades());
         assert_eq!(live.recount(100), [], "nothing is wrong");
         let right = *live.total(&of_client("C1")).unwrap();
         for of in [of_client("C1"), TotalOf::BrokerAccount("HOUSE".into())] {
             let at = live.total_at[&of];
-            live.totals[at].1.day_mtm += dec!(0.01);
+            live.totals[at].1.money.day_mtm += dec!(0.01);
         }
         assert_eq!(live.recount(100), [of_client("C1"), TotalOf::BrokerAccount("HOUSE".into())]);
         assert_eq!(live.total(&of_client("C1")), Some(&right));
@@ -865,7 +880,7 @@ mod tests {
 
     #[test]
     fn e9_after_a_restart_everything_is_as_before() {
-        let opening = opening(vec![line("C1", SHARE, 100, 0), line("C3", INDEX_OPTION, 5, 0)]);
+        let opening = opening(vec![line("C1", SHARE, 100), line("C3", INDEX_OPTION, 5)]);
         let (mut step_by_step, mut all) = (live(&opening, &[]), some_trades());
         for t in some_trades() {
             step_by_step.apply(&[t], &[]);
@@ -884,7 +899,7 @@ mod tests {
 
     #[test]
     fn only_a_client_who_changed_has_a_new_version() {
-        let mut live = live(&opening(vec![line("C1", SHARE, 100, 0), line("C2", SHARE, 1, 0)]), &[]);
+        let mut live = live(&opening(vec![line("C1", SHARE, 100), line("C2", SHARE, 1)]), &[]);
         let version = |live: &Live, code: &str| live.book().client(code).unwrap().version;
         let (c1, c2) = (version(&live, "C1"), version(&live, "C2"));
         live.apply(&[trade(1, "T1", SHARE, Side::Sell, 5, dec!(100))], &[]);
@@ -893,7 +908,7 @@ mod tests {
 
         // and loading the same day again changes nobody
         let trades = [trade(1, "T1", SHARE, Side::Sell, 5, dec!(100))];
-        let opening = opening(vec![line("C1", SHARE, 100, 0), line("C2", SHARE, 1, 0)]);
+        let opening = opening(vec![line("C1", SHARE, 100), line("C2", SHARE, 1)]);
         let again = Live::new(snapshot(clients()), &opening, &trades, &[], Some(&live));
         assert_eq!(version(&again, "C1"), version(&live, "C1"));
         assert!(again.book().number > live.book().number);
@@ -904,7 +919,7 @@ mod tests {
         let trades = [trade(1, "T1", SHARE, Side::Buy, 5, dec!(100)), trade(2, "T1", SHARE, Side::Sell, 5, dec!(103))];
         let live = live(&opening(vec![]), &trades);
         let total = live.total(&of_client("C1")).unwrap();
-        assert_eq!((total.day_mtm, total.exposure, total.turnover), (dec!(15), dec!(0), dec!(1015)));
+        assert_eq!((total.money.day_mtm, total.money.exposure, total.money.sold), (dec!(15), dec!(0), dec!(515)));
         assert_eq!(live.positions_of("C1").len(), 1);
     }
 }
