@@ -20,6 +20,7 @@ shares/day-files/
   holidays-2026.json          the exchange's holiday list, one file for each year
   broker-accounts.csv         templates: docs/templates
   clients.csv
+  other-names.csv             only if others call an index otherwise than the exchange
   2026-12-29/                 the files of this trading day
 ```
 
@@ -39,6 +40,13 @@ Files keep the names the exchanges give them. `.gz` and `.zip` need no unpacking
 Closing values of indices: `ind_close_all_28122026.csv` (NSE) and `DailyIndexFile28122026.csv` (MCX).
 
 A contract file named after the evening before, or after a day since the last trading day, is accepted too.
+
+## Opening positions
+
+The broker's file with the positions that the day starts from goes into the same folder. How it is named and written stands
+in `infra/settings/opening-file.txt`, see [trades and positions](trades-and-positions.md). The result says how many lines
+became positions, and names contracts that were matched although the file has them slightly wrong. Without this file there
+are no positions on this day.
 
 ## Margin files
 

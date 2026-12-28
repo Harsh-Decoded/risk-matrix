@@ -10,6 +10,33 @@ printf owner-smoke > "$work/db_owner_password"
 printf app-smoke > "$work/db_app_password"
 echo '<templates><template name="Test" id="1"><uInt32 name="Number"/></template></templates>' \
     > "$work/settings/mcx/MDIFastTemplates-1.1.xml"
+cat > "$work/settings/opening-file.txt" <<E
+file = opening_%d%m%Y.csv
+fields = 9
+segments = NSEFO
+client = 1
+symbol = 2
+expiry = 3 as %d-%b-%Y
+strike = 4
+option type = 5
+bought = 6
+bought value = 7
+sold = 8
+sold value = 9
+E
+cat > "$work/settings/oms-sources.txt" <<E
+[Dealers]
+segment = NSEFO
+file = oms-1/trades_%Y%m%d.txt
+fields = 5
+trade id = 1
+side = 2
+buy = B
+sell = S
+quantity = 3
+price = 4
+token = 5
+E
 chmod 755 "$work"
 cat > "$work/env" <<E
 APP_SECRETS_DIR=$work
@@ -120,6 +147,24 @@ expect web core "NSE F&O margin files .*nsccl.20261224.i01.spn"
 printf 'segment,symbol,expiry,quantity\nNSEFO,NIFTY,2026-12-29,65\n' | compose exec -T intake app margin |
     grep -Eq "Total margin +97500.00"
 
+step "opening positions reach core, and a line without a contract is listed"
+cat > "$work/shares/day-files/2026-12-24/opening_24122026.csv" <<E
+C1,NIFTY,29-Dec-2026,,XX,130,3250000,65,1650000
+C1,OTHER,29-Dec-2026,,XX,65,6500,0,0
+E
+refuses "Opening positions .*loaded 1 of 2 lines" compose exec -T intake app load-day 2026-12-24
+expect web core "ok +Positions +24 Dec 2026: positions 1, clients 1, trades 0"
+expect web core "warning +Incomplete clients +C1"
+text=$(compose exec -T intake app left-out)
+grep -Eq "2 +C1 +.*OTHER" <<<"$text" || { echo "no line left out in: $text"; exit 1; }
+
+step "a trade in the file of an order system reaches the positions"
+printf 'C1,S,30,25100,100\nC2,B,65,25100,100\nC2,B,65,25100,999\n' > "$work/shares/oms-1/trades_20261224.txt"
+expect web intake "warning +OMS Dealers +oms-1/trades_20261224.txt: 2 trades; .*1 lines wait for their contract"
+expect web core "ok +Positions +24 Dec 2026: positions 2, clients 2, trades 2"
+text=$(compose exec -T web app positions C1)
+grep -Eq "NSE F&O +NIFTY 29 Dec 2026 future +65 +0 +30 +35 " <<<"$text" || { echo "no trade in: $text"; exit 1; }
+
 step "updating the database again changes nothing"
 compose run --rm --no-deps migrate >/dev/null 2>&1
 
@@ -166,6 +211,7 @@ expect web core "ok +Saved prices +as of"
 before=$(docker inspect -f '{{.State.Pid}}' smoke-core-1)
 if [ "$(id -u)" -eq 0 ]; then kill -9 "$before"; else sudo kill -9 "$before"; fi
 expect web core "MCX prices +receiving"
+expect web core "ok +Positions +24 Dec 2026: positions 2, clients 2, trades 2"
 [ "$(docker inspect -f '{{.State.Pid}}' smoke-core-1)" != "$before" ]
 
 step "every program stops cleanly when asked"

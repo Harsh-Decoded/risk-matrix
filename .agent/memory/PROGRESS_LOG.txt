@@ -1,5 +1,19 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (positions)   TASKS: P-3.1 to P-3.5
+DONE: Trades from the files of the order systems, opening positions from the broker's file, live positions with MTM, Greeks
+  and totals in core, status lines, the commands positions and left-out, docs/runbooks/trades-and-positions.md. Every rule
+  and error case of the brief has a test. Measured with 50,000 positions on the release build: all built in 0.1 seconds, one
+  price in twenty changed reaches every total in 5 milliseconds. scripts/check.sh and scripts/smoke.sh pass. The container
+  test follows a line of an order system's file into a client's position, also after a crash of core.
+IN PROGRESS: nothing.
+NEXT STEP: P-3.7, then P-3.6 as soon as Q-30 is answered.
+BLOCKERS / WAITING ON: Q-30, real files of the order systems and of the broker.
+DECISIONS MADE: 0030.
+NOTES: Other modules read positions::Book, which core hands out through Positions::book(). A new quantity gives a new book,
+  and clients that did not change are the same objects in it. Its field snapshot is the version of the day it belongs to.
+  Lists of contracts that need Greeks go through Market::want_greeks, which replaces the list before it.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (prices)   TASKS: P-2.1 to P-2.9
 DONE: Live prices of all six segments, volatility and Greeks, prices saved for a restart, the commands show-prices and
   check-recording, logs as in decision 0020, the weekly bot for library updates. Every rule and every error case of the
