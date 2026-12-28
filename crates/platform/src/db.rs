@@ -1,5 +1,6 @@
 //! PostgreSQL. Two logins: the owner changes the schema, the programs only read and write rows.
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::time::Duration;
 
@@ -120,6 +121,9 @@ pub async fn check(pool: &PgPool) -> Check {
     match found {
         Ok(found) => judge(found.unwrap_or(0), needed_version()),
         Err(sqlx::Error::PoolTimedOut) => Check::new("Database", State::Failed, "does not answer"),
+        Err(sqlx::Error::Io(e)) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+            Check::new("Database", State::Failed, "is not running")
+        }
         Err(e) => Check::new("Database", State::Failed, e.to_string()),
     }
 }

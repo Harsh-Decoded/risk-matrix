@@ -31,5 +31,5 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
 }
 
 async fn show_status(State(site): State<Arc<Installation>>) -> Html<String> {
-    Html(page::render(&status::ask_all(&site).await))
+    Html(page::render(&status::ask(&site, &Role::ALL).await))
 }

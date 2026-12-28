@@ -33,8 +33,8 @@ enum Command {
     Web,
     /// Bring the database schema up to date, then end
     Migrate,
-    /// Show how every program is doing
-    Status,
+    /// Show how the programs are doing, all of them or one
+    Status { role: Option<Role> },
     /// For Docker: succeeds when the program is running and nothing in it has failed
     Healthy { role: Role },
 }
@@ -54,7 +54,7 @@ async fn main() -> ExitCode {
 async fn run(command: Command) -> anyhow::Result<ExitCode> {
     let site = Installation::from_env()?;
     match command {
-        Command::Status => return Ok(status::print_all(&site).await),
+        Command::Status { role } => return Ok(status::print(&site, role).await),
         Command::Healthy { role } => return Ok(status::healthy(&site, role).await),
         _ => {}
     }
@@ -68,7 +68,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Core => core::run(&site, stop).await?,
         Command::Intake => intake::run(&site, stop).await?,
         Command::Web => web::run(&site, stop).await?,
-        Command::Migrate | Command::Status | Command::Healthy { .. } => unreachable!("handled above"),
+        Command::Migrate | Command::Status { .. } | Command::Healthy { .. } => unreachable!("handled above"),
     }
     tracing::info!("stopped");
     Ok(ExitCode::SUCCESS)

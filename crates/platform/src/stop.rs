@@ -43,8 +43,6 @@ pub fn on_signal() -> std::io::Result<Stop> {
         }
         tracing::info!("asked to stop");
         stopper.stop();
-        // keep the sender: dropping it here would be harmless, holding it documents that nobody else can stop
-        std::future::pending::<()>().await;
     });
     Ok(stop)
 }

@@ -10,9 +10,9 @@ use crate::settings::Installation;
 
 pub type Answer = (Role, Result<NodeStatus, String>);
 
-pub async fn ask_all(site: &Installation) -> Vec<Answer> {
-    let mut out = Vec::with_capacity(Role::ALL.len());
-    for role in Role::ALL {
+pub async fn ask(site: &Installation, roles: &[Role]) -> Vec<Answer> {
+    let mut out = Vec::with_capacity(roles.len());
+    for &role in roles {
         out.push((role, ask_status(channel(site.paths.socket(role.name()))).await));
     }
     out
@@ -22,8 +22,8 @@ pub fn started(status: &NodeStatus) -> String {
     format!("version {}, started {}", status.version, ist::from_utc(status.started_at).format("%d %b %Y %H:%M:%S"))
 }
 
-pub async fn print_all(site: &Installation) -> ExitCode {
-    let answers = ask_all(site).await;
+pub async fn print(site: &Installation, only: Option<Role>) -> ExitCode {
+    let answers = ask(site, only.as_ref().map_or(&Role::ALL[..], std::slice::from_ref)).await;
     let mut good = true;
     for (role, answer) in &answers {
         match answer {

@@ -101,7 +101,7 @@ services:
         target: /shares
         read_only: true
         # a share that this server connects later appears in the container too
-        bind: { propagation: rslave }
+        bind: { propagation: "${RMX_SHARES_PROPAGATION:-rslave}" }
     depends_on: *after-migrate
     healthcheck:
       <<: *healthcheck

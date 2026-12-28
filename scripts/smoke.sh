@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Starts every container with test packets in place of the exchange lines, then breaks things on purpose.
+# Needs Docker, python3 and the image riskmatrix:local. Leaves nothing behind. Takes about a minute.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+work=$(mktemp -d)
+mkdir -p "$work/shares/backoffice" "$work/shares/oms-1"
+printf owner-smoke > "$work/db_owner_password"
+printf app-smoke > "$work/db_app_password"
+chmod 755 "$work"
+cat > "$work/env" <<E
+RMX_SECRETS_DIR=$work
+RMX_SHARES_DIR=$work/shares
+RMX_FOLDERS=backoffice=local
+RMX_WEB_PORT=18080
+RMX_FEED_NSECM=233.252.0.1:41001@127.0.0.1
+RMX_FEED_NSEFO=233.252.0.2:41002@127.0.0.1
+RMX_FEED_BSECM=233.252.0.3:41003@127.0.0.1
+RMX_FEED_BSEFO=233.252.0.4:41004@127.0.0.1
+RMX_FEED_MCX=233.252.0.5:41005@127.0.0.1
+E
+
+# Systemd shares the root mount with containers. A machine without it cannot pass later mounts on.
+grep -q ' / / .* shared:' /proc/self/mountinfo || echo "RMX_SHARES_PROPAGATION=rprivate" >> "$work/env"
+
+compose() { docker compose -p rmx-smoke --env-file "$work/env" -f deploy/compose.yaml "$@"; }
+
+finish() {
+    code=$?
+    if [ "$code" -ne 0 ]; then
+        echo "--- FAILED, last lines of every container"
+        compose logs --tail 15 || true
+    fi
+    kill "${sender:-}" 2>/dev/null || true
+    compose down -v --timeout 20 >/dev/null 2>&1 || true
+    rm -r -- "$work"
+    exit "$code"
+}
+trap finish EXIT
+
+step() { printf '%3ds  %s\n' "$SECONDS" "$1"; }
+
+# Ask from inside one container how a program is, until a line matches, or give up. Only the named program's own lines
+# count: another one may still show what was true a moment ago.
+expect() {
+    local from=$1 about=$2 pattern=$3 text=""
+    for _ in $(seq 60); do
+        text=$(compose exec -T "$from" riskmatrix status "$about" 2>&1 || true)
+        if grep -Eq "$pattern" <<<"$text"; then return 0; fi
+        sleep 0.5
+    done
+    printf 'no line of %s matches: %s\n%s\n' "$about" "$pattern" "$text"
+    return 1
+}
+
+# The status command itself fails while something in core has failed.
+packets() { { compose exec -T web riskmatrix status core || true; } | sed -n 's/.*NSE cash prices .*receiving, \([0-9]*\) packets.*/\1/p'; }
+
+# The command must fail and say why.
+refuses() {
+    local reason=$1 text
+    shift
+    if text=$("$@" 2>&1); then echo "should have failed: $*"; return 1; fi
+    grep -q "$reason" <<<"$text" || { printf 'failed without saying "%s":\n%s\n' "$reason" "$text"; return 1; }
+}
+
+python3 - <<'E' &
+import socket, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton("127.0.0.1"))
+while True:
+    for n in range(1, 6):
+        s.sendto(b"test packet", (f"233.252.0.{n}", 41000 + n))
+    time.sleep(0.05)
+E
+sender=$!
+
+step "all containers start and are healthy"
+if ! text=$(compose up -d --wait --wait-timeout 90 --no-build --quiet-pull 2>&1); then echo "$text"; exit 1; fi
+
+step "core receives all five segments"
+for segment in "NSE cash" "NSE F&O" "BSE cash" "BSE F&O" "MCX"; do expect core core "$segment prices +receiving"; done
+
+step "every program reaches the others, and the web page shows them"
+for role in core intake web; do
+    expect web "$role" "ok +Database +connected, schema version 1"
+    for other in core intake web; do
+        [ "$role" = "$other" ] || expect "$other" "$role" "ok +Program $other +answers"
+    done
+done
+curl -fsS http://127.0.0.1:18080/ | grep -q "NSE F&amp;O prices"
+
+step "updating the database again changes nothing"
+compose run --rm --no-deps migrate >/dev/null 2>&1
+
+step "the programs' login cannot change the schema, and needs its password"
+sql() { compose exec -T -e PGPASSWORD="$1" db psql -U rmx_app -d riskmatrix -c "CREATE TABLE trades.x (a int)"; }
+refuses "permission denied for schema trades" sql app-smoke
+refuses "password authentication failed" sql wrong
+
+step "a mistyped setting and a second core are refused"
+refuses "unknown setting RMX_FEED_NSCEM" docker run --rm -e RMX_FEED_NSCEM=x riskmatrix:local core
+refuses "another program already answers" compose run --rm --no-deps core
+
+step "a share that is not connected is a failure"
+RMX_FOLDERS=backoffice=local,oms-1=share compose up -d --no-deps --no-build intake >/dev/null 2>&1
+expect web intake "failed +Folder oms-1 +the share is not connected"
+expect web intake "ok +Folder backoffice"
+
+step "the database goes away and comes back while core keeps receiving"
+compose stop db >/dev/null 2>&1
+expect web core "failed +Database +is not running"
+received=$(packets)
+sleep 1
+[ "$(packets)" -gt "$received" ]
+compose start db >/dev/null 2>&1
+expect web core "ok +Database +connected"
+
+step "core that crashes is started again"
+before=$(docker inspect -f '{{.State.Pid}}' rmx-smoke-core-1)
+if [ "$(id -u)" -eq 0 ]; then kill -9 "$before"; else sudo kill -9 "$before"; fi
+expect web core "MCX prices +receiving"
+[ "$(docker inspect -f '{{.State.Pid}}' rmx-smoke-core-1)" != "$before" ]
+
+step "every program stops cleanly when asked"
+start=$SECONDS
+compose stop core intake web >/dev/null 2>&1
+[ $((SECONDS - start)) -le 8 ] || { echo "stopping took $((SECONDS - start)) seconds"; exit 1; }
+for role in core intake web; do
+    code=$(docker inspect -f '{{.State.ExitCode}}' "rmx-smoke-$role-1")
+    [ "$code" -eq 0 ] || { echo "$role ended with $code"; exit 1; }
+done
+
+step "done"

@@ -1,0 +1,44 @@
+# Every check a change must pass. Run the same ones at home with scripts/check.sh and scripts/smoke.sh.
+name: checks
+
+# On every push and not on pull requests: this repository is public, and code from strangers must not start runs here.
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  code:
+    name: Format, lints, tests, module rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: scripts/check.sh
+
+  containers:
+    name: Containers start, reach each other and survive faults
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -f deploy/Dockerfile -t riskmatrix:local .
+      - run: scripts/smoke.sh
+
+  dependencies:
+    name: Licences and known faults of dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources advisories

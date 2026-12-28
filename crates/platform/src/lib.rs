@@ -4,6 +4,7 @@ pub mod board;
 pub mod db;
 pub mod folders;
 pub mod logging;
+pub mod main_loop;
 pub mod paths;
 pub mod settings;
 pub mod stop;
