@@ -16,7 +16,7 @@ that takes over; shares added on a page; the same trade counted for every source
 own cost; pages now; OMS databases now.
 
 WHY:
-The broker corrects client codes and quantities after the close, and those corrections are in no OMS file. An own book made
+Client codes and quantities can be corrected after the close, and such corrections are in no OMS file. An own book made
 from an incomplete OMS file looks just as good as a right one, so it must not open a day without anybody noticing. The two
 together find what either has wrong. A restart takes 30 seconds at most, while two programs could disagree. Sources that
 overlap would double a position. A missing price at cost looks like a gain of zero.

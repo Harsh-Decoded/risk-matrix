@@ -10,6 +10,7 @@ pub mod holidays;
 pub mod index_closes;
 pub mod mcx;
 pub mod nse;
+pub mod other_names;
 mod table;
 
 use std::collections::btree_map::Entry;

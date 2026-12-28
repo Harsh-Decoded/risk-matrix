@@ -64,6 +64,8 @@ pub struct Snapshot {
     pub days: HashMap<Segment, SegmentDay>,
     pub underlyings: HashMap<i64, Underlying>,
     pub clients: Vec<Client>,
+    /// What others call a symbol of the exchange, such as an index.
+    pub other_names: HashMap<(Segment, String), String>,
 }
 
 impl Snapshot {

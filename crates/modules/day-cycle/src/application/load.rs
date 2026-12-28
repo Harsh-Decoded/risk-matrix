@@ -63,6 +63,7 @@ async fn load(db: &mut PgConnection, folder: &Path, day: Date, accept_doubtful: 
     };
     run.holidays(&standing).await?;
     run.clients(&standing).await?;
+    run.other_names(&standing).await?;
     let calendar = reference::calendar(run.db).await?;
     let mut used = Vec::new();
     for segment in Segment::ALL {
@@ -163,6 +164,18 @@ impl Run<'_> {
             self.report.files.push(record(&mut tx, self.day, list, refused, None, notes).await?);
         }
         tx.commit().await?;
+        Ok(())
+    }
+
+    async fn other_names(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
+        let input = Input::OtherNames;
+        let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
+        if let Some(list) = self.prepare(input, file, false, files::other_names::other_names).await? {
+            let mut tx = self.db.begin().await?;
+            let stored = reference::store_other_names(&mut tx, &list.items).await;
+            let stored = stored.map(|()| (list.items.len(), vec![]));
+            self.report.files.push(end(tx, self.day, list, stored).await?);
+        }
         Ok(())
     }
 

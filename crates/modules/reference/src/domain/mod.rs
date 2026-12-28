@@ -5,5 +5,6 @@ pub mod changes;
 pub mod client;
 pub mod closing;
 pub mod contract;
+pub mod finder;
 pub mod snapshot;
 pub mod underlyings;

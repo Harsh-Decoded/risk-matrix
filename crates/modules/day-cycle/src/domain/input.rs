@@ -8,6 +8,7 @@ pub enum Input {
     Holidays,
     BrokerAccounts,
     Clients,
+    OtherNames,
     Contracts(Segment),
     ClosingPrices(Segment),
     IndexCloses(Exchange),
@@ -20,6 +21,7 @@ impl Input {
             Self::Holidays => "holidays".into(),
             Self::BrokerAccounts => "broker accounts".into(),
             Self::Clients => "clients".into(),
+            Self::OtherNames => "other names".into(),
             Self::Contracts(s) => format!("contracts {}", s.code()),
             Self::ClosingPrices(s) => format!("closing prices {}", s.code()),
             Self::IndexCloses(e) => format!("index closes {}", e.code()),
@@ -31,6 +33,7 @@ impl Input {
             Self::Holidays => "Holidays".into(),
             Self::BrokerAccounts => "Broker accounts".into(),
             Self::Clients => "Clients".into(),
+            Self::OtherNames => "Other names of contracts".into(),
             Self::Contracts(s) => format!("{s} contracts"),
             Self::ClosingPrices(s) => format!("{s} closing prices"),
             Self::IndexCloses(e) => format!("{} index closing values", e.code()),
@@ -39,7 +42,7 @@ impl Input {
 
     /// Lists that hold until a newer one comes. They lie next to the folders of the days and not in them.
     pub fn is_standing(self) -> bool {
-        matches!(self, Self::Holidays | Self::BrokerAccounts | Self::Clients)
+        matches!(self, Self::Holidays | Self::BrokerAccounts | Self::Clients | Self::OtherNames)
     }
 
     /// The dates a file can be for, first and last. `previous` is the trading day before.
@@ -87,6 +90,7 @@ pub fn recognise(file_name: &str) -> Option<(Input, Option<Date>)> {
         "mcxscrips.bcp" => return Some((Input::Contracts(Segment::Mcx), None)),
         "broker-accounts.csv" => return Some((Input::BrokerAccounts, None)),
         "clients.csv" => return Some((Input::Clients, None)),
+        "other-names.csv" => return Some((Input::OtherNames, None)),
         n if n.starts_with("holidays") && n.ends_with(".json") => return Some((Input::Holidays, None)),
         _ => {}
     }

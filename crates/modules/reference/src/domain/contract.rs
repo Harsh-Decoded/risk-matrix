@@ -45,6 +45,17 @@ impl Identity {
         }
     }
 
+    /// The same contract under another symbol.
+    pub fn with_symbol(&self, symbol: &str) -> Self {
+        let mut out = self.clone();
+        match &mut out {
+            Self::Cash { symbol: s, .. } | Self::Future { symbol: s, .. } | Self::Option { symbol: s, .. } => {
+                *s = symbol.into();
+            }
+        }
+        out
+    }
+
     pub fn series(&self) -> Option<&str> {
         match self {
             Self::Cash { series, .. } => series.as_deref(),
