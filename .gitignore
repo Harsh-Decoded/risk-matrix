@@ -10,6 +10,12 @@ infra/secrets/
 infra/settings/
 infra/shares/
 
+# Client data, recordings of the exchange lines and files of an exchange, wherever they are put.
+*.dump
+*.pcap
+*.pcapng
+MDIFastTemplates*.xml
+
 .vscode/
 .idea/
 .DS_Store

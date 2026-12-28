@@ -165,8 +165,11 @@ expect web core "ok +Positions +24 Dec 2026: positions 2, clients 2, trades 2"
 text=$(compose exec -T web app positions C1)
 grep -Eq "NSE F&O +NIFTY 29 Dec 2026 future +65 +0 +30 +35 " <<<"$text" || { echo "no trade in: $text"; exit 1; }
 
-step "updating the database again changes nothing"
-compose run --rm --no-deps migrate >/dev/null 2>&1
+step "updating the database again changes nothing, and no log shows a password"
+compose run --rm --no-deps -e APP_LOG_LEVEL=trace migrate > "$work/migrate.log" 2>&1
+for text in "$work/migrate.log" <(compose logs 2>&1); do
+    if grep -E "owner-smoke|app-smoke" "$text"; then exit 1; fi
+done
 
 step "the programs' login cannot change the schema, and needs its password"
 sql() { compose exec -T -e PGPASSWORD="$1" db psql -U app -d app -c "CREATE TABLE trades.x (a int)"; }

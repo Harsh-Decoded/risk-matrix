@@ -21,8 +21,7 @@ An option without Greeks has the reason in the column From.
 
 ## Does a line give the same prices as the exchange's files?
 
-1. Record one line for a whole session, from before the open until after the closing prices, about 45 minutes after the
-   close. `eth1` is the network card of the line, group and port are those in `infra/.env`:
+1. Record one line for a whole session, from 08:30 until after the closing prices, about 45 minutes after the close. `eth1` is the network card of the line, group and port are those in `infra/.env`:
 
    ```sh
    sudo tcpdump -i eth1 -s 0 -w nsefo.pcap udp and dst host 233.252.0.1 and port 34330
