@@ -22,7 +22,7 @@ P-2.4 | Packets of BSE cash and F&O | done | agent | 2026-12-28 | 2026-12-28 | m
 P-2.5 | Packets of MCX | done | agent | 2026-12-28 | 2026-12-28 | market-data/src/adapters/mcx | needs MCX's list of
         messages on the server
 P-2.6 | Prices saved for a restart | done | agent | 2026-12-28 | 2026-12-28 | market-data/src/application/saving.rs
-P-2.7 | Commands show-prices and check-recording | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-2.7 | Commands show-prices and check-recording | done | agent | 2026-12-28 | 2026-12-28 | docs/runbooks/checking-prices.md
 P-2.8 | Logs as in decision 0020 | todo | agent | 2026-12-28 | 2026-12-28 | - | closes K-4
 P-2.9 | Weekly library updates | todo | agent | 2026-12-28 | 2026-12-28 | - | closes K-5
 P-2.10 | One recorded session for each segment | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-20

@@ -1,4 +1,5 @@
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use jiff::civil::date;
 use kernel::{State, ist};
@@ -18,8 +19,8 @@ const GOLD: i64 = 3;
 
 const SHARE: i64 = 10;
 const SHARE_AT_BSE: i64 = 11;
-const FUTURE: i64 = 20;
-const NEXT_FUTURE: i64 = 21;
+pub const FUTURE: i64 = 20;
+pub const NEXT_FUTURE: i64 = 21;
 const CALL: i64 = 30;
 const PUT: i64 = 31;
 const FAR_CALL: i64 = 32;
@@ -93,7 +94,7 @@ fn day_of(today: Date) -> Arc<Snapshot> {
 
 static DAY: LazyLock<Arc<Snapshot>> = LazyLock::new(|| day_of(TODAY));
 
-fn market() -> Market {
+pub fn market() -> Market {
     Market::new(Arc::clone(&DAY))
 }
 
@@ -111,11 +112,11 @@ pub fn market_with_prices() -> Market {
     m
 }
 
-fn at(hour: i8, minute: i8) -> Timestamp {
+pub fn at(hour: i8, minute: i8) -> Timestamp {
     ist::at(TODAY, hour, minute)
 }
 
-fn nanoseconds(at: Timestamp) -> i64 {
+pub fn nanoseconds(at: Timestamp) -> i64 {
     at.as_nanosecond().try_into().unwrap()
 }
 
@@ -443,4 +444,30 @@ fn a_made_up_market_has_the_quotes_it_was_given() {
     let given = Quote { last: Some(dec!(5)), traded_today: true, ..Quote::default() };
     let m = Market::made_up(Arc::clone(&DAY), [(CALL, given)]);
     assert_eq!((quote(&m, CALL), quote(&m, PUT)), (given, Quote::default()));
+}
+
+/// The limits are for the finished program. Without optimisation, as tests run, everything is several times slower.
+#[test]
+fn a_busy_line_and_many_greeks_are_no_trouble() {
+    let slower = if cfg!(debug_assertions) { 10 } else { 1 };
+    let mut contracts = vec![contract(0, NIFTY, Identity::Future { symbol: "NIFTY".into(), expiry: MONTHLY })];
+    contracts.extend((1..=20_000).map(|id| {
+        let side = if id % 2 == 0 { Side::Call } else { Side::Put };
+        contract(id, NIFTY, option("NIFTY", MONTHLY, Decimal::from(14_000 + id), side))
+    }));
+    let day = SegmentDay::new(TODAY, DayState::Ready, contracts);
+    let m = Market::new(Arc::new(Snapshot { days: HashMap::from([(Segment::NseFo, day)]), ..Snapshot::default() }));
+
+    let start = Instant::now();
+    for change in 0..100_000 {
+        let id = change % 20_001;
+        let price = if id == 0 { 24_000 } else { 300 + change % 7 };
+        assert_eq!(trade_at(&m, Segment::NseFo, id, price.into(), at(10, 0)), Taken::Yes);
+    }
+    assert!(start.elapsed() < Duration::from_secs(1) * slower, "{:?}", start.elapsed());
+
+    m.want_greeks(8_000..13_000);
+    let start = Instant::now();
+    assert_eq!(m.renew_greeks(at(10, 0)).wanted, 5_000);
+    assert!(start.elapsed() < Duration::from_millis(50) * slower, "{:?}", start.elapsed());
 }

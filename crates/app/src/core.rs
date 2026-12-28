@@ -1,5 +1,6 @@
 //! Core: the trading day and prices now; positions, margins and limits as their phases are built.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,8 +21,11 @@ use crate::show_prices;
 
 const CYCLE: Duration = Duration::from_secs(1);
 const HANGS_AFTER: Duration = Duration::from_secs(30);
-/// Keeps the name that MCX publishes it under.
-const MCX_LIST: &str = "mcx/MDIFastTemplates-1.1.xml";
+
+/// MCX's list of messages keeps the name that MCX publishes it under.
+pub fn mcx_list(site: &Installation) -> PathBuf {
+    site.paths.settings().join("mcx/MDIFastTemplates-1.1.xml")
+}
 
 pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let board = Arc::new(Board::default());
@@ -33,7 +37,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let answers = node::start(site, Role::Core, Arc::clone(&board), services, stop.clone())?;
     let saving = Saving::start(store, market.clone()).context("saving prices")?;
     let no_feeds = site.feeds.is_empty();
-    let formats = ExchangeFormats::new(site.paths.settings().join(MCX_LIST));
+    let formats = ExchangeFormats::new(mcx_list(site));
     let mut feeds = Feeds::start(Arc::new(Multicast), Arc::new(formats), site.feeds.clone(), market.clone());
     let step = move || {
         feeds.tend();

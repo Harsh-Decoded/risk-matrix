@@ -1,6 +1,7 @@
 //! One program, started once per container in a different role.
 
 mod brand;
+mod check_recording;
 mod core;
 mod day;
 mod intake;
@@ -12,10 +13,12 @@ mod show_prices;
 mod status;
 mod web;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use jiff::civil::Date;
+use kernel::Segment;
 use platform::{logging, stop};
 
 use crate::node::Role;
@@ -51,6 +54,13 @@ enum Command {
         /// Futures and options of this day, such as 2026-12-29. Without it: the shares
         expiry: Option<Date>,
     },
+    /// Compare a recorded session of an exchange line with that day's closing prices
+    CheckRecording {
+        /// NSECM, NSEFO, NSECD, BSECM, BSEFO or MCX
+        segment: Segment,
+        /// In the pcap format, as tcpdump writes it
+        file: PathBuf,
+    },
     /// Bring the database schema up to date, then end
     Migrate,
     /// Show how the programs are doing, all of them or one
@@ -78,6 +88,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Healthy { role } => return Ok(status::healthy(&site, role).await),
         Command::LoadDay { day, accept_doubtful } => return load_day::run(&site, day, accept_doubtful).await,
         Command::ShowPrices { name, expiry } => return show_prices::print(&site, name, expiry).await,
+        Command::CheckRecording { segment, file } => return check_recording::run(&site, segment, &file).await,
         _ => {}
     }
     logging::start(site.log_json);
@@ -94,7 +105,8 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         | Command::Status { .. }
         | Command::Healthy { .. }
         | Command::LoadDay { .. }
-        | Command::ShowPrices { .. } => unreachable!("handled above"),
+        | Command::ShowPrices { .. }
+        | Command::CheckRecording { .. } => unreachable!("handled above"),
     }
     tracing::info!("stopped");
     Ok(ExitCode::SUCCESS)

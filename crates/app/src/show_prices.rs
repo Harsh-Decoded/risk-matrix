@@ -43,7 +43,7 @@ fn answer(market: &Market, symbol: &str, expiry: Option<Date>, now: Timestamp) -
     let quotes = market.look(found.iter().map(|(_, contract)| contract.id), now);
     let quotes = found.iter().zip(quotes).map(|((segment, contract), quote)| Quote {
         segment: segment.to_string(),
-        contract: in_words(&contract.identity),
+        contract: contract_in_words(&contract.identity),
         last: quote.last.map(|p| p.to_string()),
         traded_today: quote.traded_today,
         official_close: quote.official_close.map(|p| p.to_string()),
@@ -73,7 +73,7 @@ fn by_strike(a: &Identity, b: &Identity) -> Ordering {
     }
 }
 
-fn in_words(identity: &Identity) -> String {
+pub fn contract_in_words(identity: &Identity) -> String {
     match identity {
         Identity::Cash { series, .. } => series.as_ref().map_or_else(|| "share".into(), |s| format!("share {s}")),
         Identity::Future { .. } => "future".into(),
