@@ -111,12 +111,15 @@ impl From<SignInProblem> for Problem {
     }
 }
 
-/// The screens never send these. Somebody who tries requests by hand sees what is wrong.
+/// The screens never send these, unless they are of another version than the server.
 macro_rules! unusable {
     ($($rejection:ty),*) => {$(
         impl From<$rejection> for Problem {
             fn from(rejection: $rejection) -> Self {
-                Self::unusable(rejection.body_text())
+                // the text of the rejection repeats what was sent, which can be a password
+                let (what, status) = (stringify!($rejection), rejection.status().as_u16());
+                tracing::warn!(event = "request.unusable", what, status, "a request has the wrong form");
+                Self::unusable("The server does not understand this request. Load the page again, then repeat it.")
             }
         }
     )*};

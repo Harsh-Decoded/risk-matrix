@@ -129,6 +129,7 @@ ask() { curl -sS -b "$work/cookies" -c "$work/cookies" -H "Origin: http://127.0.
 ask http://127.0.0.1:18080/api/health | grep -q '"code":"not_signed_in"'
 ask --json '{"username": "smoke", "password": "Smoke-pass-1"}' http://127.0.0.1:18080/api/session | grep -q '"username":"smoke"'
 ask http://127.0.0.1:18080/api/health | grep -q '"name":"NSE F&O prices"'
+ask http://127.0.0.1:18080/users | grep -q "<title>$(cat brand/name.txt)</title>"
 refuses "without a certificate" compose run --rm --no-deps -e APP_WEB_ADDRESS=192.0.2.10 web
 
 step "a trading day is loaded and reaches core"

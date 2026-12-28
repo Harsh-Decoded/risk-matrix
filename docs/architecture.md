@@ -8,7 +8,7 @@ The system is a modulith: ten modules in one program. The program is started onc
 |---|---|
 | `.agent/` | Rules for agents, and the project's memory: tasks, questions, progress, briefs |
 | `AGENTS.md`, `CLAUDE.md` | Pointers to `.agent/`, because each AI tool looks for its own file name |
-| `brand/` | The product's name, and nothing else has it |
+| `brand/` | The product's name and icon, and nothing else has them |
 | `crates/app` | The program that runs: it only wires the parts together |
 | `crates/modules/` | The business modules, one folder each |
 | `crates/kernel` | Words every module shares, such as the segments |
@@ -16,6 +16,7 @@ The system is a modulith: ten modules in one program. The program is started onc
 | `crates/web` | What the browser asks for: sign-in, the check of rights, one file for each group of requests |
 | `crates/rpc` | How the programs ask each other. `proto/` is the interface |
 | `crates/architecture` | The rules below, as tests |
+| `ui/` | The screens: `src/pages` one folder each, `src/grid` the one table they all use, `src/components` buttons and forms, `src/shell` the frame with the menu |
 | `migrations/` | Changes of the database schema, in order |
 | `infra/` | Compose file, image, example settings, server settings |
 | `scripts/` | The checks, and `hooks/` with the one that runs before a commit |

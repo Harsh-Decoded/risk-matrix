@@ -5,4 +5,7 @@
 !crates
 !brand
 !migrations
+!ui
+ui/node_modules
+ui/dist
 **/target

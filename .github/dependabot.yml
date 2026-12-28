@@ -22,6 +22,14 @@ updates:
       # a new major version is taken only after its first corrections
       semver-major-days: 30
 
+  - package-ecosystem: npm
+    directory: /ui
+    patterns: ["*"]
+    multi-ecosystem-group: everything
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+
   - package-ecosystem: docker
     directory: /infra
     patterns: ["*"]

@@ -66,6 +66,8 @@ pub struct RoleLine {
     pub name: &'static str,
     pub description: &'static str,
     pub rights: Vec<&'static str>,
+    /// Then nobody needs to give clients to its users.
+    pub sees_all_clients: bool,
 }
 
 pub fn role_lines() -> Vec<RoleLine> {
@@ -74,6 +76,7 @@ pub fn role_lines() -> Vec<RoleLine> {
         name: role.in_words(),
         description: role.description(),
         rights: role.rights().into_iter().map(Right::in_words).collect(),
+        sees_all_clients: role.may(Right::SeeAllClients),
     };
     Role::ALL.map(line).into()
 }

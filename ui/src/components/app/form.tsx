@@ -1,0 +1,165 @@
+// Form helpers that the grid and the pages share, on stock shadcn components (Field, Base UI Select, Combobox).
+import type { ReactNode } from 'react'
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from '@/components/ui/combobox'
+import { FieldDescription, FieldLegend, FieldSet } from '@/components/ui/field'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+
+export type Option = { value: string; label: ReactNode; disabled?: boolean }
+
+/** "" is a real choice ("All segments"); it travels under this value inside the Select. */
+const EMPTY = '__empty__'
+
+/** A single-value select over a fixed option list (Base UI Select; `items` lets the trigger show the label). */
+export function SelectField({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  id,
+  size = 'default',
+  className,
+  disabled,
+  'aria-label': ariaLabel,
+}: {
+  value: string
+  onValueChange: (v: string) => void
+  options: readonly Option[]
+  placeholder?: string
+  id?: string
+  size?: 'sm' | 'default'
+  className?: string
+  disabled?: boolean
+  'aria-label'?: string
+}) {
+  const items = options.map((o) => ({ value: o.value === '' ? EMPTY : o.value, label: o.label }))
+  // "" is a choice only when an option carries it; otherwise it means nothing picked yet, and the placeholder shows
+  const hasBlank = options.some((o) => o.value === '')
+  return (
+    <Select
+      items={items}
+      value={value === '' ? (hasBlank ? EMPTY : null) : value}
+      onValueChange={(v) => onValueChange(v === EMPTY || v == null ? '' : String(v))}
+      disabled={disabled}
+    >
+      <SelectTrigger id={id} size={size} className={className} aria-label={ariaLabel}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      {/* the list opens below the select: laid over it (the current item on the trigger), a mouse release on the
+          trigger picks that item again and the list shuts at once */}
+      <SelectContent alignItemWithTrigger={false}>
+        <SelectGroup>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value === '' ? EMPTY : o.value} disabled={o.disabled}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}
+
+export type ComboOption = { value: string; label: string }
+
+/**
+ * A searchable pick from a long list, the stock Base UI combobox: type to narrow, arrows to move, Enter to pick, Esc to
+ * close. `value` '' = nothing picked; with `resetOnPick` the box empties after each pick (an "Add …" picker). With
+ * `onInputValueChange` the caller finds the options for what is typed (a server search): the box then shows `options`
+ * as given. `required`: the pick cannot be emptied, so Esc is left to the window the box sits in (the stock box keeps
+ * it, to empty itself).
+ */
+export function ComboField({
+  value,
+  options,
+  onValueChange,
+  placeholder,
+  empty = 'Nothing matches',
+  resetOnPick,
+  required,
+  onInputValueChange,
+  disabled,
+  className,
+  'aria-label': ariaLabel,
+}: {
+  value: string
+  options: readonly ComboOption[]
+  onValueChange: (v: string) => void
+  placeholder?: string
+  empty?: string
+  resetOnPick?: boolean
+  required?: boolean
+  onInputValueChange?: (typed: string) => void
+  disabled?: boolean
+  className?: string
+  'aria-label'?: string
+}) {
+  const selected = resetOnPick ? null : (options.find((o) => o.value === value) ?? null)
+  const remote = onInputValueChange ? { filter: null, onInputValueChange: (typed: string) => onInputValueChange(typed) } : {}
+  return (
+    <Combobox
+      {...remote}
+      // the first match is lit while typing, so Enter picks it without an arrow press first
+      autoHighlight
+      disabled={disabled}
+      items={options as ComboOption[]}
+      value={selected}
+      onValueChange={(o: ComboOption | null, change) => {
+        if (o || !required) onValueChange(o?.value ?? '')
+        else change.allowPropagation()
+      }}
+      itemToStringLabel={(o: ComboOption) => o.label}
+      isItemEqualToValue={(a: ComboOption, b: ComboOption) => a.value === b.value}
+    >
+      <ComboboxInput placeholder={placeholder} aria-label={ariaLabel} className={className} disabled={disabled} />
+      <ComboboxContent>
+        <ComboboxEmpty>{empty}</ComboboxEmpty>
+        <ComboboxList>
+          {(o: ComboOption) => (
+            <ComboboxItem key={o.value} value={o}>
+              {o.label}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  )
+}
+
+/**
+ * Pick one of a few as a row of tiles (a setting with short choices: 90 | 100 | 110 | 125 %): no borders, a light track
+ * of the text colour, the picked tile solid primary (the selected page's colour in the sidebar). Always one picked:
+ * pressing the picked tile again keeps it. Arrows move between tiles, Space / Enter picks.
+ */
+export function TileField<T extends string>({ label, hint, value, options, onChange }: { label: string; hint?: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <FieldSet>
+      <FieldLegend variant="label">{label}</FieldLegend>
+      <ToggleGroup
+        spacing={0.5}
+        aria-label={label}
+        value={[value]}
+        onValueChange={(v: string[]) => v[0] !== undefined && onChange(v[0] as T)}
+        className="w-full rounded-lg bg-foreground/6 p-0.5"
+      >
+        {options.map((o) => (
+          <ToggleGroupItem
+            key={o.value}
+            value={o.value}
+            className="flex-1 text-muted-foreground hover:bg-foreground/8 hover:text-foreground aria-pressed:bg-primary aria-pressed:font-medium aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary aria-pressed:hover:text-primary-foreground"
+          >
+            {o.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {hint && <FieldDescription>{hint}</FieldDescription>}
+    </FieldSet>
+  )
+}

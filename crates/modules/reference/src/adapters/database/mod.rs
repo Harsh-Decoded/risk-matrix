@@ -10,7 +10,7 @@ mod other_names;
 mod prices;
 mod snapshot;
 
-pub use client_names::client_names;
+pub use client_names::{all_client_names, client_names};
 pub use clients::{ClientsStored, store_clients};
 pub use contracts::{ContractsStored, store_contracts};
 pub use days::{calendar, close_day, data_version, finish_day, has_contracts, store_holidays};

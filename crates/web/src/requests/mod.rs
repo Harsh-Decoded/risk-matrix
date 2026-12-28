@@ -2,6 +2,7 @@
 //! request that uses it, and `contract` hands the answers to the screens' own checks.
 
 mod audit;
+mod clients;
 #[cfg(test)]
 mod contract;
 mod export;
@@ -57,6 +58,7 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .put("/api/users/{id}", USERS, users::change)
         .get("/api/users/{id}/clients", USERS, users::clients)
         .get("/api/roles", USERS, users::roles)
+        .get("/api/client-names", One(&[Right::ManageUsers, Right::SeeAllClients]), clients::names)
         .get("/api/audit", One(&[Right::SeeAudit]), audit::entries)
         .get("/api/audit/choices", One(&[Right::SeeAudit]), audit::choices)
         .get("/api/preferences", SignedIn, saved::preferences)

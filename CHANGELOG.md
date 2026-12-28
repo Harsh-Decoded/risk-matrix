@@ -38,6 +38,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - `alerts` lists the alerts of a day.
 - Sign-in with four roles, sessions that end after an hour without use and at 05:00, and an audit record that nobody can
   change. `infra/add-admin.sh` makes the first administrator.
+- The screens: sign-in, users and roles, the audit log and health. Every table can be sorted, filtered, grouped, saved as a
+  layout and exported to Excel or CSV, also with the keyboard alone, and works on a phone.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only
   be opened on the server itself.
 - One pull request a week with newer versions of libraries, images and actions.

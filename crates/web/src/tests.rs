@@ -221,6 +221,9 @@ async fn an_administrator_adds_and_changes_a_user(db: PgPool) {
     assert_eq!((own.status, own.code().as_str()), (StatusCode::FORBIDDEN, "not_allowed"));
     let wrong = boss.ask(Method::PUT, &path, Some(json!({ "version": 3, "change": { "role": "root" } }))).await;
     assert_eq!(wrong.code(), "unusable");
+    let damaged = boss.ask(Method::PUT, &path, Some(json!({}))).await;
+    assert_eq!(damaged.code(), "unusable");
+    assert!(!damaged.json()["message"].as_str().unwrap().contains("change"), "no code names reach a user");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

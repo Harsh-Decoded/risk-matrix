@@ -9,7 +9,7 @@ use kernel::{Check, NodeStatus, State};
 use serde::Serialize;
 use serde_json::json;
 
-use super::{audit, health, saved, session, users};
+use super::{audit, clients, health, saved, session, users};
 use crate::problem::ProblemBody;
 
 const FILE: &str = "../../ui/src/lib/server/samples.gen.ts";
@@ -74,6 +74,8 @@ fn samples() -> String {
     out.add("Changed", users::Changed { version: 4 });
     let given = |name| users::GivenClient { code: "C001".into(), name };
     out.add("ClientsOfUser", users::ClientsOfUser { clients: vec![given(Some("A client".into())), given(None)] });
+    let named = clients::ClientName { code: "C001".into(), name: "A client".into() };
+    out.add("ClientNames", clients::ClientNames { clients: vec![named] });
     let entry = Recorded {
         id: 7,
         at: AT,

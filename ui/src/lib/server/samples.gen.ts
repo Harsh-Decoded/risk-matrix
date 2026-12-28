@@ -5,6 +5,7 @@ import type {
   AuditChoices,
   AuditEntries,
   Changed,
+  ClientNames,
   ClientsOfUser,
   Health,
   Layouts,
@@ -69,7 +70,8 @@ export const roleLines = [
       "Read the audit log",
       "Manage users and their roles",
       "Share saved layouts with everybody"
-    ]
+    ],
+    "sees_all_clients": true
   },
   {
     "code": "risk_manager",
@@ -81,7 +83,8 @@ export const roleLines = [
       "See the state of the system",
       "Read the audit log",
       "Share saved layouts with everybody"
-    ]
+    ],
+    "sees_all_clients": true
   },
   {
     "code": "operations",
@@ -91,7 +94,8 @@ export const roleLines = [
       "See the positions of the own clients",
       "See the positions of all clients",
       "See the state of the system"
-    ]
+    ],
+    "sees_all_clients": true
   },
   {
     "code": "trader",
@@ -99,7 +103,8 @@ export const roleLines = [
     "description": "Only the clients given to this user, nothing to change",
     "rights": [
       "See the positions of the own clients"
-    ]
+    ],
+    "sees_all_clients": false
   }
 ] satisfies RoleLines
 
@@ -123,6 +128,15 @@ export const clientsOfUser = {
     }
   ]
 } satisfies ClientsOfUser
+
+export const clientNames = {
+  "clients": [
+    {
+      "code": "C001",
+      "name": "A client"
+    }
+  ]
+} satisfies ClientNames
 
 export const auditEntries = {
   "entries": [
