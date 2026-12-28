@@ -49,6 +49,10 @@ impl Calendar {
         }
     }
 
+    pub(super) fn closure(&self, segment: Segment, date: Date) -> Option<Closure> {
+        self.closures.get(&(segment, date)).map(|(closure, _)| *closure)
+    }
+
     /// The last day before `date` on which the segment traded.
     pub fn previous_trading_day(&self, segment: Segment, date: Date) -> Date {
         let mut day = date;
