@@ -11,6 +11,8 @@ Q-3  | not yet | How are logs written, kept and read (standard 8.0)? | a proposa
        asked | - | - | -
 Q-4  | not yet | May a bot open a pull request each week for newer libraries (standard 7.4)? | yes; no, by hand | to be asked
        with the brief of phase 2; first check that it works with SHA-256 commit ids | - | - | -
+Q-30 | 2026-12-28 | Which OMS sources are in use, with a few sample lines of each, one opening file of the broker, and the
+       figures of one client to compare with? Client codes masked, not through GitHub | - | open, blocks P-3.6 | - | - | -
 
 ANSWERED
 Q-5  | 2026-12-28 | Keep this repository public? | - | answered | keep it public | 2026-12-28 | 0003

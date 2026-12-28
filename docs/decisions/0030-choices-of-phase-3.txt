@@ -1,0 +1,25 @@
+DECISION 0030: The choices of phase 3, positions and MTM
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+The seven choices C1 to C7 of .agent/briefs/P-3_POSITIONS.txt. The three that the plan had left open:
+- Without the broker's opening file, the day starts from the system's own closing positions, with a warning.
+- One calculation program runs, without a standby.
+- Office shares are connected once, on the server.
+
+OPTIONS CONSIDERED:
+Wait for the broker's file every time; a second calculation program that takes over; shares added on a page; the same trade
+counted for every source; a position without a price valued at its own cost; pages now; OMS databases now.
+
+WHY:
+Clients keep their figures when the file is late. A restart takes 30 seconds at most, while two programs could disagree.
+Sources that overlap would double a position. A missing price at cost looks like a gain of zero.
+
+CONSEQUENCES:
+The first choice changes the owner's earlier wish to hold the start of the day until the file is there. It has its full effect
+only with phase 7, which makes the own closing positions. Until then a day without the file has no position figures.
+
+REVISIT WHEN:
+The owner answers otherwise, or a restart takes longer than 30 seconds.

@@ -15,7 +15,14 @@ P-1.6 | The day in memory of the calculation program | in review | agent | 2026-
 P-1.7 | One real day of files | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-1
 P-1.8 | Folders and records as the standard asks | in review | agent | 2026-12-28 | 2026-12-28 | decision 0012
 P-2   | Prices and volatility | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief, with Q-3 and Q-4
-P-3   | Trades and positions | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
+P-3   | Trades and positions | in progress | agent (positions thread) | 2026-12-28 | 2026-12-28 |
+        .agent/briefs/P-3_POSITIONS.txt | branch claude/project-thread-07rtcz, decision 0030
+P-3.1 | The types other modules read: book of a client, price of a position | in progress | agent | 2026-12-28 | 2026-12-28 | -
+P-3.2 | Trades: OMS files, matching, each trade once | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-3.3 | Opening positions with the day | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-3.4 | Book, price rule, MTM, totals | todo | agent | 2026-12-28 | 2026-12-28 | - | prices are made up until phase 2 is merged
+P-3.5 | Status lines and the two commands | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-3.6 | One real day against the broker's figures | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-30
 P-4   | Margin | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
 P-5   | Limits and alerts | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
 P-6   | Screens | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief and pictures
