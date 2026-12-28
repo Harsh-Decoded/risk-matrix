@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use chrono::Utc;
+use jiff::Timestamp;
 use rmx_kernel::{Check, NodeStatus, State};
 use rmx_platform::board::Board;
 use rmx_platform::stop::Stop;
@@ -51,7 +51,7 @@ pub fn start(
     watch_database(db::pool(&login, 2), Arc::clone(&board));
     watch_others(site, role, Arc::clone(&board));
 
-    let started_at = Utc::now();
+    let started_at = Timestamp::now();
     let status: StatusSource = Arc::new(move || NodeStatus {
         role: role.name().to_string(),
         version: VERSION.to_string(),

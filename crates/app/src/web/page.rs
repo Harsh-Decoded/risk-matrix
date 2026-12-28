@@ -20,7 +20,7 @@ td:first-child { width: 6rem; font-weight: 600; } td:nth-child(2) { width: 13rem
 pub fn render(answers: &[Answer]) -> String {
     let mut out = String::from(HEAD);
     // writing to a string cannot fail
-    let _ = write!(out, "<p>{} India time, refreshed every 5 seconds</p>", ist::now().format("%d %b %Y %H:%M:%S"));
+    let _ = write!(out, "<p>{} India time, refreshed every 5 seconds</p>", ist::now().strftime("%d %b %Y %H:%M:%S"));
     for (role, answer) in answers {
         let _ = write!(out, "<h2>{}</h2>", role.name());
         match answer {

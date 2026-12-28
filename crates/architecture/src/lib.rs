@@ -57,7 +57,7 @@ pub const NOT_PURE: [&str; 12] = [
     "std::net::Tcp",
     "std::thread",
     "Instant::now",
-    "Utc::now",
+    "Timestamp::now",
     "ist::now",
 ];
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::DateTime;
+use jiff::Timestamp;
 use rmx_kernel::{Check, NodeStatus, State};
 use tonic::transport::Channel;
 use tonic::{Request, Response, Status};
@@ -45,7 +45,7 @@ impl From<NodeStatus> for wire::GetStatusResponse {
         Self {
             role: s.role,
             version: s.version,
-            started_at_unix: s.started_at.timestamp(),
+            started_at_unix: s.started_at.as_second(),
             checks: s
                 .checks
                 .into_iter()
@@ -60,7 +60,7 @@ impl From<wire::GetStatusResponse> for NodeStatus {
         Self {
             role: s.role,
             version: s.version,
-            started_at: DateTime::from_timestamp(s.started_at_unix, 0).unwrap_or_default(),
+            started_at: Timestamp::from_second(s.started_at_unix).unwrap_or_default(),
             checks: s.checks.into_iter().map(|c| Check::new(c.name.clone(), from_wire(c.state()), c.detail)).collect(),
         }
     }
@@ -98,7 +98,7 @@ mod tests {
         NodeStatus {
             role: "core".into(),
             version: "1".into(),
-            started_at: DateTime::from_timestamp(1_798_484_400, 0).unwrap(),
+            started_at: Timestamp::from_second(1_798_484_400).unwrap(),
             checks,
         }
     }

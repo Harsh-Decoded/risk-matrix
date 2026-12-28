@@ -19,7 +19,7 @@ pub async fn ask(site: &Installation, roles: &[Role]) -> Vec<Answer> {
 }
 
 pub fn started(status: &NodeStatus) -> String {
-    format!("version {}, started {}", status.version, ist::from_utc(status.started_at).format("%d %b %Y %H:%M:%S"))
+    format!("version {}, started {}", status.version, ist::from_utc(status.started_at).strftime("%d %b %Y %H:%M:%S"))
 }
 
 pub async fn print(site: &Installation, only: Option<Role>) -> ExitCode {

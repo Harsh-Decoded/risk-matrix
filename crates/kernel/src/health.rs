@@ -1,6 +1,6 @@
 //! How a program says what works and what does not.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Ordered from good to bad, so the worst of several is their maximum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -41,7 +41,7 @@ impl Check {
 pub struct NodeStatus {
     pub role: String,
     pub version: String,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub checks: Vec<Check>,
 }
 

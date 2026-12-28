@@ -11,7 +11,7 @@ struct IndiaTime;
 
 impl FormatTime for IndiaTime {
     fn format_time(&self, w: &mut Writer<'_>) -> fmt::Result {
-        write!(w, "{}", ist::now().format("%Y-%m-%dT%H:%M:%S%.3f%:z"))
+        write!(w, "{}", ist::now().strftime("%Y-%m-%dT%H:%M:%S%.3f%:z"))
     }
 }
 

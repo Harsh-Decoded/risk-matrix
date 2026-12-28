@@ -12,7 +12,6 @@ workspace = true
 [dependencies]
 rmx-kernel.workspace = true
 anyhow.workspace = true
-chrono.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

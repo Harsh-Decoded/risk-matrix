@@ -15,6 +15,7 @@ RiskMatrix rewrites PrimeRMS, which stays unchanged and is only read. Start with
 - **Nothing fails silently**: a missing input, a skipped check or a lost packet has a state that people can see.
 - **No compatibility with PrimeRMS** is needed: not its data, settings or interfaces.
 - **When a figure differs from PrimeRMS**, write down the reason. Either may be wrong; decide from exchange evidence.
-- **Versions**: dependencies stay at the versions PrimeRMS uses until the owner approves a change.
+- **Versions**: dependencies stay at the versions PrimeRMS uses until the owner approves a change. Dates use jiff, because chrono,
+  which PrimeRMS uses, is no longer maintained.
 - **Words on screens and in messages** are plain. No JSON and no code names reach a user.
 - **Comments say why**, not what or when. No dates, names or ticket numbers in code.
