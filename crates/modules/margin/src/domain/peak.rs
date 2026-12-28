@@ -21,10 +21,11 @@ pub enum PeakOf {
 pub struct Peak {
     pub margin: Decimal,
     pub at: Timestamp,
-    /// False when something was missing at that moment, so the margin was too low.
+    /// False when something was missing at that moment or at a later one, so the highest margin may be too low.
     pub is_complete: bool,
-    /// The SPAN file that a segment's margin was calculated with.
+    /// The SPAN file that a segment's margin was calculated with, and what tells its content apart.
     pub file: Option<Arc<str>>,
+    pub file_hash: Option<Arc<str>>,
 }
 
 #[derive(Debug, Default)]
@@ -66,24 +67,26 @@ impl Peaks {
 
     /// `is_complete` says whether the positions are. An equal margin later in the day changes nothing.
     pub fn see(&mut self, client: &Arc<str>, basis: &Basis, margin: &Margin, is_complete: bool, at: Timestamp) {
-        let is_complete = is_complete && margin.missing.is_empty();
         let known = self.clients.entry(Arc::clone(client)).or_default();
-        let mut has_risen = false;
+        let mut is_new = false;
         let mut total = Decimal::ZERO;
-        for segment in &margin.segments {
-            let margin = segment.parts().total();
-            total += margin;
-            let of = PeakOf::Segment(segment.segment);
-            has_risen |= raise(&mut known.peaks, of, margin, || Peak {
-                margin,
+        for part in &margin.segments {
+            let of_segment = part.parts().total();
+            total += of_segment;
+            let is_complete = is_complete && margin.is_complete_in(part.segment, basis);
+            let file = basis.segments[&part.segment].file.as_ref();
+            is_new |= raise(&mut known.peaks, PeakOf::Segment(part.segment), of_segment, is_complete, || Peak {
+                margin: of_segment,
                 at,
                 is_complete,
-                file: basis.segments[&segment.segment].file.as_ref().map(|f| Arc::clone(&f.name)),
+                file: file.map(|f| Arc::clone(&f.name)),
+                file_hash: file.map(|f| Arc::clone(&f.hash)),
             });
         }
-        let everything = || Peak { margin: total, at, is_complete, file: None };
-        has_risen |= raise(&mut known.peaks, PeakOf::Everything, total, everything);
-        if has_risen {
+        let is_complete = is_complete && margin.missing.is_empty();
+        let everything = || Peak { margin: total, at, is_complete, file: None, file_hash: None };
+        is_new |= raise(&mut known.peaks, PeakOf::Everything, total, is_complete, everything);
+        if is_new {
             self.unsaved.insert(Arc::clone(client));
         }
     }
@@ -96,22 +99,33 @@ impl Peaks {
     }
 
     /// Forgets the peaks of a segment that were calculated with another file than its first one of the day: with the
-    /// file of the day before, while the first one had not come.
-    pub fn keep_only_those_of(&mut self, basis: &Basis) {
+    /// file of the day before, while the first one had not come, or with a content that was corrected since. A segment
+    /// whose file cannot be read now keeps its peaks. `start` is when the day's trading starts.
+    pub fn keep_only_those_of(&mut self, basis: &Basis, start: Timestamp) {
         for (client, known) in &mut self.clients {
-            let before = known.peaks.len();
-            known.peaks.retain(|of, peak| match of {
+            let is_of_its_file = |of: &PeakOf, peak: &Peak| match of {
                 PeakOf::Everything => true,
                 PeakOf::Segment(segment) => {
                     let file = basis.segments.get(segment).and_then(|s| s.file.as_ref());
-                    file.map(|f| &f.name) == peak.file.as_ref()
+                    file.is_none_or(|f| Some(&f.hash) == peak.file_hash.as_ref())
                 }
-            });
-            if known.peaks.len() < before {
-                known.peaks.remove(&PeakOf::Everything);
-                known.has_start = false;
-                self.unsaved.insert(Arc::clone(client));
+            };
+            if known.peaks.iter().all(|(of, peak)| is_of_its_file(of, peak)) {
+                continue;
             }
+            // until trading starts nothing has happened that the start of the day does not show again
+            if known.peaks.values().all(|p| p.at <= start) {
+                known.peaks.clear();
+            } else {
+                known.peaks.retain(|of, peak| *of != PeakOf::Everything && is_of_its_file(of, peak));
+                // all segments together came to at least as much as each of them
+                if let Some(highest) = known.peaks.values().max_by_key(|p| p.margin) {
+                    let least = Peak { is_complete: false, file: None, file_hash: None, ..highest.clone() };
+                    known.peaks.insert(PeakOf::Everything, least);
+                }
+            }
+            known.has_start = false;
+            self.unsaved.insert(Arc::clone(client));
         }
     }
 
@@ -136,12 +150,26 @@ impl Peaks {
     }
 }
 
-fn raise(peaks: &mut BTreeMap<PeakOf, Peak>, of: PeakOf, margin: Decimal, peak: impl FnOnce() -> Peak) -> bool {
-    let is_higher = margin > peaks.get(&of).map_or(Decimal::ZERO, |p| p.margin);
-    if is_higher {
-        peaks.insert(of, peak());
+/// Says whether a margin changes what is known of the peak. One that is too low because something is missing puts the
+/// peak in doubt, also when it does not come near it.
+fn raise(
+    peaks: &mut BTreeMap<PeakOf, Peak>,
+    of: PeakOf,
+    margin: Decimal,
+    is_complete: bool,
+    peak: impl FnOnce() -> Peak,
+) -> bool {
+    match peaks.get_mut(&of) {
+        Some(known) if margin <= known.margin => {
+            let is_in_doubt_now = known.is_complete && !is_complete;
+            known.is_complete &= is_complete;
+            return is_in_doubt_now;
+        }
+        None if margin <= Decimal::ZERO && is_complete => return false,
+        _ => {}
     }
-    is_higher
+    peaks.insert(of, peak());
+    true
 }
 
 #[cfg(test)]
@@ -150,7 +178,7 @@ mod tests {
     use rust_decimal::dec;
 
     use super::*;
-    use crate::domain::basis::On;
+    use crate::domain::basis::{FileInUse, On};
     use crate::domain::made_up::*;
     use crate::domain::margin::margin;
 
@@ -180,6 +208,11 @@ mod tests {
             let margin = self.margin(positions);
             self.peaks.see(&self.client, &self.basis, &margin, true, at(minute));
             margin.total()
+        }
+
+        fn first_file(&mut self, hash: &str) {
+            let file = &mut self.basis.segments.get_mut(&Segment::NseFo).unwrap().file;
+            file.as_mut().unwrap().hash = hash.into();
         }
 
         fn peak(&self, of: PeakOf) -> Option<(Decimal, Timestamp)> {
@@ -244,18 +277,71 @@ mod tests {
         desk.see(&both, 0);
         let start = desk.margin(&both);
         desk.peaks.see_start(&desk.client, &desk.basis, &start, true, at(0));
-        desk.peaks.keep_only_those_of(&desk.basis);
+        desk.peaks.keep_only_those_of(&desk.basis, at(-1));
         assert!(!desk.peaks.needs_start("C1"), "nothing has changed");
 
-        let file = desk.basis.segments.get_mut(&Segment::NseFo).unwrap().file.as_mut().unwrap();
-        file.name = "the first of the day".into();
-        desk.peaks.keep_only_those_of(&desk.basis);
-        assert_eq!((desk.peak(FO), desk.peak(PeakOf::Everything)), (None, None));
-        assert!(desk.peak(PeakOf::Segment(Segment::Mcx)).is_some(), "the other segment has the same file as before");
+        desk.first_file("the first of the day");
+        desk.peaks.keep_only_those_of(&desk.basis, at(-1));
+        assert_eq!(desk.peak(FO), None);
+        let oil = desk.peak(PeakOf::Segment(Segment::Mcx));
+        assert!(oil.is_some(), "the other segment has the same file as before");
+        assert_eq!(desk.peak(PeakOf::Everything), oil, "together it was no less");
+        assert!(!desk.peaks.of("C1", PeakOf::Everything).unwrap().is_complete);
         assert!(desk.peaks.needs_start("C1"));
         desk.see(&both, 1);
         let peak = desk.peaks.of("C1", FO).unwrap();
-        assert_eq!(peak.file.as_deref(), Some("the first of the day"));
+        assert_eq!(peak.file_hash.as_deref(), Some("the first of the day"));
+        assert!(desk.peaks.of("C1", PeakOf::Everything).unwrap().is_complete);
+    }
+
+    #[test]
+    fn r15_before_trading_starts_a_new_file_starts_all_peaks_again() {
+        let mut desk = Desk::new();
+        desk.see(&[(desk.future, 500), (desk.oil, 5)], 0);
+        desk.first_file("the first of the day");
+        desk.peaks.keep_only_those_of(&desk.basis, at(60));
+        assert_eq!(desk.peaks.take_unsaved().last().unwrap().1, [], "nothing had happened yet");
+        assert!(desk.peaks.needs_start("C1"));
+    }
+
+    #[test]
+    fn e7_peaks_stay_while_their_file_cannot_be_read() {
+        let mut desk = Desk::new();
+        desk.see(&[(desk.future, 500)], 5);
+        let peak = desk.peak(FO);
+        let file = &mut desk.basis.segments.get_mut(&Segment::NseFo).unwrap().file;
+        let same_content = FileInUse { name: "another name".into(), ..file.take().unwrap() };
+        desk.peaks.keep_only_those_of(&desk.basis, at(0));
+        assert!(peak.is_some() && desk.peak(FO) == peak);
+        desk.basis.segments.get_mut(&Segment::NseFo).unwrap().file = Some(same_content);
+        desk.peaks.keep_only_those_of(&desk.basis, at(0));
+        assert_eq!(desk.peak(FO), peak, "it is the content that counts");
+    }
+
+    #[test]
+    fn e5_a_peak_is_in_doubt_once_something_is_missing_also_when_it_does_not_rise() {
+        let mut desk = Desk::new();
+        desk.see(&[(desk.future, 500), (desk.oil, 5)], 0);
+        desk.peaks.take_unsaved();
+        desk.basis = {
+            let mut day = Day::new(MONDAY);
+            day.future(Segment::NseFo, "ALPHA", JAN);
+            let oil = day.commodity("OIL", JAN, dec!(1), dec!(100));
+            day.leave_out_of_the_file(oil);
+            day.basis()
+        };
+        desk.see(&[(desk.future, 100), (desk.oil, 50)], 1);
+        let is_complete = |of| desk.peaks.of("C1", of).unwrap().is_complete;
+        assert!(is_complete(FO), "nothing is missing there");
+        assert!(!is_complete(PeakOf::Segment(Segment::Mcx)) && !is_complete(PeakOf::Everything));
+        assert_eq!(desk.peaks.take_unsaved().len(), 1);
+        desk.see(&[(desk.future, 100), (desk.oil, 50)], 2);
+        assert!(desk.peaks.take_unsaved().is_empty(), "it is said once");
+
+        desk.client = "C2".into();
+        desk.see(&[(999, 1)], 3);
+        let nothing_known = desk.peaks.of("C2", PeakOf::Everything).unwrap();
+        assert_eq!((nothing_known.margin, nothing_known.is_complete), (dec!(0), false));
     }
 
     #[test]

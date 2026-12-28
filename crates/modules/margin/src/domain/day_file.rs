@@ -1,5 +1,7 @@
 //! The margin files of a day: how the exchanges name them, and which one is in use when there are several.
 
+use std::cmp::Reverse;
+
 use jiff::civil::Date;
 use kernel::Segment;
 
@@ -13,10 +15,14 @@ pub enum FileKind {
     CurrencyExposure,
     CashRates,
     CommodityRates,
+    /// The shares of each index, for cross margin.
+    IndexShares,
+    /// The indices whose futures may offset each other, for cross margin.
+    IndexPairs,
 }
 
 impl FileKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::CashRates,
         Self::Span(Segment::NseFo),
         Self::ShareExposure,
@@ -24,6 +30,8 @@ impl FileKind {
         Self::Span(Segment::NseCurrency),
         Self::CurrencyExposure,
         Self::Span(Segment::BseFo),
+        Self::IndexShares,
+        Self::IndexPairs,
         Self::Span(Segment::Mcx),
         Self::CommodityRates,
     ];
@@ -41,6 +49,8 @@ impl FileKind {
             Self::CurrencyExposure => "exposure of currencies",
             Self::CashRates => "cash rates",
             Self::CommodityRates => "commodity rates",
+            Self::IndexShares => "shares of indices",
+            Self::IndexPairs => "pairs of indices",
         }
     }
 
@@ -52,6 +62,8 @@ impl FileKind {
             Self::CurrencyExposure => "Currency exposure rates".into(),
             Self::CashRates => "Cash margin rates".into(),
             Self::CommodityRates => "MCX margin rates".into(),
+            Self::IndexShares => "Shares of indices".into(),
+            Self::IndexPairs => "Pairs of indices".into(),
         }
     }
 
@@ -63,12 +75,32 @@ impl FileKind {
             Self::CurrencyExposure => Segment::NseCurrency,
             Self::CashRates => Segment::NseCash,
             Self::CommodityRates => Segment::Mcx,
+            Self::IndexShares | Self::IndexPairs => Segment::BseFo,
         }
     }
 
-    /// Whether margins can be calculated without it.
-    pub fn is_optional(self) -> bool {
-        self == Self::OptionExposure
+    /// What margins are like without it, for a file that they can do without.
+    pub fn without_it(self) -> Option<&'static str> {
+        match self {
+            Self::OptionExposure => Some("without it, sold options pay the rates of the general rule"),
+            Self::IndexShares => Some("without it, index futures get no cross margin"),
+            Self::IndexPairs => Some("without it, futures of two indices get no cross margin"),
+            _ => None,
+        }
+    }
+
+    /// The number that the exchange gives the first file of a day, for a kind where the first one matters.
+    pub fn first_edition(self) -> Option<u8> {
+        match self {
+            Self::Span(Segment::BseFo) => Some(0),
+            Self::Span(_) => Some(1),
+            _ => None,
+        }
+    }
+
+    /// Whether the file in use is normally the one made on the evening before.
+    pub fn is_of_the_evening_before(self) -> bool {
+        matches!(self, Self::IndexShares | Self::IndexPairs)
     }
 }
 
@@ -90,31 +122,44 @@ impl DayFile {
 
 /// What a file is by its name, and the day it was made on.
 pub fn recognise(file_name: &str) -> Option<(DayFile, Date)> {
-    use FileKind::{CashRates, CommodityRates, CurrencyExposure, OptionExposure, ShareExposure, Span};
+    use FileKind::{
+        CashRates, CommodityRates, CurrencyExposure, IndexPairs, IndexShares, OptionExposure, ShareExposure, Span,
+    };
+    const YEAR_FIRST: &str = "%Y%m%d";
+    const DAY_FIRST: &str = "%d%m%Y";
+    const SHORT_YEAR: &str = "%d%m%y";
     let name = file_name.to_lowercase();
-    // what stands before the date, whether the year comes first in it, and what may stand after it
+    // what stands before the date, how the date is written, and what may stand after it
     type After = fn(&str) -> Option<u8>;
-    let names: [(&str, bool, After, FileKind); 10] = [
-        ("nsccl.", true, nse_edition, Span(Segment::NseFo)),
-        ("nsccl_x.", true, nse_edition, Span(Segment::NseCurrency)),
-        ("nsccl_ix.", true, nse_edition, Span(Segment::NseCurrency)),
-        ("bserisk", true, bse_edition, Span(Segment::BseFo)),
-        ("mcxrpf-", true, |after| number(after.strip_prefix('-')?.strip_suffix(".spn")?), Span(Segment::Mcx)),
-        ("ael_", false, only_csv, ShareExposure),
-        ("f_ael_opt_contracts_", false, only_csv, OptionExposure),
-        ("cdsael_", false, only_csv, CurrencyExposure),
-        ("c_var1_", false, |after| number(after.strip_prefix('_')?.strip_suffix(".dat")?), CashRates),
-        ("margin detail report ", true, only_csv, CommodityRates),
+    let names: [(&str, &str, After, FileKind); 12] = [
+        ("nsccl.", YEAR_FIRST, nse_edition, Span(Segment::NseFo)),
+        ("nsccl_x.", YEAR_FIRST, nse_edition, Span(Segment::NseCurrency)),
+        ("nsccl_ix.", YEAR_FIRST, nse_edition, Span(Segment::NseCurrency)),
+        ("bserisk", YEAR_FIRST, bse_edition, Span(Segment::BseFo)),
+        ("mcxrpf-", YEAR_FIRST, mcx_edition, Span(Segment::Mcx)),
+        ("ael_", DAY_FIRST, only_csv, ShareExposure),
+        ("f_ael_opt_contracts_", DAY_FIRST, only_csv, OptionExposure),
+        ("cdsael_", DAY_FIRST, only_csv, CurrencyExposure),
+        ("c_var1_", DAY_FIRST, |after| number(after.strip_prefix('_')?.strip_suffix(".dat")?), CashRates),
+        ("margin detail report ", YEAR_FIRST, only_csv, CommodityRates),
+        ("iw_", SHORT_YEAR, text_or_nothing, IndexShares),
+        ("ib_", SHORT_YEAR, text_or_nothing, IndexPairs),
     ];
-    names.iter().find_map(|(before, year_first, after, kind)| {
-        let (date, rest) = name.strip_prefix(before)?.split_at_checked(8)?;
-        let date = Date::strptime(if *year_first { "%Y%m%d" } else { "%d%m%Y" }, date).ok()?;
+    names.iter().find_map(|(before, format, after, kind)| {
+        let digits = if *format == SHORT_YEAR { 6 } else { 8 };
+        let (date, rest) = name.strip_prefix(before)?.split_at_checked(digits)?;
+        let date = Date::strptime(format, date).ok()?;
         Some((DayFile { kind: *kind, edition: after(rest)? }, date))
     })
 }
 
 fn only_csv(after: &str) -> Option<u8> {
     (after == ".csv").then_some(0)
+}
+
+/// The clearing corporation's downloads have no ending.
+fn text_or_nothing(after: &str) -> Option<u8> {
+    matches!(after, "" | ".txt" | ".csv").then_some(0)
 }
 
 fn number(text: &str) -> Option<u8> {
@@ -126,6 +171,16 @@ fn nse_edition(after: &str) -> Option<u8> {
     match after.strip_prefix('.')?.strip_suffix(".spn")? {
         "s" => Some(AFTER_CLOSE),
         during => number(during.strip_prefix('i')?),
+    }
+}
+
+/// `-0930-02-i.spn`: the time it was made at, its number and whether the day ends with it. `-02.spn` is the short form.
+fn mcx_edition(after: &str) -> Option<u8> {
+    let parts: Vec<&str> = after.strip_prefix('-')?.strip_suffix(".spn")?.split('-').collect();
+    match parts[..] {
+        [edition] => number(edition),
+        [time, edition, "i" | "e"] if time.len() == 4 && time.bytes().all(|b| b.is_ascii_digit()) => number(edition),
+        _ => None,
     }
 }
 
@@ -148,23 +203,19 @@ pub struct StoredFile {
     pub hash: String,
 }
 
-/// Which file of a day a calculation takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Which {
-    /// The live margin follows the exchange through the day.
-    Newest,
-    /// The exchange compares the day's peak and end with the margin of the start of the day.
-    First,
+/// The files of `kind` that can serve on `day`, the newest first. The live margin follows the exchange through the day
+/// and takes the first of them that can be read. The last ones are those of `previous`, the trading day before.
+pub fn newest_first(files: &[StoredFile], kind: FileKind, previous: Date, day: Date) -> Vec<&StoredFile> {
+    let mut out: Vec<_> =
+        files.iter().filter(|f| f.file.kind == kind && (f.made_on == day || f.made_on == previous)).collect();
+    out.sort_by_key(|f| Reverse((f.made_on, f.file.edition)));
+    out
 }
 
-/// The file of `kind` for `day`. Without one of the day itself it is the last one of `previous`, the trading day before.
-pub fn choose(files: &[StoredFile], kind: FileKind, previous: Date, day: Date, which: Which) -> Option<&StoredFile> {
-    let made_on = |date: Date| files.iter().filter(move |f| f.file.kind == kind && f.made_on == date);
-    let of_day = match which {
-        Which::Newest => made_on(day).max_by_key(|f| f.file.edition),
-        Which::First => made_on(day).min_by_key(|f| f.file.edition),
-    };
-    of_day.or_else(|| made_on(previous).max_by_key(|f| f.file.edition))
+/// The day's first file: the exchange compares the peak and the end of the day with the margin of the start of the day.
+/// Without one of the day itself it is the last one of the day before.
+pub fn first_of_the_day<'f>(newest_first: &[&'f StoredFile], day: Date) -> Option<&'f StoredFile> {
+    newest_first.iter().rfind(|f| f.made_on == day).or(newest_first.first()).copied()
 }
 
 #[cfg(test)]
@@ -186,17 +237,31 @@ mod tests {
             ("nsccl_ix.20270104.s.spn", FileKind::Span(Segment::NseCurrency), AFTER_CLOSE),
             ("BSERISK20270104-00.XML", FileKind::Span(Segment::BseFo), 0),
             ("BSERISK20270104-FINAL.spn", FileKind::Span(Segment::BseFo), AFTER_CLOSE),
+            ("MCXRPF-20270104-0930-02-I.spn", FileKind::Span(Segment::Mcx), 2),
+            ("MCXRPF-20270104-1740-06-E.spn", FileKind::Span(Segment::Mcx), 6),
             ("MCXRPF-20270104-03.spn", FileKind::Span(Segment::Mcx), 3),
             ("ael_04012027.csv", FileKind::ShareExposure, 0),
             ("F_AEL_OPT_CONTRACTS_04012027.csv", FileKind::OptionExposure, 0),
             ("CDSael_04012027.csv", FileKind::CurrencyExposure, 0),
             ("C_VAR1_04012027_6.DAT", FileKind::CashRates, 6),
             ("Margin Detail Report 20270104.csv", FileKind::CommodityRates, 0),
+            ("IW_040127", FileKind::IndexShares, 0),
+            ("IB_040127.txt", FileKind::IndexPairs, 0),
         ] {
             assert_eq!(recognise(name), Some((DayFile { kind, edition }, MONDAY)), "{name}");
         }
-        for name in ["nsccl.20271301.s.spn", "nsccl.20270104.x.spn", "nsccl.20270104.s.zip", "ael_.csv", "C_VAR1_é", ""]
-        {
+        for name in [
+            "nsccl.20271301.s.spn",
+            "nsccl.20270104.x.spn",
+            "nsccl.20270104.s.zip",
+            "MCXRPF-20270104-0930-02.spn",
+            "MCXRPF-20270104-02-0930-I.spn",
+            "ael_.csv",
+            "C_VAR1_é",
+            "IW_0401",
+            "IW_04012027",
+            "",
+        ] {
             assert_eq!(recognise(name), None, "{name}");
         }
     }
@@ -211,24 +276,27 @@ mod tests {
         all.iter().map(file).collect()
     }
 
-    fn chosen(all: &[(FileKind, Date, u8)], which: Which) -> Option<(Date, u8)> {
-        choose(&files(all), NSE, FRIDAY, MONDAY, which).map(|f| (f.made_on, f.file.edition))
+    type Short = (Date, u8);
+
+    /// The files in the order in which they are tried, and the day's first one.
+    fn chosen(all: &[(FileKind, Date, u8)]) -> (Vec<Short>, Option<Short>) {
+        let (files, short) = (files(all), |f: &StoredFile| (f.made_on, f.file.edition));
+        let newest = newest_first(&files, NSE, FRIDAY, MONDAY);
+        (newest.iter().map(|f| short(f)).collect(), first_of_the_day(&newest, MONDAY).map(short))
     }
 
     #[test]
     fn r15_the_live_margin_takes_the_newest_file_and_the_peak_the_first() {
         let all =
             [(NSE, FRIDAY, AFTER_CLOSE), (NSE, MONDAY, 1), (NSE, MONDAY, 3), (FileKind::ShareExposure, MONDAY, 9)];
-        assert_eq!(chosen(&all, Which::Newest), Some((MONDAY, 3)));
-        assert_eq!(chosen(&all, Which::First), Some((MONDAY, 1)));
+        let newest = vec![(MONDAY, 3), (MONDAY, 1), (FRIDAY, AFTER_CLOSE)];
+        assert_eq!(chosen(&all), (newest, Some((MONDAY, 1))));
     }
 
     #[test]
     fn e1_without_a_file_of_the_day_the_last_one_of_the_day_before_is_used() {
-        let all = [(NSE, FRIDAY, 5), (NSE, FRIDAY, AFTER_CLOSE)];
-        for which in [Which::Newest, Which::First] {
-            assert_eq!(chosen(&all, which), Some((FRIDAY, AFTER_CLOSE)));
-        }
-        assert_eq!(chosen(&[(NSE, date(2026, 12, 31), 5)], Which::Newest), None, "older ones say too little");
+        let last = (FRIDAY, AFTER_CLOSE);
+        assert_eq!(chosen(&[(NSE, FRIDAY, 5), (NSE, FRIDAY, AFTER_CLOSE)]), (vec![last, (FRIDAY, 5)], Some(last)));
+        assert_eq!(chosen(&[(NSE, date(2026, 12, 31), 5)]), (vec![], None), "older ones say too little");
     }
 }

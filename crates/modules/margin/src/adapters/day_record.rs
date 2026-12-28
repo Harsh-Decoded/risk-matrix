@@ -20,6 +20,9 @@ const EVERYTHING: &str = "ALL";
 /// A moment as the database gives it: millionths of a second since 1970.
 type Micros = i64;
 
+/// Client, segment, margin, when it was reached, whether it is complete, and the name and hash of its file.
+type PeakRow = (String, String, Decimal, Micros, bool, Option<String>, Option<String>);
+
 fn unexpected(what: impl std::fmt::Display) -> sqlx::Error {
     sqlx::Error::Decode(format!("the database has {what} in the margins of a day").into())
 }
@@ -36,20 +39,22 @@ fn code(of: PeakOf) -> &'static str {
 }
 
 pub async fn peaks(db: &mut PgConnection, day: Date) -> Result<Vec<SavedPeaks>, sqlx::Error> {
-    let rows: Vec<(String, String, Decimal, Micros, bool, Option<String>)> = sqlx::query_as(
-        "SELECT client, segment, margin, (extract(epoch FROM reached_at) * 1000000)::bigint, is_complete, file_name
+    let rows: Vec<PeakRow> = sqlx::query_as(
+        "SELECT client, segment, margin, (extract(epoch FROM reached_at) * 1000000)::bigint, is_complete, file_name,
+             file_hash
          FROM margin.peak WHERE trading_day = $1::date",
     )
     .bind(day.to_string())
     .fetch_all(db)
     .await?;
     let mut out: BTreeMap<String, Vec<(PeakOf, Peak)>> = BTreeMap::new();
-    for (client, segment, margin, at, is_complete, file) in rows {
+    for (client, segment, margin, at, is_complete, file, file_hash) in rows {
         let of = match segment.as_str() {
             EVERYTHING => PeakOf::Everything,
             code => PeakOf::Segment(Segment::from_str(code).map_err(unexpected)?),
         };
-        let peak = Peak { margin, at: moment(at)?, is_complete, file: file.map(Arc::from) };
+        let (file, file_hash) = (file.map(Arc::from), file_hash.map(Arc::from));
+        let peak = Peak { margin, at: moment(at)?, is_complete, file, file_hash };
         out.entry(client).or_default().push((of, peak));
     }
     Ok(out.into_iter().map(|(client, peaks)| (Arc::from(client), peaks)).collect())
@@ -67,9 +72,9 @@ pub async fn save_peaks(db: &mut PgConnection, day: Date, peaks: &[SavedPeaks]) 
         .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "INSERT INTO margin.peak (trading_day, client, segment, margin, reached_at, is_complete, file_name)
+        "INSERT INTO margin.peak (trading_day, client, segment, margin, reached_at, is_complete, file_name, file_hash)
          SELECT $1::date, * FROM unnest($2::text[], $3::text[], $4::numeric[], $5::text[]::timestamptz[], $6::bool[],
-             $7::text[])",
+             $7::text[], $8::text[])",
     )
     .bind(day.to_string())
     .bind(rows.iter().map(|(client, ..)| *client).collect::<Vec<_>>())
@@ -78,6 +83,7 @@ pub async fn save_peaks(db: &mut PgConnection, day: Date, peaks: &[SavedPeaks]) 
     .bind(rows.iter().map(|(.., p)| p.at.to_string()).collect::<Vec<_>>())
     .bind(rows.iter().map(|(.., p)| p.is_complete).collect::<Vec<_>>())
     .bind(rows.iter().map(|(.., p)| p.file.as_deref()).collect::<Vec<_>>())
+    .bind(rows.iter().map(|(.., p)| p.file_hash.as_deref()).collect::<Vec<_>>())
     .execute(&mut *tx)
     .await?;
     tx.commit().await
@@ -154,7 +160,7 @@ pub async fn save_sample(
     .bind(day.to_string())
     .bind(number)
     .bind(margins.iter().map(|m| &*m.client).collect::<Vec<_>>())
-    .bind(margins.iter().map(|m| m.segment.code()).collect::<Vec<_>>())
+    .bind(margins.iter().map(|m| code(m.of)).collect::<Vec<_>>())
     .bind(part(|p| p.span))
     .bind(part(|p| p.exposure))
     .bind(part(|p| p.additional))

@@ -1,10 +1,14 @@
 //! Whole loads from a folder into a real PostgreSQL. `scripts/check.sh` starts one and runs these too.
 
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use day_cycle::{LoadError, Outcome, Places, Report, load_day};
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use jiff::civil::{Date, date};
 use kernel::Segment::{self, BseCash, Mcx, NseCash, NseCurrency, NseFo};
 use positions::{Layout, read_opening};
@@ -132,6 +136,10 @@ impl Files {
         let text = "Index Name,Index Date,Closing Value\nMCXBULLDEX,";
         self.put(day, &format!("DailyIndexFile{}.csv", dmy(of)), &format!("{text}{},30000\n", dmy(of)));
         self.margin_files(day, day);
+        let (name, short) = (of.strftime("%d-%m-%Y"), of.strftime("%d%m%y"));
+        let shares = format!("#{name}|IW_{short}|\nNIFTY,65,ACME,10.5\nSENSEX,20,OTHER,3\n##2|13.5\n");
+        self.put(day, &format!("IW_{short}"), &shares);
+        self.put(day, &format!("IB_{short}"), &format!("#{name}|IB_{short}|\nNIFTY,65,SENSEX,0.5,70,60\n##1|70,60\n"));
     }
 
     /// Every margin file made on `made_on`, in the folder of `day`.
@@ -530,6 +538,23 @@ async fn e1_margin_files_of_the_day_before_are_used_until_the_day_has_its_own(po
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r11_an_index_with_a_share_that_has_no_futures_is_named(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    load(&pool, &files, TUESDAY).await;
+    let day = read(&pool, TUESDAY).await;
+    let choices = margin::Choices::read(&mut pool.acquire().await.unwrap(), &day).await.unwrap();
+    let bases = choices.load(&files.0.join("kept"), &day);
+    let check = bases.checks().into_iter().find(|c| c.name == "BSE F&O margin files").unwrap();
+    // the files are of the evening before, as they always are
+    let expected = "BSERISK20261229-00.spn; IW_281226; IB_281226; \
+                    no cross margin against the shares of NIFTY: not known are ACME; \
+                    no cross margin against the shares of SENSEX: not known are OTHER";
+    assert_eq!((check.state, check.detail.as_str()), (kernel::State::Warning, expected));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn e2_a_damaged_margin_file_is_refused_and_the_one_in_use_stays(pool: PgPool) {
     let files = Files::new();
     files.whole_day(TUESDAY, MONDAY);
@@ -548,6 +573,48 @@ async fn e2_a_damaged_margin_file_is_refused_and_the_one_in_use_stays(pool: PgPo
     let stored = margin::day_files::stored(&mut db, date(2026, 12, 1), TUESDAY).await.unwrap();
     let nse: Vec<_> = stored.iter().filter(|f| f.name.starts_with("nsccl.")).map(|f| f.name.as_str()).collect();
     assert_eq!(nse, ["nsccl.20261229.i01.spn"]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_margin_file_whose_copy_is_gone_or_replaced_is_stored_again(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    load(&pool, &files, TUESDAY).await;
+    let kept = files.0.join("kept");
+    let rates = async || {
+        let mut db = pool.acquire().await.unwrap();
+        let stored = margin::day_files::stored(&mut db, TUESDAY, TUESDAY).await.unwrap();
+        let file = stored.into_iter().find(|f| f.name.starts_with("C_VAR1")).unwrap();
+        margin::day_files::read(&kept, &file).map(|bytes| (file.name, bytes))
+    };
+    let first = rates().await.unwrap();
+    std::fs::remove_dir_all(&kept).unwrap();
+    assert!(rates().await.is_err());
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(rates().await.unwrap(), first);
+
+    // the same number once more, packed: the newer one of the two counts
+    let text = "10,29122026,0.00,0000001\n20,ACME,EQ,INE002A01018,6.51,0.00,12.50,3.50,0.00,99.00\n";
+    let mut packed = GzEncoder::new(Vec::new(), Compression::fast());
+    packed.write_all(text.as_bytes()).unwrap();
+    let packed_name = "C_VAR1_29122026_1.DAT.gz";
+    let of_the_day = files.0.join(TUESDAY.to_string());
+    std::fs::write(of_the_day.join(packed_name), packed.finish().unwrap()).unwrap();
+    let made_at = |name: &str, minutes: u64| {
+        let file = File::options().write(true).open(of_the_day.join(name)).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_500_000 + minutes * 60)).unwrap();
+    };
+    made_at(&first.0, 0);
+    made_at(packed_name, 5);
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(rates().await.unwrap(), (packed_name.to_string(), text.as_bytes().to_vec()));
+    made_at(&first.0, 10);
+    let report = load(&pool, &files, TUESDAY).await;
+    assert_eq!(rates().await.unwrap(), first, "it is loaded again although the journal knows it");
+    assert_eq!(report.unused, [format!("{packed_name}: not needed for Cash margin rates")]);
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(report.files.iter().all(|f| f.outcome == Outcome::Unchanged), "{report}");
 }
 
 /// How the made-up broker writes the opening positions.

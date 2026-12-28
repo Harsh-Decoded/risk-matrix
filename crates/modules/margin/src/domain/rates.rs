@@ -7,7 +7,8 @@ use reference::Identity;
 use rust_decimal::Decimal;
 
 use crate::domain::commodity::CommodityRate;
-use crate::domain::exposure::ExposureRate;
+use crate::domain::cross::{BasketLine, PairLine};
+use crate::domain::exposure::{ExposureRate, Listed};
 
 /// The cash margin of a share in one series: value at risk, extreme loss and ad hoc margin together, in percent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,22 +64,26 @@ pub struct Rates {
     /// By symbol on NSE.
     pub shares: HashMap<String, ExposureRate>,
     /// For selling single options on NSE, where the clearing corporation's list for its members is at hand.
-    pub options: HashMap<Identity, Decimal>,
+    pub options: HashMap<Identity, Listed>,
     /// By currency pair.
     pub currencies: HashMap<String, ExposureRate>,
     /// By symbol and expiry of the future.
     pub commodities: HashMap<(String, Date), CommodityRate>,
     pub cash: CashRates,
+    /// What may offset what in cross margin.
+    pub baskets: Vec<BasketLine>,
+    pub pairs: Vec<PairLine>,
 }
 
-/// Puts the two lines of each share together. A share without a line for far options pays its normal rate for them.
+/// Puts the two lines of each share together. Without the one for far options their rate is not known: the line was
+/// damaged, or the file cut off.
 pub fn share_rates(lines: impl IntoIterator<Item = (String, bool, Decimal)>) -> HashMap<String, ExposureRate> {
     let (mut normal, mut far) = (HashMap::new(), HashMap::new());
     for (symbol, is_for_far_options, percent) in lines {
         if is_for_far_options { &mut far } else { &mut normal }.insert(symbol, percent);
     }
     let rate = |(symbol, percent): (String, Decimal)| {
-        let far_option = far.get(&symbol).copied().unwrap_or(percent).max(percent);
+        let far_option = far.get(&symbol).map(|far| percent.max(*far));
         (symbol, ExposureRate { future: percent, spread: percent, sold_option: percent, far_option })
     };
     normal.into_iter().map(rate).collect()
@@ -114,7 +119,9 @@ mod tests {
     fn the_rate_for_far_options_is_never_below_the_normal_one() {
         let lines = [("ALPHA".to_string(), true, dec!(5.25)), ("ALPHA".to_string(), false, dec!(3.5))];
         let rates = share_rates(lines.into_iter().chain([("BETA".to_string(), false, dec!(4))]));
-        assert_eq!((rates["ALPHA"].future, rates["ALPHA"].far_option), (dec!(3.5), dec!(5.25)));
-        assert_eq!(rates["BETA"].far_option, dec!(4));
+        assert_eq!((rates["ALPHA"].future, rates["ALPHA"].far_option), (dec!(3.5), Some(dec!(5.25))));
+        assert_eq!(rates["BETA"].far_option, None, "e4: it is not known");
+        let lower = share_rates([("ALPHA".to_string(), true, dec!(3)), ("ALPHA".to_string(), false, dec!(3.5))]);
+        assert_eq!(lower["ALPHA"].far_option, Some(dec!(3.5)));
     }
 }

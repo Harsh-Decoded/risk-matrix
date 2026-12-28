@@ -17,7 +17,8 @@ fn at(minute: i64) -> Timestamp {
 
 fn peak(of: PeakOf, margin: Decimal, minute: i64) -> (PeakOf, Peak) {
     let file = matches!(of, PeakOf::Segment(Segment::NseFo)).then(|| Arc::from("nsccl.20270104.i01.spn"));
-    (of, Peak { margin, at: at(minute), is_complete: minute > 0, file })
+    let file_hash = file.as_ref().map(|_| Arc::from("abc"));
+    (of, Peak { margin, at: at(minute), is_complete: minute > 0, file, file_hash })
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -26,7 +27,8 @@ async fn e6_peaks_are_read_back_as_they_were_saved(pool: PgPool) {
     let mut db = pool.acquire().await.unwrap();
     let fo = PeakOf::Segment(Segment::NseFo);
     let first = (Arc::from("C1"), vec![peak(PeakOf::Everything, dec!(150.25), 0), peak(fo, dec!(150.25), 0)]);
-    let second = (Arc::from("C2"), vec![peak(PeakOf::Everything, dec!(9), 3)]);
+    // of the second one nothing is known but that something is missing
+    let second = (Arc::from("C2"), vec![peak(PeakOf::Everything, dec!(0), 0)]);
     day_record::save_peaks(&mut db, DAY, &[first.clone(), second.clone()]).await.unwrap();
     assert_eq!(day_record::peaks(&mut db, DAY).await.unwrap(), [first, second.clone()]);
     assert!(day_record::peaks(&mut db, date(2027, 1, 5)).await.unwrap().is_empty());
@@ -51,7 +53,7 @@ async fn r13_the_moments_of_a_day_are_drawn_once_and_each_is_taken_once(pool: Pg
 
     let margin = |client: &str, cash| SampleMargin {
         client: client.into(),
-        segment: Segment::NseCash,
+        of: PeakOf::Segment(Segment::NseCash),
         parts: Parts { cash, span: dec!(-5.5), ..Parts::default() },
         is_complete: true,
         file: None,

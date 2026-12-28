@@ -1,12 +1,13 @@
 //! A margin step by step, for a person who wants to follow it.
 
-use std::collections::HashMap;
 use std::fmt::Write;
 
-use reference::{Identity, Side, Snapshot, in_words};
+use kernel::Segment;
+use reference::{Identity, SegmentDay, Side, Snapshot, in_words};
 use rust_decimal::Decimal;
 
 use crate::domain::basis::{Basis, On};
+use crate::domain::cross::CrossMargin;
 use crate::domain::margin::{Margin, Parts, SegmentMargin};
 use crate::domain::span::Span;
 
@@ -21,18 +22,34 @@ pub fn explain(margin: &Margin, basis: &Basis, on: On, day: &Snapshot) -> String
         line(&mut out, 0, "Delivery margin", delivery, "comes on top and is in no total");
     }
     if !margin.missing.is_empty() {
-        let contracts = day.days.iter().flat_map(|(s, d)| d.contracts().iter().map(move |c| (c.id, (*s, &c.identity))));
-        let contracts: HashMap<i64, _> = contracts.collect();
         out.push_str("\nNOT COMPLETE. Without these the margin is too low:\n");
         for missing in &margin.missing {
-            let name = contracts.get(&missing.contract).map_or_else(
-                || format!("contract {}", missing.contract),
-                |(segment, identity)| format!("{segment} {}", name(identity)),
-            );
+            let name = contract_name(day, missing.contract);
             let _ = writeln!(out, "  {name}: {}", missing.what.in_words());
         }
     }
     out
+}
+
+/// What an account saves by cross margin, and what is left to pay.
+pub fn explain_cross(cross: &CrossMargin, total: Decimal, day: &Snapshot) -> String {
+    let mut out = String::from("Cross margin\n");
+    for offset in &cross.offsets {
+        let _ = writeln!(out, "  {}: {} % is to be paid", offset.kind.in_words(), offset.percent.normalize());
+        for (contract, quantity) in &offset.taken {
+            let _ = writeln!(out, "    {quantity:>10}  {}", contract_name(day, *contract));
+        }
+    }
+    line(&mut out, 2, "Saved", cross.saved, if cross.offsets.is_empty() { "nothing offsets" } else { "" });
+    line(&mut out, 0, "Total with cross margin", total - cross.saved, "");
+    out
+}
+
+fn contract_name(day: &Snapshot, id: i64) -> String {
+    let find = |(segment, d): (&Segment, &SegmentDay)| {
+        d.contracts().iter().find(|c| c.id == id).map(|c| format!("{segment} {}", name(&c.identity)))
+    };
+    day.days.iter().find_map(find).unwrap_or_else(|| format!("contract {id}"))
 }
 
 fn explain_segment(out: &mut String, margin: &SegmentMargin, basis: &Basis, on: On, day: &Snapshot) {
@@ -117,10 +134,12 @@ pub fn name(identity: &Identity) -> String {
 
 #[cfg(test)]
 mod tests {
-    use kernel::Segment;
+    use std::collections::BTreeMap;
+
     use rust_decimal::dec;
 
     use super::*;
+    use crate::domain::cross::cross_margin;
     use crate::domain::made_up::*;
     use crate::domain::margin::margin;
 
@@ -147,6 +166,26 @@ Total margin                      14750.00
 NOT COMPLETE. Without these the margin is too low:
   NSE F&O ALPHA 25 Feb 2027 future: the SPAN file does not have it
 ";
+        assert_eq!(text, expected, "\n{text}");
+    }
+
+    #[test]
+    fn r11_the_offsets_of_cross_margin_can_be_followed() {
+        let mut day = Day::new(MONDAY);
+        let (future, share) = (day.future(Segment::NseFo, "ALPHA", JAN), day.share("ALPHA", Some(dec!(20))));
+        let (basis, prices) = (day.basis(), SharePrice(dec!(1000)));
+        let positions = BTreeMap::from([(future, -100), (share, 100)]);
+        let whole = margin(&basis, On::Today, positions.clone(), &prices);
+        let cross = cross_margin(&basis, &positions, &whole, &prices);
+        let expected = "\
+Cross margin
+  future against its share: 25 % is to be paid
+          -100  NSE F&O ALPHA 28 Jan 2027 future
+           100  NSE cash ALPHA EQ
+  Saved                           25125.00
+Total with cross margin            8375.00
+";
+        let text = explain_cross(&cross, whole.total(), &day.snapshot());
         assert_eq!(text, expected, "\n{text}");
     }
 }

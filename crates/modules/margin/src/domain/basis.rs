@@ -10,8 +10,9 @@ use reference::{Contract, Identity, Side, Snapshot, UnderlyingKind};
 use rust_decimal::Decimal;
 
 use crate::domain::commodity::CommodityRate;
+use crate::domain::cross::CrossRules;
 use crate::domain::delivery;
-use crate::domain::exposure::ExposureRate;
+use crate::domain::exposure::{ExposureRate, Listed};
 use crate::domain::rates::Rates;
 use crate::domain::risk_file::{Commodity, ContractRisk, RiskFile};
 
@@ -19,6 +20,8 @@ use crate::domain::risk_file::{Commodity, ContractRisk, RiskFile};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileInUse {
     pub name: Arc<str>,
+    /// Tells its content apart from another one, because a corrected file can have the name of the one before.
+    pub hash: Arc<str>,
     /// It is from the trading day before, because the day has none yet.
     pub is_old: bool,
     /// It was made after the close. Such a file leaves out what expired on its day.
@@ -42,7 +45,7 @@ pub struct Derivative {
     pub risk: Option<ContractRisk>,
     pub rate: Option<Rate>,
     /// The exchange's own percent for selling this option.
-    pub listed: Option<Decimal>,
+    pub listed: Option<Listed>,
 }
 
 #[derive(Debug)]
@@ -64,7 +67,8 @@ pub struct Linked {
 /// One segment's day and SPAN rules.
 #[derive(Debug, Default)]
 pub struct SegmentBasis {
-    /// The day of the contracts and the trading days after it, as many as the delivery margin looks ahead.
+    /// The day of the contracts and the trading days after it, as many as the delivery margin of the next day looks
+    /// ahead.
     days: Vec<Date>,
     pub file: Option<FileInUse>,
     pub commodities: Vec<Commodity>,
@@ -106,13 +110,14 @@ pub struct Basis {
     contracts: HashMap<i64, Linked>,
     /// The cash margin of the shares that futures and options depend on, in percent.
     share_rates: HashMap<i64, Decimal>,
+    pub cross: CrossRules,
 }
 
 impl Basis {
     /// `files` are the SPAN files to use, by segment.
     pub fn new(snapshot: &Snapshot, mut files: HashMap<Segment, (FileInUse, RiskFile)>, rates: &Rates) -> Self {
         let isin = |underlying: i64| snapshot.underlyings.get(&underlying).and_then(|u| u.isin.as_deref());
-        let mut out = Self::default();
+        let mut out = Self { cross: cross_rules(snapshot, rates), ..Self::default() };
         // NSE's list names shares by symbol, and BSE's futures and options on the same share take the same rate
         let mut exposure_of_shares: HashMap<i64, ExposureRate> = HashMap::new();
         for contract in snapshot.days.get(&Segment::NseFo).into_iter().flat_map(|d| d.contracts()) {
@@ -191,7 +196,39 @@ fn rate(
     exposure.map(Rate::Exposure)
 }
 
+fn cross_rules(snapshot: &Snapshot, rates: &Rates) -> CrossRules {
+    if rates.baskets.is_empty() {
+        return CrossRules::default();
+    }
+    let mut symbols: HashMap<(Segment, UnderlyingKind, &str), i64> = HashMap::new();
+    let mut asset_codes: HashMap<(UnderlyingKind, String), i64> = HashMap::new();
+    for segment in [Segment::NseFo, Segment::BseFo, Segment::NseCash, Segment::BseCash] {
+        for contract in snapshot.days.get(&segment).into_iter().flat_map(|d| d.contracts()) {
+            let underlying = contract.underlying_id;
+            let Some(kind) = snapshot.underlyings.get(&underlying).map(|u| u.kind) else { continue };
+            symbols.entry((segment, kind, contract.identity.symbol())).or_insert(underlying);
+            if let Some(code) = &contract.terms.asset_code {
+                asset_codes.entry((kind, code.to_uppercase())).or_insert(underlying);
+            }
+        }
+    }
+    let find = |kind: UnderlyingKind, name: &str| {
+        let by_desk = |segment: Segment| {
+            let symbol = snapshot.other_names.get(&(segment, name.to_string()))?;
+            symbols.get(&(segment, kind, symbol.as_str())).copied()
+        };
+        let by_desk = Segment::ALL.into_iter().find_map(by_desk);
+        by_desk.or_else(|| asset_codes.get(&(kind, name.to_string())).copied()).or_else(|| {
+            // only of what has futures: a code of the list can be the symbol of another share
+            [Segment::NseFo, Segment::BseFo].into_iter().find_map(|s| symbols.get(&(s, kind, name)).copied())
+        })
+    };
+    let index = |name: &str| find(UnderlyingKind::Index, name);
+    let share = |name: &str| find(UnderlyingKind::Share, name);
+    CrossRules::new(&rates.baskets, &rates.pairs, index, share)
+}
+
 fn trading_days(snapshot: &Snapshot, segment: Segment, first: Date) -> Vec<Date> {
     let trades = |day: &Date| *day == first || snapshot.calendar.closed(segment, *day).is_none();
-    first.series(jiff::Span::new().days(1)).filter(trades).take(delivery::LOOKS_AHEAD + 1).collect()
+    first.series(jiff::Span::new().days(1)).filter(trades).take(delivery::LOOKS_AHEAD + 2).collect()
 }

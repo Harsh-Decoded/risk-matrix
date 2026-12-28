@@ -1,5 +1,18 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (margin)   TASKS: P-4.6
+DONE: Cross margin of the broker accounts that broker-accounts.csv marks, with its index files and names. The whole margin
+  module read again in four parts. Fixed, each with a test: a peak stays when its file cannot be read, and says when
+  something is missing in it; a file that cannot be read gives way to the one before it; a margin file with lines of another
+  day is refused; an exposure rate that a file leaves out is named; a contract without figures gives no offset. The index
+  names in the clearing corporation's files are found through other-names.csv and the contracts' asset codes.
+IN PROGRESS: P-4.5, live positions and prices.
+NEXT STEP: P-4.5: core gives Live the book of the positions module and the prices of the market, saves peaks and samples, and
+  app margin prints the live margin of a client.
+BLOCKERS / WAITING ON: Q-40, a real day of margin files and a clearing statement.
+DECISIONS MADE: 0043.
+NOTES: The peak follows the hash of its margin file and not the name, because a file can be sent again under the same name.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (positions)   TASKS: P-3.1 to P-3.5
 DONE: Trades from the files of the order systems, opening positions from the broker's file, live positions with MTM, Greeks
   and totals in core, status lines, the commands positions and left-out, docs/runbooks/trades-and-positions.md. Every rule

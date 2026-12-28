@@ -363,6 +363,17 @@ fn period(text: &str) -> Option<(Date, Date)> {
     Some((first, first.last_of_month()))
 }
 
+/// The smallest file that is accepted: one future. `date` is its date with its tags, or nothing.
+#[cfg(test)]
+pub fn with_one_future(date: &str) -> String {
+    let losses = "<a>1</a>".repeat(16);
+    format!(
+        "<spanFile>{date}<futPf><pfId>1</pfId><pfCode>A</pfCode><fut><cId>4</cId><pe>20270128</pe><p>9</p><cvf>1</cvf>\
+         <ra>{losses}<d>1</d></ra></fut></futPf><ccDef><cc>A</cc><pfLink><pfCode>A</pfCode><pfType>FUT</pfType></pfLink>\
+         </ccDef></spanFile>"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;

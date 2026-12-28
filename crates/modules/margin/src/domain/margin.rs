@@ -116,6 +116,11 @@ impl Margin {
     pub fn total(&self) -> Decimal {
         self.segments.iter().map(|s| s.parts().total()).sum()
     }
+
+    /// Whether nothing is missing in one segment. A contract that nobody knows could belong to any.
+    pub fn is_complete_in(&self, segment: Segment, basis: &Basis) -> bool {
+        self.missing.iter().all(|m| basis.contract(m.contract).is_some_and(|c| c.segment != segment))
+    }
 }
 
 /// A derivative position. `size` is the quantity times the multiplier, negative when sold.
@@ -223,15 +228,18 @@ fn add_exposure(day: Date, held: &[Held], underlyings: &mut Underlyings, missing
         match rate {
             Rate::Exposure(rate) => {
                 let (_, _, all) = exposed.entry(h.underlying).or_insert_with(|| (rate, h.terms.kind, Vec::new()));
-                let price = h.risk.value;
-                all.push(Exposed {
+                let exposed = Exposed {
                     size: h.size,
                     expiry: h.terms.expiry,
-                    price,
+                    price: h.risk.value,
                     underlying_price,
                     option: h.terms.option,
                     listed: h.terms.listed,
-                });
+                };
+                if exposed.lacks_a_rate(&rate, h.terms.kind) {
+                    miss(Gap::Rate);
+                }
+                all.push(exposed);
             }
             Rate::Commodity(rate) => {
                 let charges = charges(&rate, h.size, underlying_price, h.terms.option.is_some());
@@ -413,6 +421,17 @@ mod tests {
             let call = day.option(Segment::NseFo, "ALPHA", JAN, Call, dec!(900));
             let out = today(&day, &[(call, 100)]);
             assert_eq!((one(&out).parts.delivery, out.total()), (expected, dec!(0)), "{at}");
+        }
+    }
+
+    #[test]
+    fn r9_tomorrow_has_the_delivery_margin_of_the_next_trading_day() {
+        for (at, expected) in [(date(2027, 1, 20), dec!(3125)), (date(2027, 1, 21), dec!(2500)), (JAN, dec!(12500))] {
+            let mut day = Day::new(at.yesterday().unwrap());
+            day.share("ALPHA", Some(dec!(12.5)));
+            let call = day.option(Segment::NseFo, "ALPHA", JAN, Call, dec!(900));
+            day.holiday(date(2027, 1, 26));
+            assert_eq!(one(&of(&day, On::Tomorrow, &[(call, 100)])).parts.delivery, expected, "{at}");
         }
     }
 

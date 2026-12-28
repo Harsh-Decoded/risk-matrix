@@ -29,6 +29,7 @@ pub fn position_list(bytes: &[u8]) -> Result<Lines<ListedPosition>, FileProblem>
         let symbol = row.need(symbol, "the symbol")?.to_uppercase();
         let quantity = row.integer(quantity).ok_or_else(|| bad("the quantity is not a whole number".into()))?;
         let identity = match (row.text(expiry), row.text(strike)) {
+            (_, None) if row.text(side).is_some() => return Err(bad("an option has no strike".into())),
             (None, None) => Identity::Cash { symbol, series: row.text(series).map(str::to_uppercase) },
             (None, Some(_)) => return Err(bad("an option has no expiry".into())),
             (Some(_), None) => Identity::Future { symbol, expiry: row.date(expiry, "the expiry")? },
@@ -58,7 +59,7 @@ mod tests {
     fn shares_futures_and_options_are_told_apart_by_what_they_have() {
         let text = "segment,symbol,series,expiry,strike,side,quantity\n\
                     nsecm,Alpha,EQ,,,,40\nMCX,OIL,,19-Jan-2027,,,-2\nNSEFO,ALPHA,,2027-01-28,1050,ce,-500\n\
-                    NSEFO,ALPHA,,2027-01-28,1050,,1\nNYSE,ALPHA,,,,,1\n";
+                    NSEFO,ALPHA,,2027-01-28,1050,,1\nNSEFO,ALPHA,,2027-01-28,,CE,-65\nNYSE,ALPHA,,,,,1\n";
         let lines = position_list(text.as_bytes()).unwrap();
         let (jan, symbol) = (date(2027, 1, 28), || "ALPHA".to_string());
         let expected = [
@@ -72,6 +73,6 @@ mod tests {
         ];
         let found: Vec<_> = lines.good.into_iter().map(|p| (p.segment, p.identity, p.quantity)).collect();
         assert_eq!(found, expected);
-        assert_eq!(lines.bad.total(), 2);
+        assert_eq!(lines.bad.total(), 3, "an option without a strike is no future");
     }
 }
