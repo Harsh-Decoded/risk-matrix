@@ -263,7 +263,8 @@ fn client(code: &str, pan: Option<&str>, account: Option<&str>, ids: &[&str]) ->
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn client_lists_are_stored_together_or_not_at_all(pool: PgPool) {
-    let house = BrokerAccount { code: "B1".into(), name: "House".into(), pan: Pan::new("FGHIJ5678K").unwrap() };
+    let pan = Pan::new("FGHIJ5678K").unwrap();
+    let house = BrokerAccount { code: "B1".into(), name: "House".into(), pan, has_cross_margin: true };
     let (one, two) = ("ABCDE1234F", "KLMNO1234P");
     let first = [
         client("C1", Some(one), None, &["T1", "T2"]),
@@ -271,9 +272,10 @@ async fn client_lists_are_stored_together_or_not_at_all(pool: PgPool) {
         client("C3", None, Some("B1"), &["T4"]),
     ];
     let mut tx = pool.begin().await.unwrap();
-    store_clients(&mut tx, Some(&[house]), Some(&first)).await.unwrap();
+    store_clients(&mut tx, Some(std::slice::from_ref(&house)), Some(&first)).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(read(&pool, MONDAY).await.clients, first);
+    let day = read(&pool, MONDAY).await;
+    assert_eq!((day.clients.as_slice(), day.broker_accounts), (&first[..], vec![house]));
 
     // two clients exchange their PANs, a trade ID moves, and one client is not in the list
     let second = [client("C1", Some(two), None, &["T1", "T3"]), client("C2", Some(one), None, &["T2"])];

@@ -125,6 +125,10 @@ impl Files {
         let text = "Index Name,Index Date,Closing Value\nMCXBULLDEX,";
         self.put(day, &format!("DailyIndexFile{}.csv", dmy(of)), &format!("{text}{},30000\n", dmy(of)));
         self.margin_files(day, day);
+        let (name, short) = (of.strftime("%d-%m-%Y"), of.strftime("%d%m%y"));
+        let shares = format!("#{name}|IW_{short}|\nNIFTY,65,ACME,10.5\nSENSEX,20,OTHER,3\n##2|13.5\n");
+        self.put(day, &format!("IW_{short}"), &shares);
+        self.put(day, &format!("IB_{short}"), &format!("#{name}|IB_{short}|\nNIFTY,65,SENSEX,0.5,70,60\n##1|70,60\n"));
     }
 
     /// Every margin file made on `made_on`, in the folder of `day`.
@@ -517,6 +521,23 @@ async fn e1_margin_files_of_the_day_before_are_used_until_the_day_has_its_own(po
     let (file, check) = state().await;
     assert!(!file.is_old && check.state == kernel::State::Ok, "{check:?}");
     assert!(check.detail.starts_with("nsccl.20261229.i02.spn, for the peak nsccl.20261229.i01.spn"), "{check:?}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r11_an_index_with_a_share_that_has_no_futures_is_named(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    load(&pool, &files, TUESDAY).await;
+    let day = read(&pool, TUESDAY).await;
+    let choices = margin::Choices::read(&mut pool.acquire().await.unwrap(), &day).await.unwrap();
+    let bases = choices.load(&files.0.join("kept"), &day);
+    let check = bases.checks().into_iter().find(|c| c.name == "BSE F&O margin files").unwrap();
+    // the files are of the evening before, as they always are
+    let expected = "BSERISK20261229-00.spn; IW_281226; IB_281226; \
+                    no cross margin against the shares of NIFTY: not known are ACME; \
+                    no cross margin against the shares of SENSEX: not known are OTHER";
+    assert_eq!((check.state, check.detail.as_str()), (kernel::State::Warning, expected));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

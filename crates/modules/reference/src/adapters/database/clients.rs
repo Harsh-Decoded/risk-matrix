@@ -46,10 +46,15 @@ fn to_pan(text: &str) -> Result<Pan, sqlx::Error> {
     Pan::new(text).ok_or_else(|| unexpected("a PAN", "something else"))
 }
 
-async fn read_accounts(db: &mut PgConnection) -> Result<Vec<BrokerAccount>, sqlx::Error> {
-    let rows: Vec<(String, String, String)> =
-        sqlx::query_as("SELECT code, name, pan FROM reference.broker_account ORDER BY code").fetch_all(db).await?;
-    rows.into_iter().map(|(code, name, pan)| Ok(BrokerAccount { code, name, pan: to_pan(&pan)? })).collect()
+pub(super) async fn read_accounts(db: &mut PgConnection) -> Result<Vec<BrokerAccount>, sqlx::Error> {
+    let rows: Vec<(String, String, String, bool)> =
+        sqlx::query_as("SELECT code, name, pan, has_cross_margin FROM reference.broker_account ORDER BY code")
+            .fetch_all(db)
+            .await?;
+    let account = |(code, name, pan, has_cross_margin): (String, String, String, bool)| {
+        Ok(BrokerAccount { code, name, pan: to_pan(&pan)?, has_cross_margin })
+    };
+    rows.into_iter().map(account).collect()
 }
 
 pub(super) async fn read_clients(db: &mut PgConnection) -> Result<Vec<Client>, sqlx::Error> {
@@ -87,14 +92,17 @@ pub(super) async fn read_clients(db: &mut PgConnection) -> Result<Vec<Client>, s
 
 async fn write_accounts(db: &mut PgConnection, accounts: &[BrokerAccount]) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO reference.broker_account AS a (code, name, pan)
-         SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
-         ON CONFLICT (code) DO UPDATE SET name = excluded.name, pan = excluded.pan, updated_at = now()
-         WHERE (a.name, a.pan) IS DISTINCT FROM (excluded.name, excluded.pan)",
+        "INSERT INTO reference.broker_account AS a (code, name, pan, has_cross_margin)
+         SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::boolean[])
+         ON CONFLICT (code) DO UPDATE
+         SET name = excluded.name, pan = excluded.pan, has_cross_margin = excluded.has_cross_margin, updated_at = now()
+         WHERE (a.name, a.pan, a.has_cross_margin)
+               IS DISTINCT FROM (excluded.name, excluded.pan, excluded.has_cross_margin)",
     )
     .bind(accounts.iter().map(|a| a.code.as_str()).collect::<Vec<_>>())
     .bind(accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>())
     .bind(accounts.iter().map(|a| a.pan.in_full()).collect::<Vec<_>>())
+    .bind(accounts.iter().map(|a| a.has_cross_margin).collect::<Vec<_>>())
     .execute(db)
     .await?;
     Ok(())

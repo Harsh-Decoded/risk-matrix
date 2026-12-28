@@ -12,9 +12,16 @@ fn code(text: &str) -> String {
 pub fn broker_accounts(bytes: &[u8]) -> Result<Lines<BrokerAccount>, FileProblem> {
     let t = Table::named(bytes)?;
     let (own_code, name, pan) = (t.column("code")?, t.column("name")?, t.column("pan")?);
+    let cross_margin = t.optional("cross_margin");
     Ok(t.read(|row| {
         let Some(pan) = Pan::new(row.need(pan, "the PAN")?) else { return bad("the PAN is not valid") };
-        Ok(BrokerAccount { code: code(row.need(own_code, "the code")?), name: row.need(name, "the name")?.into(), pan })
+        let has_cross_margin = match row.text(cross_margin).map(str::to_lowercase).as_deref() {
+            Some("yes") => true,
+            Some("no") | None => false,
+            Some(_) => return bad("cross margin is neither yes nor no"),
+        };
+        let (code, name) = (code(row.need(own_code, "the code")?), row.need(name, "the name")?.into());
+        Ok(BrokerAccount { code, name, pan, has_cross_margin })
     }))
 }
 
@@ -49,6 +56,19 @@ pub fn clients(bytes: &[u8]) -> Result<Lines<Client>, FileProblem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r11_a_broker_account_has_cross_margin_only_when_the_list_says_so() {
+        let text = "code,name,pan,cross_margin\n\
+                    b1,One,ABCDE1234F,Yes\nb2,Two,ABCDE1235F,no\nb3,Three,ABCDE1236F,\nb4,Four,ABCDE1237F,maybe\n";
+        let lines = broker_accounts(text.as_bytes()).unwrap();
+        let all: Vec<_> = lines.good.iter().map(|a| (a.code.as_str(), a.has_cross_margin)).collect();
+        assert_eq!(all, [("B1", true), ("B2", false), ("B3", false)]);
+        assert_eq!(lines.bad.reasons().map(|(r, _)| r).collect::<Vec<_>>(), ["cross margin is neither yes nor no"]);
+        // a list from before there was such a column
+        let lines = broker_accounts(b"code,name,pan\nb1,One,ABCDE1234F\n").unwrap();
+        assert!(!lines.good[0].has_cross_margin);
+    }
 
     #[test]
     fn a_client_list_is_read_and_a_bad_line_does_not_repeat_the_pan() {

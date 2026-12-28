@@ -53,11 +53,17 @@ day's highest margin the first one.
 | NSE currency | `nsccl_x.20261229.i01.spn` or `nsccl_ix.…` | `CDSael_29122026.csv` |
 | BSE F&O | `BSERISK20261229-00.spn` or `.xml` | those of NSE |
 | MCX | `MCXRPF-20261229-01.spn` | `Margin Detail Report 20261229.csv` |
+| Cross margin | | `IW_281226` and `IB_281226`, of the evening before |
 
 Until the first file of the day is there, the last ones of the trading day before are used, so put those into the folder
 too if they were never loaded. `app status core` then says that the files are old.
 
 Without `F_AEL_OPT_CONTRACTS`, which NSE gives only to its members, sold options pay the rates of the general rule.
+
+The two files for cross margin are on BSE's download page as `IW_281226.zip` and `IB_281226.Zip`. Put in what is inside
+them. They say which shares an index stands for, and which indices offset each other. Only broker accounts with `yes` in
+the column `cross_margin` of `broker-accounts.csv` get cross margin. When a share of an index is not known by the name in
+the file, that index offsets nothing against its shares, and `app status core` names the share.
 
 ### The margin of a list of positions
 
@@ -67,6 +73,7 @@ docker compose exec -T intake app margin < positions.csv
 ```
 
 It prints every step. Quantities are counted as the exchange counts them, lots on MCX, and are negative when sold.
+`--cross` adds what a broker account with these positions saves by cross margin.
 `--tomorrow` leaves out what expires today, and `--first-file` takes the files of the day's highest margin. Shares count
 at the closing price of the day before.
 

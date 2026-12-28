@@ -47,6 +47,8 @@ pub struct BrokerAccount {
     pub code: String,
     pub name: String,
     pub pan: Pan,
+    /// Whether the clearing corporation gives the account cross margin.
+    pub has_cross_margin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,7 +120,7 @@ mod tests {
     use super::*;
 
     fn account(code: &str, pan: &str) -> BrokerAccount {
-        BrokerAccount { code: code.into(), name: code.into(), pan: Pan::new(pan).unwrap() }
+        BrokerAccount { code: code.into(), name: code.into(), pan: Pan::new(pan).unwrap(), has_cross_margin: false }
     }
 
     fn client(code: &str, pan: Option<&str>, broker_account: Option<&str>, trade_ids: &[&str]) -> Client {
