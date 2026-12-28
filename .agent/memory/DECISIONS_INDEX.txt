@@ -18,6 +18,7 @@ NO. | DATE | TITLE | STATUS
 0021 | 2026-12-28 | One price table for each loaded day | accepted
 0022 | 2026-12-28 | Today's prices are saved in a file and not in the database | accepted
 0023 | 2026-12-28 | MCX's list of messages stays outside the repository | accepted
+0024 | 2026-12-28 | What a line says before 09:00 is about the day before | accepted
 0040 | 2026-12-28 | The peak and the end of the day use the day's first SPAN file | accepted
 0041 | 2026-12-28 | Steps of the delivery margin, and which share positions pay cash margin | accepted
 0042 | 2026-12-28 | Margins of NSE and BSE are calculated apart, then added | accepted

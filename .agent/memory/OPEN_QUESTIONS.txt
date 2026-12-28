@@ -7,8 +7,8 @@ Q-1  | 2026-12-28 | One real trading day's exchange files, as downloaded | - | o
        cannot be reached from the agent's machine | - | - | -
 Q-2  | 2026-12-28 | How long must trades, margins, alerts and the audit record be kept by law? | - | open, needed before the
        clean-up job of phase 7 | kept until answered | - | 0004
-Q-20 | 2026-12-28 | One recorded session of every exchange line, with the closing prices of that day | - | open, blocks
-       P-2.10; needs the Linux server | - | - | -
+Q-20 | 2026-12-28 | One recorded session of every exchange line, with the closing prices of that day. BSE's from 08:30 on,
+       see decision 0024 | - | open, blocks P-2.10; needs the Linux server | - | - | -
 Q-40 | 2026-12-28 | The margin files of one real trading day, and the clearing corporation's margin statement for a few
        clients of that day | - | open, blocks P-4.7 | - | - | -
 

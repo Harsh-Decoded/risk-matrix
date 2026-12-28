@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (prices)   TASKS: P-2.11
+DONE: The whole of phase 2 read again, by its author and not by somebody else. Fixed: the detailed log of migrate showed the
+  programs' database password; Git did not ignore database backups, recordings of the lines and MCX's list of messages; a
+  quantity that BSE's line repeats from the evening before could hold an old price (decision 0024); lines of libraries had
+  no event. Each fix has a test. scripts/check.sh and scripts/smoke.sh pass.
+IN PROGRESS: nothing.
+NEXT STEP: P-2.10, as below.
+BLOCKERS / WAITING ON: Q-20.
+DECISIONS MADE: 0024.
+NOTES: Whether BSE's line sends anything before 09:00 is not known. A recording that starts at 08:30 answers it.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (prices)   TASKS: P-2.1 to P-2.9
 DONE: Live prices of all six segments, volatility and Greeks, prices saved for a restart, the commands show-prices and
   check-recording, logs as in decision 0020, the weekly bot for library updates. Every rule and every error case of the

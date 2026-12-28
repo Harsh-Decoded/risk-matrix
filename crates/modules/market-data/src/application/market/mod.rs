@@ -56,12 +56,20 @@ struct SegmentTable {
     /// The day from midnight to midnight in India.
     from: Timestamp,
     until: Timestamp,
+    /// What is heard before this moment is about the day before.
+    trades: Timestamp,
     /// No official closing price is fixed before this moment.
     closes: Timestamp,
     tokens: HashMap<i64, Slot>,
     /// Only for the segments whose messages say what a contract is.
     identities: HashMap<Identity, Slot>,
     slots: Range<u32>,
+}
+
+impl SegmentTable {
+    fn has(&self, moment: Timestamp) -> bool {
+        self.from <= moment && moment < self.until
+    }
 }
 
 struct Place {
@@ -178,10 +186,9 @@ impl Market {
     /// Takes in what an exchange said. `now` is when it was heard.
     pub fn take(&self, segment: Segment, news: &News, now: Timestamp) -> Taken {
         if let News::Index { symbol, value } = news {
-            self.take_index(segment.exchange(), symbol, *value, now);
-            return Taken::Yes;
+            return self.take_index(segment.exchange(), symbol, *value, now);
         }
-        let Some(table) = self.segments.get(&segment).filter(|t| t.from <= now && now < t.until) else {
+        let Some(table) = self.segments.get(&segment).filter(|t| t.has(now)) else {
             return Taken::OtherDay;
         };
         let slot = match news {
@@ -197,6 +204,10 @@ impl Market {
                 self.change(slot, |held| held.quote.official_close = Some(price));
             }
             News::Trade { price, mark, .. } if is_price(segment, price) => {
+                let mark = match mark {
+                    Mark::Quantity(_) if now < table.trades => Mark::Quantity(0),
+                    mark => mark,
+                };
                 let today = match mark {
                     Mark::Time(at) => {
                         Timestamp::from_nanosecond(at.into()).is_ok_and(|at| (table.from..table.until).contains(&at))
@@ -244,16 +255,19 @@ impl Market {
     }
 
     /// An index without futures and options is of no use here, and no sign of a wrong day either.
-    fn take_index(&self, exchange: Exchange, symbol: &str, value: Decimal, now: Timestamp) {
-        if value <= Decimal::ZERO {
-            return;
+    fn take_index(&self, exchange: Exchange, symbol: &str, value: Decimal, now: Timestamp) -> Taken {
+        let today = self.segments.iter().find(|(s, t)| s.exchange() == exchange && t.has(now));
+        let Some((_, table)) = today else { return Taken::OtherDay };
+        if value <= Decimal::ZERO || now < table.trades {
+            return Taken::Yes;
         }
-        let Some(at) = self.indexes.get(&(exchange, symbol.to_string())) else { return };
+        let Some(at) = self.indexes.get(&(exchange, symbol.to_string())) else { return Taken::Yes };
         let curve = &self.curves[*at];
         *lock(&curve.index_value) = Some((value, now));
         if let Some(value) = value.to_f64() {
             lock(&curve.today).spot_moved(value, now);
         }
+        Taken::Yes
     }
 
     fn place(&self, slot: Slot) -> &Place {
