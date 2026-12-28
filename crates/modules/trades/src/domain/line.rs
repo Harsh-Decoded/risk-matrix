@@ -24,6 +24,7 @@ pub struct Reported {
     pub contract: i64,
     /// The exchange's number of the trade, if the file has it.
     pub trade_number: Option<String>,
+    /// In capitals, like the codes of the client list.
     pub trade_id: String,
     pub side: Side,
     /// Counted as the exchange counts it, and above zero.
@@ -94,6 +95,7 @@ impl Source {
 
     fn trade(&self, layout: &Layout, fields: &[&str], day: Date, finder: &Finder) -> Result<Reported, LeftOut> {
         let trade_id = layout.trade_id.read(fields).ok_or_else(|| LeftOut::because("the trade ID is missing"))?;
+        let trade_id = trade_id.to_uppercase();
         let trade_number = layout.trade_number.as_ref().and_then(|n| n.read(fields));
         for (what, text) in [("trade ID", Some(&trade_id)), ("trade number", trade_number.as_ref())] {
             if text.is_some_and(|t| t.len() > LONGEST_ID) {
@@ -328,6 +330,7 @@ mod tests {
         );
         let read = |line: &str| read_with(&two, line);
         assert_eq!(read(LINE).unwrap().trade_id, "T1");
+        assert_eq!(read(&LINE.replace("T1", "t1")).unwrap().trade_id, "T1", "as in the client list");
         let bought = read("T8||5|1.5|20|").unwrap();
         assert_eq!((bought.trade_id.as_str(), bought.side, bought.contract), ("T8", Side::Buy, 2));
         let sold = read("|T9|5|1.5|999|index26decfut").unwrap();

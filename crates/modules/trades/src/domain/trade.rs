@@ -28,7 +28,7 @@ pub struct TradeChange {
     pub id: i64,
     pub day: Date,
     pub contract: i64,
-    /// Who traded, in the words of the order system. Which client that is follows from the client list.
+    /// Who traded, as the order system says it. Which client that is follows from the client list.
     pub trade_id: String,
     pub side: Side,
     /// Counted as the exchange counts it, and above zero.

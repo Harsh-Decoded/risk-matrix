@@ -40,6 +40,7 @@ pub struct Layout {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrokerLine {
     pub number: u64,
+    /// In capitals, like the codes of the client list.
     pub client: String,
     /// As the broker names it.
     pub contract: Identity,
@@ -133,7 +134,7 @@ impl Layout {
         if fields.len() < self.fields {
             return Err(format!("it has fewer than {} fields", self.fields));
         }
-        let client = self.client.read(fields).ok_or("the client is missing")?;
+        let client = self.client.read(fields).ok_or("the client is missing")?.to_uppercase();
         let symbol = self.symbol.read(fields).ok_or("the symbol is missing")?.to_uppercase();
         let contract = self.contract(symbol, fields)?;
         let is_share = contract.expiry().is_none();
@@ -203,7 +204,7 @@ pub mod tests {
 
     #[test]
     fn a_line_says_who_holds_what_and_what_it_cost() {
-        let found = line("C1,nifty,,DEC 29 2026,25000,CE,100,1500.50,30,600").unwrap();
+        let found = line("c1,nifty,,DEC 29 2026,25000,CE,100,1500.50,30,600").unwrap();
         let contract = Identity::Option {
             symbol: "NIFTY".into(),
             expiry: date(2026, 12, 29),

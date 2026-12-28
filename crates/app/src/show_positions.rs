@@ -24,7 +24,7 @@ pub fn source(positions: Arc<Positions>) -> PositionSource {
 }
 
 fn answer(live: &Live, code: &str) -> Result<FindClientResponse, String> {
-    let day = live.day().to_string();
+    let (code, day) = (&*code.trim().to_uppercase(), live.day().to_string());
     let Some(client) = live.client(code) else {
         let account = account_total(live, code).ok_or_else(|| format!("nothing is known of {code} today"))?;
         return Ok(FindClientResponse { day, complete: true, totals: vec![account], ..FindClientResponse::default() });
@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn a_client_is_found_by_its_code_and_by_an_id_it_trades_under() {
         let live = live();
-        for code in ["C1", "T1"] {
+        for code in ["C1", "T1", "t1"] {
             let answer = answer(&live, code).unwrap();
             assert_eq!((answer.client.as_deref(), answer.pending, answer.complete), (Some("C1"), false, true));
             let text = text(&answer);
@@ -341,6 +341,6 @@ mod tests {
         let account = answer(&live, "A1").unwrap();
         assert_eq!((account.client.as_deref(), account.totals.len()), (None, 1));
         assert!(text(&account).starts_with("29 Dec 2026\n\nTotals in rupees\n"));
-        assert_eq!(answer(&live, "nobody").unwrap_err(), "nothing is known of nobody today");
+        assert_eq!(answer(&live, "nobody").unwrap_err(), "nothing is known of NOBODY today");
     }
 }
