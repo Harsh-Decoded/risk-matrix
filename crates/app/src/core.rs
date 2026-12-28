@@ -18,13 +18,16 @@ use crate::settings::Installation;
 
 const CYCLE: Duration = Duration::from_secs(1);
 const HANGS_AFTER: Duration = Duration::from_secs(30);
+/// Keeps the name that MCX publishes it under.
+const MCX_LIST: &str = "mcx/MDIFastTemplates-1.1.xml";
 
 pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let board = Arc::new(Board::default());
     let answers = node::start(site, Role::Core, Arc::clone(&board), stop.clone())?;
     let market = day::watch(site, Arc::clone(&board))?;
     let no_feeds = site.feeds.is_empty();
-    let mut feeds = Feeds::start(Arc::new(Multicast), Arc::new(ExchangeFormats), site.feeds.clone(), market.clone());
+    let formats = ExchangeFormats::new(site.paths.settings().join(MCX_LIST));
+    let mut feeds = Feeds::start(Arc::new(Multicast), Arc::new(formats), site.feeds.clone(), market.clone());
     let state = site.paths.state();
     let step = move || {
         feeds.tend();

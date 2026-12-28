@@ -101,8 +101,12 @@ fn at(hour: i8, minute: i8) -> Timestamp {
     ist::at(TODAY, hour, minute)
 }
 
+fn nanoseconds(at: Timestamp) -> i64 {
+    at.as_nanosecond().try_into().unwrap()
+}
+
 fn trade_at(m: &Market, segment: Segment, id: i64, price: Decimal, now: Timestamp) -> Taken {
-    m.take(segment, &News::Trade { token: id + 1000, price, mark: Mark::Time(now.as_second()) }, now)
+    m.take(segment, &News::Trade { token: id + 1000, price, mark: Mark::Time(nanoseconds(now)) }, now)
 }
 
 fn index(m: &Market, value: Decimal, now: Timestamp) {
@@ -146,16 +150,16 @@ fn an_older_trade_never_replaces_a_newer_one() {
         m.take(Segment::NseFo, &News::Trade { token: FUTURE + 1000, price, mark }, at(10, 5));
         quote(&m, FUTURE).last
     };
-    let second = at(10, 0).as_second();
-    assert_eq!(trade(dec!(24100), Mark::Time(second)), Some(dec!(24100)));
-    assert_eq!(trade(dec!(24000), Mark::Time(second - 1)), Some(dec!(24100)));
-    assert_eq!(trade(dec!(24101), Mark::Time(second)), Some(dec!(24101)), "two trades in one second");
+    let moment = nanoseconds(at(10, 0));
+    assert_eq!(trade(dec!(24100), Mark::Time(moment)), Some(dec!(24100)));
+    assert_eq!(trade(dec!(24000), Mark::Time(moment - 1)), Some(dec!(24100)));
+    assert_eq!(trade(dec!(24101), Mark::Time(moment)), Some(dec!(24101)), "two trades at one moment");
 }
 
 #[test]
 fn a_price_says_whether_the_contract_traded_today() {
     let m = market();
-    let last_week = at(10, 0).as_second() - 7 * 86_400;
+    let last_week = nanoseconds(at(10, 0)) - 7 * 86_400 * 1_000_000_000;
     m.take(
         Segment::NseFo,
         &News::Trade { token: FUTURE + 1000, price: dec!(24100), mark: Mark::Time(last_week) },

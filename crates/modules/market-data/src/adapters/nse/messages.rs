@@ -12,6 +12,7 @@ use crate::domain::news::{ContractName, Mark, News, Reading};
 /// NSE counts seconds from the start of this day, on a clock in India.
 const FIRST_DAY: Date = date(1980, 1, 1);
 const SECONDS_A_DAY: i64 = 86_400;
+const NANOSECONDS: i64 = 1_000_000_000;
 
 /// A message with prices and depth has room for this many contracts.
 const CONTRACTS: usize = 2;
@@ -175,7 +176,8 @@ fn day_contracts<'a>(body: &'a [u8], lengths: &[usize], most: usize) -> Option<V
 
 /// Zero stands for "never".
 fn moment(seconds: i32) -> i64 {
-    if seconds <= 0 { 0 } else { ist::at(FIRST_DAY, 0, 0).as_second() + i64::from(seconds) }
+    let since_1970 = ist::at(FIRST_DAY, 0, 0).as_second() + i64::from(seconds);
+    if seconds <= 0 { 0 } else { since_1970 * NANOSECONDS }
 }
 
 fn day(seconds: i32) -> Option<Date> {

@@ -35,6 +35,11 @@ impl Paths {
         self.root.join("files")
     }
 
+    /// Files that describe other systems' formats, put there by hand once.
+    pub fn settings(&self) -> PathBuf {
+        self.root.join("settings")
+    }
+
     /// Folders of other machines, one below this for each.
     pub fn share(&self, name: &str) -> PathBuf {
         self.root.join("shares").join(name)

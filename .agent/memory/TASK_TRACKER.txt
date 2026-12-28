@@ -18,8 +18,9 @@ P-2   | Prices, volatility and Greeks | in progress | agent | 2026-12-28 | 2026-
 P-2.1 | Trading hours and expiry moments | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
 P-2.2 | Price table, volatility, Greeks | done | agent | 2026-12-28 | 2026-12-28 | decisions 0020, 0021
 P-2.3 | Packets of NSE cash, F&O and currency | done | agent | 2026-12-28 | 2026-12-28 | market-data/src/adapters/nse
-P-2.4 | Packets of BSE cash and F&O | todo | agent | 2026-12-28 | 2026-12-28 | - | until then they are only counted
-P-2.5 | Packets of MCX | todo | agent | 2026-12-28 | 2026-12-28 | - | until then they are only counted
+P-2.4 | Packets of BSE cash and F&O | done | agent | 2026-12-28 | 2026-12-28 | market-data/src/adapters/bse | see K-20
+P-2.5 | Packets of MCX | done | agent | 2026-12-28 | 2026-12-28 | market-data/src/adapters/mcx | needs MCX's list of
+        messages on the server
 P-2.6 | Prices saved for a restart | todo | agent | 2026-12-28 | 2026-12-28 | -
 P-2.7 | Commands show-prices and check-recording | todo | agent | 2026-12-28 | 2026-12-28 | -
 P-2.8 | Logs as in decision 0020 | todo | agent | 2026-12-28 | 2026-12-28 | - | closes K-4

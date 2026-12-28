@@ -80,6 +80,7 @@ services:
       - program-socket:/run/app
       - core-state:/state
       - files:/files:ro
+      - ${APP_SETTINGS_DIR:-./settings}:/settings:ro
     depends_on: &after-migrate
       migrate: { condition: service_completed_successfully }
     healthcheck:

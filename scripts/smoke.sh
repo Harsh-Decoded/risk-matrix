@@ -5,13 +5,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
-mkdir -p "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24"
+mkdir -p "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24" "$work/settings/mcx"
 printf owner-smoke > "$work/db_owner_password"
 printf app-smoke > "$work/db_app_password"
 chmod 755 "$work"
 cat > "$work/env" <<E
 APP_SECRETS_DIR=$work
 APP_SHARES_DIR=$work/shares
+APP_SETTINGS_DIR=$work/settings
 APP_FOLDERS=backoffice=local
 APP_WEB_PORT=18080
 APP_FEED_NSECM=233.252.0.1:41001@127.0.0.1
@@ -80,8 +81,12 @@ sender=$!
 step "all containers start and are healthy"
 if ! text=$(compose up -d --wait --wait-timeout 90 --no-build --quiet-pull 2>&1); then echo "$text"; exit 1; fi
 
-step "core receives all six segments"
-for segment in "NSE cash" "NSE F&O" "NSE currency" "BSE cash" "BSE F&O" "MCX"; do expect core core "$segment prices +receiving"; done
+step "core receives all six segments, MCX as soon as its list of messages is there"
+for segment in "NSE cash" "NSE F&O" "NSE currency" "BSE cash" "BSE F&O"; do expect core core "$segment prices +receiving"; done
+expect core core "failed +MCX prices .*MCX's list of messages cannot be read"
+echo '<templates><template name="Test" id="1"><uInt32 name="Number"/></template></templates>' \
+    > "$work/settings/mcx/MDIFastTemplates-1.1.xml"
+expect core core "MCX prices +receiving"
 
 step "every program reaches the others, and the web page shows them"
 for role in core intake web; do
