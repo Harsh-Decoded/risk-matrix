@@ -1,6 +1,6 @@
 //! India time. Containers run on UTC, so every date and clock time a user or an exchange means goes through here.
 
-use jiff::civil::Date;
+use jiff::civil::{Date, DateTime};
 use jiff::tz::{Offset, TimeZone};
 use jiff::{Timestamp, ZonedDateTime};
 
@@ -19,8 +19,12 @@ pub fn from_utc(at: Timestamp) -> ZonedDateTime {
 
 /// The moment at which clocks in India show this time on this day.
 pub fn at(date: Date, hour: i8, minute: i8) -> Timestamp {
-    let there = date.at(hour, minute, 0, 0).to_zoned_datetime(india());
-    there.expect("India's clocks never jump").timestamp()
+    to_utc(date.at(hour, minute, 0, 0))
+}
+
+/// The same for a date and a time in one.
+pub fn to_utc(there: DateTime) -> Timestamp {
+    there.to_zoned_datetime(india()).expect("India's clocks never jump").timestamp()
 }
 
 #[cfg(test)]

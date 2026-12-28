@@ -11,6 +11,12 @@ use crate::domain::trade::Side;
 
 /// The decimals of a price that the database keeps.
 const STORED: u32 = 6;
+/// No price comes near it, and the database has no room for more.
+const TOO_HIGH: Decimal = Decimal::from_parts(1_000_000_000, 0, 0, false, 0);
+/// Longer than the numbers and IDs of any exchange or order system.
+const LONGEST_ID: usize = 100;
+/// Of a line that nobody can read, this much is kept.
+const KEPT: usize = 1000;
 
 /// What a line says about a trade.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -41,9 +47,40 @@ impl LeftOut {
     }
 }
 
+/// What several lines of a file became, each with its number in the file.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Lines {
+    pub trades: Vec<(i64, Reported)>,
+    pub left_out: Vec<(i64, String, LeftOut)>,
+}
+
 impl Source {
+    /// `first` is the number of the first line of `text` in the file.
+    pub fn read_all(&self, text: &str, first: u64, day: Date, finder: &Finder) -> Lines {
+        let lines = (first..).zip(text.lines());
+        self.read_lines(lines.map(|(number, line)| (number.cast_signed(), line)), day, finder)
+    }
+
+    pub fn read_lines<'l>(&self, lines: impl Iterator<Item = (i64, &'l str)>, day: Date, finder: &Finder) -> Lines {
+        let mut out = Lines::default();
+        for (number, line) in lines {
+            let line = if number == 1 { line.trim_start_matches('\u{feff}') } else { line };
+            if number <= self.header_lines.cast_signed() || line.trim().is_empty() {
+                continue;
+            }
+            match self.read(line, day, finder) {
+                Ok(trade) => out.trades.push((number, trade)),
+                Err(left_out) => {
+                    let kept = if left_out.waits_as.is_some() { usize::MAX } else { KEPT };
+                    out.left_out.push((number, line.chars().take(kept).collect(), left_out));
+                }
+            }
+        }
+        out
+    }
+
     /// `day` is the trading day that the file belongs to.
-    pub fn read(&self, line: &str, day: Date, finder: &Finder) -> Result<Reported, LeftOut> {
+    fn read(&self, line: &str, day: Date, finder: &Finder) -> Result<Reported, LeftOut> {
         let mut split = Vec::new();
         for layout in &self.layouts {
             let fields: Vec<&str> = line.split(layout.separator).collect();
@@ -57,6 +94,12 @@ impl Source {
 
     fn trade(&self, layout: &Layout, fields: &[&str], day: Date, finder: &Finder) -> Result<Reported, LeftOut> {
         let trade_id = layout.trade_id.read(fields).ok_or_else(|| LeftOut::because("the trade ID is missing"))?;
+        let trade_number = layout.trade_number.as_ref().and_then(|n| n.read(fields));
+        for (what, text) in [("trade ID", Some(&trade_id)), ("trade number", trade_number.as_ref())] {
+            if text.is_some_and(|t| t.len() > LONGEST_ID) {
+                return Err(LeftOut::because(format!("the {what} is longer than {LONGEST_ID} characters")));
+            }
+        }
         let side = layout.side_of(fields).ok_or_else(|| {
             LeftOut::because(match layout.side.read(fields) {
                 Some(text) => format!("{text:?} is neither buy nor sell"),
@@ -67,6 +110,9 @@ impl Source {
         let quantity = quantity.ok_or_else(|| LeftOut::because("the quantity is not a number above zero"))?;
         let price = layout.price.read(fields).ok().flatten();
         let price = price.ok_or_else(|| LeftOut::because("the price is not a number"))?;
+        if price.abs() >= TOO_HIGH {
+            return Err(LeftOut::because(format!("the price {price} cannot be right")));
+        }
         let (date, at) = layout.time.as_ref().map(|t| t.read(fields)).unwrap_or_default();
         if let Some(date) = date.filter(|d| *d != day) {
             return Err(LeftOut::because(format!("the trade is of {}, not of {}", in_words(date), in_words(day))));
@@ -79,7 +125,6 @@ impl Source {
             }
         })?;
         let quantity = self.as_the_exchange_counts(quantity, contract)?;
-        let trade_number = layout.trade_number.as_ref().and_then(|n| n.read(fields));
         Ok(Reported {
             contract: contract.id,
             trade_number,
@@ -252,9 +297,22 @@ mod tests {
         assert_eq!(changed(",50,", ",0,"), "the quantity is not a number above zero");
         assert_eq!(changed(",50,", ",0.5,"), "the quantity 0.5 is not a whole number");
         assert_eq!(changed("12345", "x"), "the price is not a number");
+        assert_eq!(changed("12345", "123456789012"), "the price 1234567890.12 cannot be right");
+        assert_eq!(changed("77", &"7".repeat(101)), "the trade number is longer than 100 characters");
         assert_eq!(changed("31Dec2026", "soon"), "the expiry is not a date");
         assert_eq!(changed("25000,CE", "0,CE"), "the strike is not a number above zero");
         assert_eq!(changed("CE", "AB"), "the option type \"AB\" is not known");
+    }
+
+    #[test]
+    fn t1_every_line_is_a_trade_or_left_out_under_its_number() {
+        let source = &sources(&FO.replace("fields = 10", "fields = 10\nheader lines = 2")).unwrap()[0];
+        let text = format!("\u{feff}the names\nof the columns\n{LINE}\r\n\n  \nwrong\n{LINE}\n");
+        let all = source.read_all(&text, 1, DAY, &finder());
+        assert_eq!(all.trades.iter().map(|t| t.0).collect::<Vec<_>>(), [3, 7]);
+        assert_eq!(all.left_out.iter().map(|l| (l.0, l.1.as_str())).collect::<Vec<_>>(), [(6, "wrong")]);
+        let later = source.read_all(&text, 11, DAY, &finder());
+        assert_eq!((later.trades.len(), later.left_out.len()), (2, 3), "the header stands at the top only");
     }
 
     #[test]
