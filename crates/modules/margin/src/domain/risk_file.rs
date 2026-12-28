@@ -66,27 +66,11 @@ pub struct Commodity {
     pub short_option_minimum: Decimal,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct CommodityLeg {
-    pub commodity: usize,
-    pub side: LegSide,
-    pub ratio: Decimal,
-}
-
-/// Positions in two commodities that move together, and the share of their price risk that is given back.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CommoditySpread {
-    pub legs: Vec<CommodityLeg>,
-    pub credit: Decimal,
-}
-
 /// A whole SPAN file.
 #[derive(Debug, Default)]
 pub struct RiskFile {
     /// The trading day it was made on.
     pub date: Option<Date>,
     pub commodities: Vec<Commodity>,
-    /// In the order in which the exchange forms them.
-    pub commodity_spreads: Vec<CommoditySpread>,
     pub contracts: HashMap<Identity, ContractRisk>,
 }

@@ -13,15 +13,6 @@ Q-4  | not yet | May a bot open a pull request each week for newer libraries (st
        with the brief of phase 2; first check that it works with SHA-256 commit ids | - | - | -
 Q-40 | 2026-12-28 | The margin files of one real trading day, and the clearing corporation's margin statement for a few
        clients of that day | - | open, blocks P-4.7 | - | - | -
-Q-41 | 2026-12-28 | Which SPAN file does a client's peak use? | the day's first; the newest | open, going on with the first | - |
-       - | -
-Q-42 | 2026-12-28 | Delivery margin of bought stock options? | exchange steps, in the total; shown apart; 20 to 100 % | open,
-       going on with the first | - | - | -
-Q-43 | 2026-12-28 | NSE and BSE margins apart or together? | apart; together | open, going on with the first | - | - | -
-Q-44 | 2026-12-28 | Which share trades need cash margin? | today's; also yesterday's; the whole holding | open, going on with the
-       first | - | - | -
-Q-45 | 2026-12-28 | Approve the brief of phase 4? | approve; without cross margin; not yet | open. The owner said that work goes on
-       with the recommended options | - | - | -
 
 ANSWERED
 Q-5  | 2026-12-28 | Keep this repository public? | - | answered | keep it public | 2026-12-28 | 0003
@@ -35,3 +26,11 @@ Q-9  | 2026-12-28 | Leave NSE currency out until it is traded? | leave out; incl
        the start | 2026-12-28 | 0006
 Q-10 | 2026-12-28 | Approve the brief of phase 1 and its seven choices? | approve; change | answered | approved | 2026-12-28 |
        0007, 0008
+Q-41 | 2026-12-28 | Which SPAN file does a client's peak use? | the day's first; the newest | answered | the day's first, for the
+       peak and the end-of-day requirement | 2026-12-28 | 0040
+Q-42 | 2026-12-28 | Delivery margin of bought stock options? | exchange steps, in the total; shown apart; 20 to 100 % | answered
+       | 20 to 100 %, shown apart, not in the total | 2026-12-28 | 0041
+Q-43 | 2026-12-28 | NSE and BSE margins apart or together? | apart; together | answered | apart, then added | 2026-12-28 | 0042
+Q-44 | 2026-12-28 | Which share trades need cash margin? | today's; also yesterday's; the whole holding | answered | the
+       whole open position | 2026-12-28 | 0041
+Q-45 | 2026-12-28 | Approve the brief of phase 4? | approve; without cross margin; not yet | answered | approved | 2026-12-28 | -

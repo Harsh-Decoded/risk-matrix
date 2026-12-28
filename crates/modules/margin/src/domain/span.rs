@@ -3,16 +3,18 @@
 //! For each commodity:
 //! 1. scan risk: the largest total loss over the 16 scenarios, never below zero;
 //! 2. plus the charge for spreads between expiries, because the scenarios move all expiries alike;
-//! 3. less the credit for spreads with other commodities, where the file has them;
-//! 4. at least the short option minimum;
-//! 5. less the net value of the options: what the bought ones would bring and the sold ones would cost.
+//! 3. at least the short option minimum;
+//! 4. less the net value of the options: what the bought ones would bring and the sold ones would cost.
+//!
+//! A commodity never lowers the margin of another one, although MCX's file has credits for that: they are left out until
+//! a margin statement of the exchange shows how it gives them.
 
 use std::collections::BTreeMap;
 
 use jiff::civil::Date;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 
-use crate::domain::risk_file::{Commodity, CommoditySpread, ContractRisk, LegSide, MonthSpread, SCENARIOS};
+use crate::domain::risk_file::{Commodity, ContractRisk, MonthSpread, SCENARIOS};
 
 /// A position in one contract. `units` are counted as the file counts them, and are negative when sold.
 #[derive(Debug, Clone, Copy)]
@@ -29,15 +31,14 @@ pub struct Span {
     /// The scenario of the scan risk, counted from 1. `None` when no scenario loses.
     pub worst_scenario: Option<usize>,
     pub month_spread_charge: Decimal,
-    pub commodity_credit: Decimal,
     pub short_option_minimum: Decimal,
     pub net_option_value: Decimal,
-    /// Below zero when the options are worth more than the risk. It then lowers the margin of other commodities.
+    /// Below zero when the options are worth more than the risk.
     pub margin: Decimal,
 }
 
 /// The SPAN margin of `positions`, one entry per commodity, in the order of the file.
-pub fn span(commodities: &[Commodity], spreads: &[CommoditySpread], positions: &[Position<'_>]) -> Vec<Span> {
+pub fn span(commodities: &[Commodity], positions: &[Position<'_>]) -> Vec<Span> {
     let mut books: BTreeMap<usize, Book> = BTreeMap::new();
     for position in positions.iter().filter(|p| !p.units.is_zero()) {
         books.entry(position.risk.commodity).or_default().add(position);
@@ -45,7 +46,6 @@ pub fn span(commodities: &[Commodity], spreads: &[CommoditySpread], positions: &
     for (at, book) in &mut books {
         book.month_spread_charge = month_spread_charge(&commodities[*at].spreads, &mut book.deltas.clone());
     }
-    give_credits(spreads, &mut books);
     books.into_iter().map(|(at, book)| book.finish(at, &commodities[at])).collect()
 }
 
@@ -59,7 +59,6 @@ struct Book {
     /// Something other than bought options is in it.
     can_owe: bool,
     month_spread_charge: Decimal,
-    commodity_credit: Decimal,
 }
 
 impl Book {
@@ -90,39 +89,34 @@ impl Book {
         worst
     }
 
-    /// The part of the scan risk that comes from the price alone, for one unit of net delta. Two scenarios share each
-    /// price move, one with rising and one with falling volatility, so their mean leaves volatility out. The first two
-    /// have no price move: their mean is what the passing of a day costs.
-    fn price_risk_per_delta(&self) -> Decimal {
-        let net: Decimal = self.deltas.values().sum();
-        let Some((at, _)) = self.worst() else { return Decimal::ZERO };
-        if net.is_zero() {
-            return Decimal::ZERO;
-        }
-        let mean = |pair: usize| (self.losses[pair] + self.losses[pair + 1]) / Decimal::TWO;
-        // the last two are extreme moves up and down, which have no partner
-        let without_volatility = if at < SCENARIOS - 2 { mean(at - at % 2) } else { self.losses[at] };
-        ((without_volatility - mean(0)) / net).abs()
-    }
-
     fn finish(self, commodity: usize, rules: &Commodity) -> Span {
         let worst = self.worst();
-        let scan_risk = worst.map_or(Decimal::ZERO, |(_, loss)| loss);
-        let short_option_minimum = self.sold_options * rules.short_option_minimum;
-        let risk = (scan_risk + self.month_spread_charge - self.commodity_credit).max(short_option_minimum);
+        let scan_risk = whole_rupees(worst.map_or(Decimal::ZERO, |(_, loss)| loss));
+        let month_spread_charge = whole_rupees(self.month_spread_charge);
+        let short_option_minimum = whole_rupees(self.sold_options * rules.short_option_minimum);
+        let risk = (scan_risk + month_spread_charge).max(short_option_minimum);
+        let net_option_value = paise(self.net_option_value);
         // whoever only holds bought options can lose no more than their value
-        let risk = if self.can_owe { risk } else { risk.min(self.net_option_value) };
+        let risk = if self.can_owe { risk } else { risk.min(net_option_value) };
         Span {
             commodity,
             scan_risk,
             worst_scenario: worst.map(|(at, _)| at + 1),
-            month_spread_charge: self.month_spread_charge,
-            commodity_credit: self.commodity_credit,
+            month_spread_charge,
             short_option_minimum,
-            net_option_value: self.net_option_value,
-            margin: risk - self.net_option_value,
+            net_option_value,
+            margin: risk - net_option_value,
         }
     }
+}
+
+pub fn paise(amount: Decimal) -> Decimal {
+    amount.round_dp(2)
+}
+
+/// The clearing corporations count the parts of SPAN in whole rupees.
+pub fn whole_rupees(amount: Decimal) -> Decimal {
+    amount.round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero)
 }
 
 /// Forms the spreads in the exchange's order and uses up the deltas they take.
@@ -164,37 +158,6 @@ fn take(deltas: &mut BTreeMap<Date, Decimal>, from: Date, to: Date, bought: bool
         *delta -= if bought { part } else { -part };
         amount -= part;
     }
-}
-
-fn give_credits(spreads: &[CommoditySpread], books: &mut BTreeMap<usize, Book>) {
-    let mut left: BTreeMap<usize, Decimal> = books.iter().map(|(at, b)| (*at, b.deltas.values().sum())).collect();
-    for spread in spreads {
-        let Some(count) = spreads_formed(spread, &left) else { continue };
-        for leg in &spread.legs {
-            let taken = count * leg.ratio;
-            if let (Some(delta), Some(book)) = (left.get_mut(&leg.commodity), books.get_mut(&leg.commodity)) {
-                *delta -= if delta.is_sign_positive() { taken } else { -taken };
-                book.commodity_credit += taken * book.price_risk_per_delta() * spread.credit;
-            }
-        }
-    }
-}
-
-/// How many of `spread` the deltas allow. `None` when a leg is missing or stands on the wrong side.
-fn spreads_formed(spread: &CommoditySpread, deltas: &BTreeMap<usize, Decimal>) -> Option<Decimal> {
-    let mut count: Option<Decimal> = None;
-    let mut side_a_is_bought = None;
-    for leg in &spread.legs {
-        let delta = deltas.get(&leg.commodity).filter(|d| !d.is_zero())?;
-        let bought = delta.is_sign_positive();
-        let a_is_bought = bought == (leg.side == LegSide::A);
-        if *side_a_is_bought.get_or_insert(a_is_bought) != a_is_bought {
-            return None;
-        }
-        let possible = delta.abs() / leg.ratio;
-        count = Some(count.map_or(possible, |c| c.min(possible)));
-    }
-    count
 }
 
 #[cfg(test)]
@@ -252,12 +215,12 @@ mod tests {
     fn one(commodities: &[Commodity], positions: &[(&ContractRisk, i64)]) -> Span {
         let positions: Vec<Position<'_>> =
             positions.iter().map(|(risk, units)| Position { risk, units: Decimal::from(*units) }).collect();
-        let mut out = span(commodities, &[], &positions);
+        let mut out = span(commodities, &positions);
         assert_eq!(out.len(), 1);
         out.remove(0)
     }
 
-    use crate::domain::risk_file::SpreadLeg;
+    use crate::domain::risk_file::{LegSide, SpreadLeg};
 
     #[test]
     fn r1_a_future_needs_its_largest_loss_whichever_way_it_was_traded() {
@@ -339,25 +302,16 @@ mod tests {
     }
 
     #[test]
-    fn r1_commodities_that_move_together_get_a_part_of_their_price_risk_back() {
+    fn r1_each_commodity_stands_for_itself() {
         let (big, small) = (future(0, JAN, dec!(90)), future(1, JAN, dec!(30)));
-        let leg = |commodity, side, ratio| CommodityLeg { commodity, side, ratio };
-        let spread = CommoditySpread {
-            legs: vec![leg(0, LegSide::A, dec!(1)), leg(1, LegSide::B, dec!(3))],
-            credit: dec!(0.75),
-        };
-        let rules = [commodity(vec![]), commodity(vec![])];
-        let of = |a: i64, b: i64| {
-            let positions = [(&big, a), (&small, b)].map(|(risk, n)| Position { risk, units: Decimal::from(n) });
-            span(&rules, std::slice::from_ref(&spread), &positions)
-        };
-        // 10 bought against 60 sold: 10 spreads take all of the first and half of the second
-        let out = of(10, -60);
-        assert_eq!((out[0].commodity_credit, out[1].commodity_credit), (dec!(675), dec!(675)));
-        assert_eq!((out[0].margin, out[1].margin), (dec!(225), dec!(1125)));
-        assert!(of(10, 60).iter().all(|s| s.commodity_credit.is_zero()), "both bought: nothing offsets");
-        assert!(of(10, 0).iter().all(|s| s.commodity_credit.is_zero()));
+        let positions = [(&big, 10), (&small, -30)].map(|(risk, n)| Position { risk, units: Decimal::from(n) });
+        let out = span(&[commodity(vec![]), commodity(vec![])], &positions);
+        assert_eq!((out[0].margin, out[1].margin), (dec!(900), dec!(900)));
     }
 
-    use crate::domain::risk_file::CommodityLeg;
+    #[test]
+    fn r1_the_parts_are_in_whole_rupees() {
+        let risk = future(0, JAN, dec!(90.5));
+        assert_eq!(one(&[commodity(vec![])], &[(&risk, 1)]).margin, dec!(91));
+    }
 }

@@ -13,3 +13,10 @@ K-4 | Logs do not yet follow section 8 of the standard: times are India time and
       several programs is hard | the status page shows the state of each part | Q-3
 K-5 | Nothing proposes updates of libraries by itself (standard 7.4) | an old library is noticed only when a fault in it is
       known and somebody pushes | cargo deny on every push | Q-4
+K-40 | MCX's SPAN file has credits for positions in related commodities. They are not given | the margin of a client with
+      such positions is higher than the exchange's | none; the reader and rule can be added once a margin statement of the
+      exchange shows how it gives them | agent, needs Q-40
+K-41 | The names of BSE's indices in the file of its clearing corporation have not been seen in a real file | if they differ
+      from the names of the contracts, their margin is shown as incomplete | none | Q-40
+K-42 | Cash rates come from NSE's list. A share that only BSE lists has none | the margin of a client who holds one is shown
+      as incomplete and names the share | none; needs BSE's list | agent

@@ -12,9 +12,7 @@ use reference::{Identity, Side};
 use rust_decimal::Decimal;
 
 use super::xml::{Node, walk};
-use crate::domain::risk_file::{
-    Commodity, CommodityLeg, CommoditySpread, ContractRisk, LegSide, MonthSpread, RiskFile, SCENARIOS, SpreadLeg,
-};
+use crate::domain::risk_file::{Commodity, ContractRisk, LegSide, MonthSpread, RiskFile, SCENARIOS, SpreadLeg};
 
 const HOME_CURRENCY: &str = "INR";
 
@@ -58,9 +56,7 @@ impl Kind {
 
 pub fn read(bytes: &[u8]) -> Result<SpanFile, FileProblem> {
     let mut parts = Parts::default();
-    let is_wanted = |name: &str| {
-        Kind::of_portfolio(name).is_some() || matches!(name, "ccDef" | "interSpreads" | "curConv" | "date")
-    };
+    let is_wanted = |name: &str| Kind::of_portfolio(name).is_some() || matches!(name, "ccDef" | "curConv" | "date");
     walk(bytes, is_wanted, |node, line| parts.add(&node, line))?;
     parts.finish()
 }
@@ -87,7 +83,6 @@ struct Parts {
     contracts: Vec<Draft>,
     commodities: Vec<Commodity>,
     portfolios: HashMap<(Kind, String), usize>,
-    commodity_spreads: Vec<Node>,
     /// Rupees for one unit of a currency.
     currencies: HashMap<String, Decimal>,
     bad: Refused,
@@ -103,7 +98,6 @@ impl Parts {
                 Ok(()) => {}
                 Err(reason) => self.bad.add(reason, line),
             },
-            ("interSpreads", _) => self.commodity_spreads.extend(node.all("dSpread").map(copy)),
             ("curConv", _) if node.text_of("toCur").is_none_or(|to| to == HOME_CURRENCY) => {
                 if let (Some(from), Ok(rate)) = (node.text_of("fromCur"), number(node, "factor", "a currency rate")) {
                     self.currencies.insert(from.to_string(), rate);
@@ -233,16 +227,7 @@ impl Parts {
                 Err(reason) => self.bad.add(reason, line),
             }
         }
-        let places: HashMap<&str, usize> =
-            self.commodities.iter().enumerate().map(|(at, c)| (c.code.as_str(), at)).collect();
-        let mut commodity_spreads = Vec::new();
-        for node in &self.commodity_spreads {
-            match commodity_spread(node, &places) {
-                Ok(spread) => commodity_spreads.extend(spread),
-                Err(reason) => self.bad.add(reason, 0),
-            }
-        }
-        let file = RiskFile { date: self.date, commodities: self.commodities, commodity_spreads, contracts };
+        let file = RiskFile { date: self.date, commodities: self.commodities, contracts };
         Ok(SpanFile { file, bad: self.bad })
     }
 
@@ -318,22 +303,6 @@ fn month_spread(node: &Node, tiers: &HashMap<&str, (Date, Date)>, rate: Decimal)
     Ok(MonthSpread { legs: [leg(first)?, leg(second)?], charge: number(charge, "val", "a spread charge")? * rate })
 }
 
-/// `None` for an empty entry, which files without such spreads have.
-fn commodity_spread(node: &Node, places: &HashMap<&str, usize>) -> Result<Option<CommoditySpread>, String> {
-    let legs: Vec<&Node> = node.children.iter().filter(|c| matches!(c.name.as_str(), "pLeg" | "tLeg")).collect();
-    if legs.is_empty() {
-        return Ok(None);
-    }
-    let legs = legs.into_iter().map(|leg| {
-        let commodity = leg.text_of("cc").and_then(|code| places.get(code));
-        let commodity = *commodity.ok_or("a spread names a commodity that is not in the file")?;
-        Ok(CommodityLeg { commodity, side: side(leg)?, ratio: ratio(leg)? })
-    });
-    let legs = legs.collect::<Result<Vec<_>, String>>()?;
-    let rate = node.first("rate").ok_or("a spread between commodities has no credit")?;
-    Ok(Some(CommoditySpread { legs, credit: number(rate, "val", "a spread credit")? }))
-}
-
 fn side(leg: &Node) -> Result<LegSide, String> {
     match leg.text_of("rs") {
         Some("A") => Ok(LegSide::A),
@@ -351,10 +320,6 @@ fn currency_rate(rates: &HashMap<String, Decimal>, currency: Option<&str>) -> Re
         None | Some(HOME_CURRENCY) => Ok(Decimal::ONE),
         Some(other) => rates.get(other).copied().ok_or_else(|| format!("the file has no rate for {other}")),
     }
-}
-
-fn copy(node: &Node) -> Node {
-    Node { name: node.name.clone(), text: node.text.clone(), children: node.children.iter().map(copy).collect() }
 }
 
 fn decimal(text: &str) -> Option<Decimal> {
@@ -463,7 +428,6 @@ mod tests {
         let feb = date(2027, 2, 25);
         assert_eq!((spread.legs[0].from, spread.legs[0].side), (JAN, LegSide::A));
         assert_eq!((spread.legs[1].from, spread.legs[1].to, spread.legs[1].side), (feb, feb, LegSide::B));
-        assert!(read.file.commodity_spreads.is_empty(), "the entry is there but has no legs");
     }
 
     #[test]
@@ -482,9 +446,9 @@ mod tests {
         assert!(matches!(read(b"<spanFile><date>20270104</date></spanFile>"), Err(FileProblem::Unreadable(_))));
     }
 
-    /// MCX groups expiries by month, has options on futures, and spreads between commodities.
+    /// MCX groups expiries by month and has options on futures. Its spreads between commodities are left out.
     #[test]
-    fn a_file_with_groups_of_expiries_and_spreads_between_commodities_is_read() {
+    fn a_file_with_groups_of_expiries_and_options_on_futures_is_read() {
         let (big, small) = (losses(100), losses(10));
         let future = |id: i64, code: &str, losses: &str| {
             format!(
@@ -521,8 +485,6 @@ mod tests {
         let leg = &big.spreads[0].legs[0];
         assert_eq!((leg.from, leg.to), (date(2027, 1, 1), date(2027, 2, 28)));
         assert_eq!(big.short_option_minimum, dec!(25));
-        let spread = &read.file.commodity_spreads[0];
-        assert_eq!((spread.credit, spread.legs[1].commodity, spread.legs[1].ratio), (dec!(0.75), 1, dec!(10)));
     }
 
     #[test]

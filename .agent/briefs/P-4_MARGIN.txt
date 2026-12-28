@@ -1,6 +1,6 @@
 FEATURE BRIEF: PHASE 4, MARGIN
-Tracker id: P-4 | Risk level: R3 | Size: large | Put to the owner on 2026-12-28 with ten choices. The owner allowed work to
-go on with the recommended choices while away; an answer that differs is brought in before the merge.
+Tracker id: P-4 | Risk level: R3 | Size: large | Approved by the owner on 2026-12-28 (Q-45). R3, R8, R9, R13 and R15 follow
+the answers to Q-41 to Q-44 of the same day.
 
 WHAT THE USER GETS
 The margin each client needs, live, from the exchanges' own margin files.
@@ -27,10 +27,10 @@ R6  Index options sold pay 2 % more on their expiry day.
 R7  MCX adds its additional, special and tender margins, by bought or sold side. Its delivery period margin is shown apart.
 
 RULES: SHARES AND DELIVERY
-R8  Cash margin is what the client bought less what they sold today in a share, times its price, times the exchange's rate
-    (VaR, extreme loss and ad hoc). Shares carried in from the day before count as paid for.
-R9  Bought stock options that are in the money pay delivery margin on the four trading days before expiry: 10, 25, 45 and
-    70 % of the share's cash margin. It counts in the total.
+R8  Cash margin is the client's whole open position in a share, carried in or traded today, times its price, times the
+    exchange's rate (VaR, extreme loss and ad hoc).
+R9  Bought stock options that are in the money pay delivery margin from five trading days before expiry: 25, 20, 40, 60 and
+    80 % of the share's cash margin, and 100 % on the expiry day. It is shown apart and does not count in the total.
 
 RULES: ACCOUNTS AND PEAKS
 R10 A broker account's margin is calculated on its clients' quantities netted per contract.
@@ -38,14 +38,16 @@ R11 Cross margin sets index futures against the full basket of their stocks, and
     is switched on per broker account, is never below zero, never uses options, and ends on the first expiry day.
 R12 The peak is the highest margin since the start of the day, taken once a second, with its time. A new trade never starts
     it again. A corrected opening position does.
-R13 Margins are also kept at four random times in each exchange's trading hours, and at the close.
+R13 Margins are also kept at four random times in the day's trading hours, for MCX at three more in the evening, and at
+    each close.
 R14 Every figure names the margin file it was calculated with.
 R15 The live margin uses the newest SPAN file. The peak and the end-of-day requirement use the day's first file.
 
 WHEN SOMETHING GOES WRONG
 E1  No SPAN file for today: the last file of the day before is used, and every margin of that segment is marked as old.
 E2  A SPAN file is damaged or for another date: refused, with the reason. The file in use stays.
-E3  A contract is not in the SPAN file: the client's margin is incomplete and names the contract.
+E3  A contract is not in the SPAN file: the client's margin is incomplete and names the contract. The file made after the
+    close leaves out what expired that day: such a contract is over, needs no margin and is not missing.
 E4  A share has no rate or no price: the same, with the share's name. A missing figure never counts as zero.
 E5  An opening position file or a trade source is missing: the margin is shown and marked as incomplete.
 E6  The calculation program restarts: peaks go on from the saved copy. A sample missed while it was down is marked missed.
