@@ -5,8 +5,8 @@ Docker containers on a Linux server.
 
 ## Where it stands
 
-Phases 1 to 6 of 8 are built or being built: the day snapshot, live prices with Greeks, trades with positions and MTM, and
-margins, limits with alerts. Of the screens there are sign-in, users, the audit log and health; the others follow, then the
+Phases 1 to 6 of 8 are built or being built: the day snapshot, live prices with Greeks, trades with positions and MTM,
+margins, and limits with alerts. Of the screens there are sign-in, users, the audit log and health; the others follow, then the
 end of the day and the switch-over. Until then most results are seen through commands.
 
 Everything is tested with made-up files and packets. A real trading day, real exchange lines and the Linux server itself are
