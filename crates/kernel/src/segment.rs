@@ -8,11 +8,23 @@ pub enum Exchange {
     Mcx,
 }
 
+impl Exchange {
+    /// Used in files and the database, and it is also what users call the exchange.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Nse => "NSE",
+            Self::Bse => "BSE",
+            Self::Mcx => "MCX",
+        }
+    }
+}
+
 /// A part of an exchange with its own contracts, prices and hours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Segment {
     NseCash,
     NseFo,
+    NseCurrency,
     BseCash,
     BseFo,
     Mcx,
@@ -23,13 +35,15 @@ pub enum Segment {
 pub struct UnknownSegment(String);
 
 impl Segment {
-    pub const ALL: [Segment; 5] = [Self::NseCash, Self::NseFo, Self::BseCash, Self::BseFo, Self::Mcx];
+    pub const ALL: [Segment; 6] =
+        [Self::NseCash, Self::NseFo, Self::NseCurrency, Self::BseCash, Self::BseFo, Self::Mcx];
 
     /// The short code used in settings, files and the database.
     pub fn code(self) -> &'static str {
         match self {
             Self::NseCash => "NSECM",
             Self::NseFo => "NSEFO",
+            Self::NseCurrency => "NSECD",
             Self::BseCash => "BSECM",
             Self::BseFo => "BSEFO",
             Self::Mcx => "MCX",
@@ -40,6 +54,7 @@ impl Segment {
         match self {
             Self::NseCash => "NSE cash",
             Self::NseFo => "NSE F&O",
+            Self::NseCurrency => "NSE currency",
             Self::BseCash => "BSE cash",
             Self::BseFo => "BSE F&O",
             Self::Mcx => "MCX",
@@ -48,7 +63,7 @@ impl Segment {
 
     pub fn exchange(self) -> Exchange {
         match self {
-            Self::NseCash | Self::NseFo => Exchange::Nse,
+            Self::NseCash | Self::NseFo | Self::NseCurrency => Exchange::Nse,
             Self::BseCash | Self::BseFo => Exchange::Bse,
             Self::Mcx => Exchange::Mcx,
         }

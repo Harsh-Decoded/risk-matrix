@@ -1,0 +1,135 @@
+# Everything on one Linux server. Start with infra/setup.sh, then: docker compose up -d --build
+#
+# The containers talk to each other through local sockets in shared volumes, so none of them opens a network port for
+# another. Only the web page is published, and only to this server until sign-in and HTTPS exist (phase 6).
+name: app
+
+x-program: &program
+  image: app:${APP_TAG:-local}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
+  logging: &logging
+    driver: local
+    options: { max-size: 20m, max-file: "10" }
+
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 3
+  start_period: 30s
+  start_interval: 1s
+
+services:
+  db:
+    image: postgres:18.7-trixie
+    restart: unless-stopped
+    network_mode: none
+    command: ["postgres", "-c", "listen_addresses=", "-c", "timezone=Asia/Kolkata", "-c", "log_timezone=Asia/Kolkata"]
+    environment:
+      POSTGRES_USER: app_owner
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+      # the image trusts every local connection by default, and all of ours are local
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256
+    secrets: [db_owner_password]
+    volumes:
+      - db-data:/var/lib/postgresql
+      - db-socket:/var/run/postgresql
+    shm_size: 256m
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+    logging: *logging
+    healthcheck:
+      <<: *healthcheck
+      # while the image sets up an empty database it runs a temporary server, which must not count as ready
+      test: ["CMD-SHELL", "grep -qx postgres /proc/1/comm && pg_isready -q -U app_owner -d app"]
+
+  migrate:
+    <<: *program
+    build: { context: .., dockerfile: infra/Dockerfile }
+    command: ["migrate"]
+    restart: "no"
+    network_mode: none
+    environment:
+      APP_LOG_JSON: ${APP_LOG_JSON:-false}
+    secrets: [db_owner_password, db_app_password]
+    volumes:
+      - db-socket:/run/postgresql
+    depends_on:
+      db: { condition: service_healthy }
+
+  core:
+    <<: *program
+    command: ["core"]
+    # exchange multicast does not reach a container on Docker's own network
+    network_mode: host
+    environment:
+      APP_LOG_JSON: ${APP_LOG_JSON:-false}
+      APP_FEED_NSECM: ${APP_FEED_NSECM:-}
+      APP_FEED_NSEFO: ${APP_FEED_NSEFO:-}
+      APP_FEED_NSECD: ${APP_FEED_NSECD:-}
+      APP_FEED_BSECM: ${APP_FEED_BSECM:-}
+      APP_FEED_BSEFO: ${APP_FEED_BSEFO:-}
+      APP_FEED_MCX: ${APP_FEED_MCX:-}
+    secrets: [db_app_password]
+    volumes:
+      - db-socket:/run/postgresql
+      - program-socket:/run/app
+      - core-state:/state
+      - files:/files:ro
+    depends_on: &after-migrate
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "app", "healthy", "core"]
+
+  intake:
+    <<: *program
+    command: ["intake"]
+    environment:
+      APP_LOG_JSON: ${APP_LOG_JSON:-false}
+      APP_FOLDERS: ${APP_FOLDERS:-}
+    secrets: [db_app_password]
+    volumes:
+      - db-socket:/run/postgresql
+      - program-socket:/run/app
+      - files:/files
+      - type: bind
+        source: ${APP_SHARES_DIR:-./shares}
+        target: /shares
+        read_only: true
+        # a share that this server connects later appears in the container too
+        bind: { propagation: "${APP_SHARES_PROPAGATION:-rslave}" }
+    depends_on: *after-migrate
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "app", "healthy", "intake"]
+
+  web:
+    <<: *program
+    command: ["web"]
+    environment:
+      APP_LOG_JSON: ${APP_LOG_JSON:-false}
+    ports: ["127.0.0.1:${APP_WEB_PORT:-8080}:8080"]
+    secrets: [db_app_password]
+    volumes:
+      - db-socket:/run/postgresql
+      - program-socket:/run/app
+    depends_on: *after-migrate
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "app", "healthy", "web"]
+
+secrets:
+  db_owner_password: { file: "${APP_SECRETS_DIR:-./secrets}/db_owner_password" }
+  db_app_password: { file: "${APP_SECRETS_DIR:-./secrets}/db_app_password" }
+
+volumes:
+  db-data:
+  db-socket:
+  program-socket:
+  core-state:
+  files:

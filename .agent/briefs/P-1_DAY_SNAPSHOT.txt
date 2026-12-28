@@ -1,0 +1,80 @@
+FEATURE BRIEF: PHASE 1, THE DAY SNAPSHOT
+Tracker id: P-1 | Risk level: R3 | Size: large | Approved by the owner on 2026-12-28, with its seven choices (decision 0007)
+
+WHAT THE USER GETS
+One command loads a trading day for six segments: NSE cash, NSE F&O, NSE currency, BSE cash, BSE F&O and MCX. Later phases
+(prices, positions, margin, limits) read from what it builds.
+- Every contract has a permanent number that never changes, even when the exchange gives it a new token.
+- A result shows, for each file, how many lines were loaded, how many were left out and why, and what is missing.
+- The calculation program holds the finished day in memory and swaps to a newer one in a single step. The existing status
+  page shows its state.
+
+HOW IT IS USED
+1. Put the day's files in one folder named by the date, such as day-files/2026-12-29, as the exchange publishes them,
+   zipped or not.
+2. Run: load-day 2026-12-29
+3. Read the result it prints.
+4. Run it again at any time. Files that have not changed are skipped.
+
+RULES: TRADING DAY
+R1  Each segment has its own day. MCX can be closed for only the morning or only the evening.
+R2  Weekends are closed. Weekdays are open unless the exchange's holiday list says otherwise.
+R3  Contract files belong to the day itself. Closing prices belong to the previous trading day of that segment.
+
+RULES: CONTRACTS
+R4  A contract is recognised by what it is: segment, name, expiry, strike, call or put. A token identifies a contract only on
+    its own day.
+R5  When a lot size, tick size or token changes, the old values are kept with the last day they applied.
+R6  A share that is renamed keeps its number if its ISIN and token stay the same.
+R7  One underlying joins all its contracts across exchanges, matched by ISIN.
+R8  Prices, strikes and lots are converted once, while loading, so that later calculations treat all segments alike.
+R9  A contract that leaves the file is marked as ended. It is not deleted.
+
+RULES: CLOSING PRICES
+R10 Kept per contract and day: close, previous close, settlement price, underlying price, open interest. Index closing
+    values are kept too.
+R11 A price that is missing stays missing. It is never stored as zero.
+
+RULES: CLIENTS
+R12 A client has a code, a name, a status (open, pending, closed), one or more trade IDs, and either their own PAN or a
+    parent broker account, never both.
+R13 A PAN and a trade ID each belong to one client or broker account only.
+R14 PANs are never written to logs. Messages show only the last four characters.
+
+WHEN SOMETHING GOES WRONG
+E1  A contract file is missing: that segment is "not ready". All others load as normal.
+E2  A closing price file is missing: the segment is "ready with gaps", and its contracts show no closing price.
+E3  A file is for another date: refused, and the message names both dates.
+E4  MCX's contract file, which carries no date, is the same as an earlier day's: loads with a warning that it may be old.
+E5  A few lines cannot be read: the rest loads, and the result gives the number of bad lines and the reason for each kind.
+E6  Fewer than half the lines of the last file, or more than 1 line in 100 unreadable: refused, and the earlier data stays
+    in use. A switch on the command accepts the file anyway.
+E7  A corrected file: loading again replaces the old data in one step.
+E8  The server stops in the middle of a load: nothing of the unfinished file is kept.
+E9  The holiday list for the year is not loaded: weekdays count as open, with a warning on every load.
+E10 Two clients have the same PAN or trade ID: the client list is refused, and the message names both client codes.
+
+OUT OF SCOPE
+Downloads and the schedule (phase 7); live prices and trading hours (phase 2); opening positions and trades (phase 3); all
+pages (phase 6); moving positions when a company action changes strikes and lots (phase 7); clearing out old data; client
+funds (the phase that reads them); collateral, T1, T2 and early pay-in (decision 0005).
+
+TECHNICAL IMPACT
+New modules reference and day-cycle, a new command of the program, twelve tables, four libraries (decision 0008).
+  reference: market_calendar, trading_day, underlying, contract, contract_version, daily_close, index_close, client,
+             client_trade_id, broker_account, data_version
+  day_cycle: input_file
+
+ACCEPTANCE
+A1  One real day's files load for all six segments. For each file, lines loaded plus lines left out equal the lines in the
+    file, counted separately.
+A2  Loading the same day again changes nothing. A corrected file changes only what it corrects.
+A3  A contract whose token or lot changes overnight keeps its permanent number.
+A4  E1 to E10 behave as written.
+A5  Stopping the load at any point leaves the previous data complete.
+A6  A full day loads in under two minutes, and the calculation program has it in memory within five seconds after that.
+A7  Neither the product's name nor real client data appears in the code or the tests.
+
+TESTS
+A test for every rule, named after it, with small made-up files in each exchange's format. Tests against a real PostgreSQL
+for loading twice, correcting and stopping halfway. One real day, when the owner has supplied the files (Q-1).

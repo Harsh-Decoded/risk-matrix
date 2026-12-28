@@ -1,0 +1,26 @@
+OPEN QUESTIONS
+Updated: 2026-12-28
+Q-ID | ASKED | QUESTION | OPTIONS (recommended first) | STATUS | ANSWER | ANSWERED | DECISION
+
+OPEN
+Q-1  | 2026-12-28 | One real trading day's exchange files, as downloaded | - | open, blocks P-1.7; the download sites
+       cannot be reached from the agent's machine | - | - | -
+Q-2  | 2026-12-28 | How long must trades, margins, alerts and the audit record be kept by law? | - | open, needed before the
+       clean-up job of phase 7 | kept until answered | - | 0004
+Q-3  | not yet | How are logs written, kept and read (standard 8.0)? | a proposal comes with the brief of phase 2 | to be
+       asked | - | - | -
+Q-4  | not yet | May a bot open a pull request each week for newer libraries (standard 7.4)? | yes; no, by hand | to be asked
+       with the brief of phase 2; first check that it works with SHA-256 commit ids | - | - | -
+
+ANSWERED
+Q-5  | 2026-12-28 | Keep this repository public? | - | answered | keep it public | 2026-12-28 | 0003
+Q-6  | 2026-12-28 | Import clients, limits, rules and users once from the system in use today? | one import; enter them again |
+       answered | enter them again | 2026-12-28 | 0001
+Q-7  | 2026-12-28 | Keep old data for ever, or only as long as it is needed? | as long as needed; for ever | answered | as long
+       as needed | 2026-12-28 | 0004
+Q-8  | 2026-12-28 | Leave out collateral, T1, T2 and early pay-in files? | leave out; carry over | answered | leave out |
+       2026-12-28 | 0005
+Q-9  | 2026-12-28 | Leave NSE currency out until it is traded? | leave out; include from the start | answered | include from
+       the start | 2026-12-28 | 0006
+Q-10 | 2026-12-28 | Approve the brief of phase 1 and its seven choices? | approve; change | answered | approved | 2026-12-28 |
+       0007, 0008

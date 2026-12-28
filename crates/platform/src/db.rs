@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rmx_kernel::{Check, State};
+use kernel::{Check, State};
 use sqlx::migrate::Migrator;
 pub use sqlx::postgres::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -13,9 +13,9 @@ use sqlx::{AssertSqlSafe, Connection, PgConnection};
 
 static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 
-const DATABASE: &str = "riskmatrix";
-const OWNER: &str = "rmx_owner";
-const APP: &str = "rmx_app";
+const DATABASE: &str = "app";
+const OWNER: &str = "app_owner";
+const APP: &str = "app";
 
 pub struct Login {
     options: PgConnectOptions,
@@ -42,7 +42,7 @@ fn login(host: &str, user: &str, password_file: &Path) -> Result<Login> {
         .username(user)
         .password(&password)
         .database(DATABASE)
-        .application_name("riskmatrix");
+        .application_name("app");
     Ok(Login { options, password })
 }
 

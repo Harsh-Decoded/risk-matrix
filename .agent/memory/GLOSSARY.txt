@@ -1,0 +1,16 @@
+GLOSSARY
+Updated: 2026-12-28
+
+Segment           A part of an exchange with its own contracts, prices and hours: NSE cash, NSE F&O, NSE currency, BSE cash,
+                  BSE F&O, MCX.
+Trading day       One date of one segment. Holidays differ between segments.
+Contract          Anything that can be traded in a segment: a share, a future or an option.
+Token             The exchange's number for a contract. It identifies a contract only on its own day.
+Contract number   Our own permanent number for a contract.
+Underlying        What a contract depends on: an index, a share, a commodity or a currency pair. It belongs to no exchange.
+Contract file     The exchange's list of contracts for a day (contract master).
+Closing prices    The exchange's file of closing and settlement prices of a day (bhavcopy).
+Broker account    An account that groups clients under a parent broker or the firm's own account.
+Trade ID          The code under which a client's trades arrive.
+PAN               The Indian tax number of a person or company. Personal data.
+BOD, EOD          Beginning of day, end of day.

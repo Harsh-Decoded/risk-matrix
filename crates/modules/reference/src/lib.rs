@@ -1,0 +1,16 @@
+//! Reference module: which days a segment trades on, which contracts exist, what they closed at, and who the clients
+//! are.
+//!
+//! The functions that store take a connection with an open transaction, so that the caller can store its own record of
+//! a file in the same step.
+
+mod adapters;
+mod domain;
+
+pub use adapters::*;
+pub use domain::calendar::{Calendar, Closure, Holiday};
+pub use domain::client::{BrokerAccount, Client, ClientStatus, Pan};
+pub use domain::closing::{ClosingLine, ClosingPrices, IndexLine};
+pub use domain::contract::{ContractLine, Identity, Side, Terms, UnderlyingKind, UnderlyingName};
+pub use domain::snapshot::{Contract, DayState, SegmentDay, Snapshot, in_words};
+pub use domain::underlyings::Underlying;

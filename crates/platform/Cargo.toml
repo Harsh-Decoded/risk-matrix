@@ -1,5 +1,5 @@
 [package]
-name = "rmx-platform"
+name = "platform"
 description = "What every program needs to run in a container: settings, logs, clean stop, database, folders, watchdog"
 version.workspace = true
 edition.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-rmx-kernel.workspace = true
+kernel.workspace = true
 anyhow.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true

@@ -1,43 +1,57 @@
-# RiskMatrix
+# Broker risk management
 
-Broker risk management for Indian markets (NSE, BSE, MCX): live positions, margins and limits. It is a rewrite of
-PrimeRMS as one Rust program that runs in Docker containers on a Linux server.
+Live positions, margins and limits for a broker on the Indian markets (NSE, BSE, MCX): one Rust program that runs in
+Docker containers on a Linux server.
 
 ## Where it stands
 
-Phase 0 of 8, the foundation. All containers start, watch each other and recover from faults. The price receivers join
-the exchange feeds and count what arrives; they do not read prices yet.
+Phase 1 of 8, the day snapshot. One command loads a trading day for six segments: contracts, closing prices, holidays
+and clients. Core holds the finished day in memory. It is tested with made-up files only; a real day follows.
 
-Not done yet, because it needs the Linux server:
-
-- receiving real prices from NSE, BSE and MCX
-- recording PrimeRMS's inputs and results on real trading days, which later phases are compared with
+All containers start, watch each other and recover from faults. The price receivers join the exchange feeds and count
+what arrives; they do not read prices yet. Receiving real prices from NSE, BSE and MCX is not tried yet, because it
+needs the Linux server.
 
 ## Start it
 
 On a Linux machine with Docker:
 
 ```sh
-deploy/setup.sh                 # creates deploy/.env and the passwords
-$EDITOR deploy/.env             # feeds and folders; empty is fine for a first look
-cd deploy
+infra/setup.sh                 # creates infra/.env and the passwords
+$EDITOR infra/.env             # feeds and folders; empty is fine for a first look
+cd infra
 docker compose up -d --build
-docker compose exec web riskmatrix status
+docker compose exec web app status
 ```
 
-The status page is on <http://127.0.0.1:8080>. Preparing a real server: [docs/server.md](docs/server.md).
+The status page is on <http://127.0.0.1:8080>. Next: [loading a trading day](docs/runbooks/loading-a-day.md) and
+[preparing a real server](docs/runbooks/server.md).
 
 ## Work on it
 
 ```sh
-scripts/check.sh                # format, lints, tests, module rules
-docker build -f deploy/Dockerfile -t riskmatrix:local . && scripts/smoke.sh
+git config core.hooksPath scripts/hooks   # once: checks format and lints before each commit
+scripts/check.sh                # format, lints, tests, module rules; needs Docker for a test database
+docker build -f infra/Dockerfile -t app:local . && scripts/smoke.sh
 ```
 
 `smoke.sh` starts every container with test packets in place of the exchange lines, then stops the database, crashes
 core, mistypes a setting and so on, and checks what happens.
 
-How the code is divided and which rules the build enforces: [docs/architecture.md](docs/architecture.md).
+What is in which folder, how the code is divided and which rules the build enforces:
+[docs/architecture.md](docs/architecture.md). Why it is so: [docs/decisions](docs/decisions). Every setting is explained
+in [infra/.env.example](infra/.env.example).
+
+Rules, open tasks and questions are in [.agent](.agent/README.txt). Read them before changing anything.
 
 **This repository is public.** Passwords, client data, office addresses and exchange line addresses belong in
-`deploy/.env` and `deploy/secrets` on the server, which git ignores.
+`infra/.env` and `infra/secrets` on the server, which git ignores.
+
+## Give it another name
+
+Change `brand/name.txt`. The name users see comes from there. Everything else has neutral names, such as the program
+`app` and its `APP_` settings, and `scripts/check.sh` fails when the product's name appears anywhere else.
+
+## Licence
+
+Anyone can read this code, but it is not open source: all rights reserved, see [LICENSE](LICENSE).

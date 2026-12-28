@@ -1,0 +1,106 @@
+//! What contracts and indices closed at.
+
+use jiff::civil::Date;
+use kernel::{Exchange, Segment};
+use sqlx::PgConnection;
+
+use super::StoreError;
+use super::contracts::read_known;
+use crate::domain::changes::{Named, recognise};
+use crate::domain::closing::{ClosingLine, IndexLine};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClosesStored {
+    pub stored: usize,
+    /// Lines for contracts that no contract file has named.
+    pub unknown: usize,
+}
+
+/// Replaces the closing prices of `date`.
+pub async fn store_closing_prices(
+    db: &mut PgConnection,
+    segment: Segment,
+    date: Date,
+    lines: &[ClosingLine],
+) -> Result<ClosesStored, StoreError> {
+    let stored = read_known(db, segment, date).await?;
+    let named: Vec<Named> =
+        lines.iter().map(|l| Named { identity: &l.identity, token: l.token, isin: l.isin.as_deref() }).collect();
+    let found: Vec<(i64, &ClosingLine)> = recognise(&stored.known, &named)
+        .into_iter()
+        .zip(lines)
+        .filter_map(|(at, line)| Some((stored.known[at?].id, line)))
+        .collect();
+    sqlx::query(
+        "DELETE FROM reference.daily_close d USING reference.contract c
+         WHERE d.trade_date = $2::date AND c.id = d.contract_id AND c.segment = $1::reference.segment",
+    )
+    .bind(segment.code())
+    .bind(date.to_string())
+    .execute(&mut *db)
+    .await?;
+    let prices = || found.iter().map(|(_, line)| &line.prices);
+    sqlx::query(
+        "INSERT INTO reference.daily_close
+             (trade_date, contract_id, close, previous_close, settlement, underlying_price, open_interest)
+         SELECT $1::date, n.*
+         FROM unnest($2::bigint[], $3::numeric[], $4::numeric[], $5::numeric[], $6::numeric[], $7::bigint[]) n",
+    )
+    .bind(date.to_string())
+    .bind(found.iter().map(|(id, _)| *id).collect::<Vec<_>>())
+    .bind(prices().map(|p| p.close).collect::<Vec<_>>())
+    .bind(prices().map(|p| p.previous_close).collect::<Vec<_>>())
+    .bind(prices().map(|p| p.settlement).collect::<Vec<_>>())
+    .bind(prices().map(|p| p.underlying).collect::<Vec<_>>())
+    .bind(prices().map(|p| p.open_interest).collect::<Vec<_>>())
+    .execute(&mut *db)
+    .await?;
+    Ok(ClosesStored { stored: found.len(), unknown: lines.len() - found.len() })
+}
+
+/// Replaces the closing values of an exchange's indices on `date`.
+pub async fn store_index_closes(
+    db: &mut PgConnection,
+    exchange: Exchange,
+    date: Date,
+    lines: &[IndexLine],
+) -> Result<(), StoreError> {
+    sqlx::query("DELETE FROM reference.index_close WHERE trade_date = $1::date AND exchange = $2::reference.exchange")
+        .bind(date.to_string())
+        .bind(exchange.code())
+        .execute(&mut *db)
+        .await?;
+    sqlx::query(
+        "INSERT INTO reference.index_close (trade_date, exchange, name, close)
+         SELECT $1::date, $2::reference.exchange, n.* FROM unnest($3::text[], $4::numeric[]) n",
+    )
+    .bind(date.to_string())
+    .bind(exchange.code())
+    .bind(lines.iter().map(|l| l.name.as_str()).collect::<Vec<_>>())
+    .bind(lines.iter().map(|l| l.close).collect::<Vec<_>>())
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
+pub async fn has_closing_prices(db: &mut PgConnection, segment: Segment, date: Date) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM reference.daily_close d JOIN reference.contract c ON c.id = d.contract_id
+                        WHERE d.trade_date = $2::date AND c.segment = $1::reference.segment)",
+    )
+    .bind(segment.code())
+    .bind(date.to_string())
+    .fetch_one(db)
+    .await
+}
+
+pub async fn has_index_closes(db: &mut PgConnection, exchange: Exchange, date: Date) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM reference.index_close
+                        WHERE trade_date = $1::date AND exchange = $2::reference.exchange)",
+    )
+    .bind(date.to_string())
+    .bind(exchange.code())
+    .fetch_one(db)
+    .await
+}

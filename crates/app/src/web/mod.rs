@@ -11,8 +11,8 @@ use axum::Router;
 use axum::extract::State;
 use axum::response::Html;
 use axum::routing::get;
-use rmx_platform::board::Board;
-use rmx_platform::stop::Stop;
+use platform::board::Board;
+use platform::stop::Stop;
 use tokio::net::TcpListener;
 
 use crate::node::{self, Role};

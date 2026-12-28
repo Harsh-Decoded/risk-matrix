@@ -3,5 +3,6 @@
 !Cargo.lock
 !rust-toolchain.toml
 !crates
+!brand
 !migrations
 **/target

@@ -1,0 +1,22 @@
+DECISION 0001: A separate system
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+The system shares nothing with the one the broker uses today: no data, database, settings or compatibility. Clients,
+limits, rules and users are entered again. Results are checked against the exchanges' own files and worked examples.
+
+OPTIONS CONSIDERED:
+One import of clients, limits, rules and users from the system in use today (recommended at the time); enter them
+again; keep both systems compatible.
+
+WHY:
+The owner asked for a completely different system. What is given up is a side-by-side check of margin and profit against
+a system already in use.
+
+CONSEQUENCES:
+Clients come from a CSV list until the client page exists. The switch-over needs time to enter limits and users.
+
+REVISIT WHEN:
+A calculation cannot be checked in any other way.

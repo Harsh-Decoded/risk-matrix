@@ -1,0 +1,19 @@
+DECISION 0005: No collateral, T1, T2 or early pay-in
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+These files and their calculations are left out.
+
+OPTIONS CONSIDERED:
+Leave them out (recommended); carry them over.
+
+WHY:
+The owner's choice: they are not used.
+
+CONSEQUENCES:
+The cash margin can be higher than the exchange's for clients who sell shares they already own.
+
+REVISIT WHEN:
+Collateral is to count toward a client's margin.

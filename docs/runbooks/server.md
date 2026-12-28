@@ -1,0 +1,100 @@
+# Preparing the Linux server
+
+Nothing here has been tried on the real server yet, because it does not exist. The steps were tested on a cloud machine
+with test packets.
+
+## What it needs
+
+- 64-bit Linux with Docker Engine and the Compose plugin. Docker Desktop is fine for a first look without prices.
+- A network card on the office network that carries NSE and BSE prices, and one on the MCX line.
+- Outgoing internet access to the NSE, BSE and MCX download sites.
+- A starting size of 8 cores, 32 GB of memory and 500 GB of SSD. This is an estimate.
+
+## Steps
+
+1. Allow a large receive buffer, or prices are lost at the open:
+
+   ```sh
+   sudo cp infra/host/90-receive-buffer.conf /etc/sysctl.d/ && sudo sysctl --system
+   ```
+
+2. Keep the server's clock right with a time service such as chrony.
+3. Run `infra/setup.sh`. Fill in the feeds in `infra/.env`, each with the address of the network card its line is on.
+4. Connect the office shares on the server itself, for example with `mount.cifs` and a credentials file that only root
+   can read. Put each below `APP_SHARES_DIR` and name it in `APP_FOLDERS`. The programs read them and never write.
+5. Start:
+
+   ```sh
+   cd infra && docker compose up -d --build
+   ```
+
+## Is it working?
+
+```sh
+docker compose exec core app status core
+```
+
+During trading hours every feed should say `ok … receiving`.
+
+| It says | Meaning |
+|---|---|
+| `waiting … listening, no packet yet` | The line is joined but silent. Outside trading hours this is normal. Otherwise check the group, the port, the card, the server's firewall, and `rp_filter` on the card of a leased line. |
+| `failed … no network card of this server has the address …` | The part after `@` is not an address of this server. |
+| `warning … receive buffer is …` | Step 1 is missing. |
+| `warning … packets lost` | The server could not keep up. Prices were missed. |
+| `failed … the share is not connected on this server` | The folder exists, but the other machine's share is not mounted on it. |
+| `failed … does not answer for … seconds` | The other machine is off or its share hangs. |
+
+Logs: `docker compose logs -f core`.
+
+## Updating
+
+```sh
+git pull && cd infra && docker compose up -d --build
+```
+
+Update core only outside trading hours: prices, margins and limits stand still while it restarts.
+
+## Going back to the version before
+
+The database schema moves forward only. If the update brought no new file in `migrations/`, check out the version before
+and start it as above. If it did, the older program reports a failure until the database is as it was before the update.
+That needs a backup, and automatic backups come with phase 7. Until then, take one before every update, in `infra/`:
+
+```sh
+docker compose exec -T db sh -c \
+  'PGPASSWORD=$(cat /run/secrets/db_owner_password) pg_dump -U app_owner -Fc app' > before-update.dump
+```
+
+To put it back, stop the programs, set the present database aside and fill a new one:
+
+```sh
+docker compose stop core intake web
+docker compose exec db sh -c '
+  export PGPASSWORD=$(cat /run/secrets/db_owner_password)
+  psql -U app_owner -d postgres -c "ALTER DATABASE app RENAME TO app_set_aside" -c "CREATE DATABASE app"'
+docker compose exec -T db sh -c \
+  'PGPASSWORD=$(cat /run/secrets/db_owner_password) pg_restore -U app_owner -d app --exit-on-error' < before-update.dump
+```
+
+Then check out the version before and start it as above. When all is well, delete the database `app_set_aside`, because it
+is in the way the next time. The backup contains client data: keep it on the server.
+
+## Stopping and starting
+
+```sh
+docker compose stop             # ends every program within seconds; all data stays
+docker compose up -d            # starts again where it stopped
+```
+
+`docker compose down` keeps the data too. `docker compose down -v` deletes the database.
+
+## Recovery
+
+- **A program crashes**: Docker starts it again by itself. `docker compose ps` shows how long each has been running.
+- **The server restarts**: all containers start again with Docker.
+- **The database is lost**: run `docker compose up -d` for an empty one, then restore a backup or load the latest day
+  again, see [loading a day](loading-a-day.md).
+
+Who to call when a line, a share or the server itself fails is to be filled in by the owner on the server. Names and phone
+numbers do not belong in this public repository.

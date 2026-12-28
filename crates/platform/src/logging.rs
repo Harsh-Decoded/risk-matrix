@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use rmx_kernel::ist;
+use kernel::ist;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::time::FormatTime;

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rmx_kernel::{Check, State};
+use kernel::{Check, State};
 
 const EVERY: Duration = Duration::from_secs(15);
 /// A share whose computer is switched off can block a read for minutes instead of failing.

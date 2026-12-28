@@ -1,0 +1,22 @@
+DECISION 0009: One program in containers on one Linux server
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner, with the plan
+
+DECISION:
+A modulith: ten modules in one Rust program, started once per container in a different role. Docker Compose runs the
+containers on one Linux server of their own.
+
+OPTIONS CONSIDERED:
+Microservices; a modulith; a desktop application as before.
+
+WHY:
+The owner asked for containers, with microservices or a modulith. Prices, positions, margins and limits read the same
+data many times a second, and in one process they share it without sending it around.
+
+CONSEQUENCES:
+The borders between modules exist in the code only, so the build has to enforce them (crates/architecture). A crash of core
+stops all live figures until it has started again.
+
+REVISIT WHEN:
+One part has to run on another machine, or two teams work on it.

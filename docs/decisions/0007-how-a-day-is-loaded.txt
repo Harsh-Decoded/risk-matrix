@@ -1,0 +1,23 @@
+DECISION 0007: How a trading day is loaded
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+The choices of the approved brief of phase 1 (.agent/briefs/P-1_DAY_SNAPSHOT.txt): one folder per day with the files
+as published; a missing file holds back only its own segment; a file with fewer than half the lines of the last one, or
+with more than 1 unreadable line in 100, is refused unless the person insists; until the client page exists, clients
+come from a CSV file the owner fills in; client funds wait for the phase that reads them.
+
+OPTIONS CONSIDERED:
+For each of the seven choices the brief gave a recommendation and what speaks against it. The owner took the
+recommendations.
+
+WHY:
+A half-finished download looks like a normal file, and one late file must not stop the other exchanges.
+
+CONSEQUENCES:
+A day can be ready for some segments only, and every screen and calculation has to show or respect that.
+
+REVISIT WHEN:
+Automatic downloads (phase 7) or the client page (phase 6) are built.

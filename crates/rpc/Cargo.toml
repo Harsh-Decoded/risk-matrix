@@ -1,5 +1,5 @@
 [package]
-name = "rmx-rpc"
+name = "rpc"
 description = "gRPC between the containers, over local sockets"
 version.workspace = true
 edition.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-rmx-kernel.workspace = true
+kernel.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
 prost.workspace = true

@@ -1,11 +1,11 @@
 //! What differs from one installation to the next. Everything the desk can choose will live in the database instead.
 
 use anyhow::Result;
-use rmx_kernel::Segment;
-use rmx_market_data::FeedAddress;
-use rmx_platform::folders::FolderList;
-use rmx_platform::paths::Paths;
-use rmx_platform::settings::Settings;
+use kernel::Segment;
+use market_data::FeedAddress;
+use platform::folders::FolderList;
+use platform::paths::Paths;
+use platform::settings::Settings;
 
 #[derive(Clone)]
 pub struct Installation {
@@ -17,12 +17,12 @@ pub struct Installation {
     pub web_port: u16,
 }
 
-const ROOT: &str = "RMX_ROOT";
-const DATABASE_HOST: &str = "RMX_DATABASE_HOST";
-const LOG_JSON: &str = "RMX_LOG_JSON";
-const FOLDERS: &str = "RMX_FOLDERS";
-const WEB_PORT: &str = "RMX_WEB_PORT";
-const FEED: &str = "RMX_FEED_";
+const ROOT: &str = "APP_ROOT";
+const DATABASE_HOST: &str = "APP_DATABASE_HOST";
+const LOG_JSON: &str = "APP_LOG_JSON";
+const FOLDERS: &str = "APP_FOLDERS";
+const WEB_PORT: &str = "APP_WEB_PORT";
+const FEED: &str = "APP_FEED_";
 
 impl Installation {
     pub fn from_env() -> Result<Self> {

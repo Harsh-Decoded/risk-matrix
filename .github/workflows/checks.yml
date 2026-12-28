@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -f deploy/Dockerfile -t riskmatrix:local .
+      - run: docker build -f infra/Dockerfile -t app:local .
       - run: scripts/smoke.sh
 
   dependencies:

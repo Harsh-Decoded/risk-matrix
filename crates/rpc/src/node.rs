@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use jiff::Timestamp;
-use rmx_kernel::{Check, NodeStatus, State};
+use kernel::{Check, NodeStatus, State};
 use tonic::transport::Channel;
 use tonic::{Request, Response, Status};
 
 mod wire {
     #![allow(clippy::all)]
-    tonic::include_proto!("riskmatrix.node.v1");
+    tonic::include_proto!("node.v1");
 }
 
 use wire::node_client::NodeClient;
@@ -105,7 +105,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_status_arrives_unchanged_and_the_socket_has_one_owner() {
-        let folder = std::env::temp_dir().join(format!("rmx-rpc-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("rpc-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let socket = folder.join("core.sock");
         std::fs::write(&socket, b"left behind by a killed program").unwrap();

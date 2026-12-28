@@ -1,0 +1,19 @@
+[package]
+name = "reference"
+description = "Reference module: trading day, contracts, underlyings, closing prices, clients"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel.workspace = true
+csv.workspace = true
+jiff.workspace = true
+rust_decimal.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true

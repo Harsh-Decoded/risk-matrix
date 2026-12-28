@@ -1,9 +1,9 @@
-//! The module rules of RiskMatrix, and pure functions that find where one is broken.
+//! The rules of this code base, and pure functions that find where one is broken.
 //! `tests/architecture.rs` applies them to the workspace, so a broken rule fails the build.
 
 /// One of the ten modules. Not every module has code yet; its rule stands here before its first line is written.
 pub struct Module {
-    /// The crate is `rmx-<name>` in `crates/<name>`.
+    /// Also the name of its crate, in `crates/modules/<name>`.
     pub name: &'static str,
     /// The database schema that only this module reads and writes.
     pub schema: &'static str,
@@ -38,16 +38,20 @@ pub const MODULES: [Module; 10] = [
 
 /// The crates around the modules, with the crates of ours that they may use. `None` means any.
 pub const FRAME: [(&str, Option<&[&str]>); 5] = [
-    ("rmx-kernel", Some(&[])),
-    ("rmx-platform", Some(&["rmx-kernel"])),
-    ("rmx-rpc", Some(&["rmx-kernel"])),
-    ("rmx-architecture", Some(&[])),
-    ("riskmatrix", None),
+    ("kernel", Some(&[])),
+    ("platform", Some(&["kernel"])),
+    ("rpc", Some(&["kernel"])),
+    ("architecture", Some(&[])),
+    ("app", None),
 ];
 
-/// Names that have no place in a `domain` folder: files, network, database, threads and the clock.
-pub const NOT_PURE: [&str; 12] = [
+/// The folders a module may have, from the outside to the inside.
+pub const FOLDERS: [&str; 5] = ["ui", "api", "adapters", "application", "domain"];
+
+/// Names that have no place in a `domain` folder: the outer folders, files, network, database, threads and the clock.
+pub const NOT_PURE: [&str; 13] = [
     "crate::adapters",
+    "crate::application",
     "sqlx",
     "tokio",
     "tonic",
@@ -67,12 +71,17 @@ pub fn dependency_problem(package: &str, dependency: &str) -> Option<String> {
         let fine = allowed.is_none_or(|list| list.contains(&dependency));
         return (!fine).then(|| format!("{package} must not use {dependency}"));
     }
-    let Some(module) = MODULES.iter().find(|m| package.strip_prefix("rmx-") == Some(m.name)) else {
+    let Some(module) = MODULES.iter().find(|m| m.name == package) else {
         return Some(format!("{package} is neither a module nor part of the frame: add it to crates/architecture"));
     };
-    let fine = dependency == "rmx-kernel"
-        || dependency.strip_prefix("rmx-").is_some_and(|name| module.may_use.contains(&name));
+    let fine = dependency == "kernel" || module.may_use.contains(&dependency);
     (!fine).then(|| format!("the {} module must not use {dependency}", module.name))
+}
+
+/// What is wrong with an entry named `name` in a module's `src` folder.
+pub fn place_problem(name: &str, is_folder: bool) -> Option<String> {
+    let fine = if is_folder { FOLDERS.contains(&name) } else { name == "lib.rs" };
+    (!fine).then(|| format!("{name} must stand in one of the folders {}", FOLDERS.join(", ")))
 }
 
 /// Tables of other modules named by the SQL in `source`, as `schema.table`.
@@ -102,16 +111,52 @@ pub fn impure_name(source: &str) -> Option<&'static str> {
     NOT_PURE.into_iter().find(|name| code.contains(name))
 }
 
+/// The first line of `text` that names the product, in any of the ways a name of several words is written.
+pub fn line_with_name(name: &str, text: &str) -> Option<usize> {
+    let words = words(name);
+    assert!(!words.is_empty(), "the product has no name");
+    let spellings = ["", " ", "-", "_"].map(|between| words.join(between));
+    text.lines().position(|line| {
+        let line = line.to_lowercase();
+        spellings.iter().any(|s| line.contains(s))
+    })
+}
+
+/// `OneName`, `One Name` and `one-name` are the same two words.
+fn words(name: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut previous = ' ';
+    for c in name.chars() {
+        if c.is_alphanumeric() {
+            let starts = !previous.is_alphanumeric() || (c.is_uppercase() && previous.is_lowercase());
+            if starts {
+                out.push(String::new());
+            }
+            out.last_mut().expect("the first letter starts a word").extend(c.to_lowercase());
+        }
+        previous = c;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_lower_layer_may_look_up_but_not_down() {
-        assert_eq!(dependency_problem("rmx-positions", "rmx-market-data"), None);
-        assert!(dependency_problem("rmx-market-data", "rmx-positions").is_some());
-        assert!(dependency_problem("rmx-kernel", "rmx-platform").is_some());
-        assert!(dependency_problem("rmx-surprise", "rmx-kernel").is_some());
+        assert_eq!(dependency_problem("positions", "market-data"), None);
+        assert!(dependency_problem("market-data", "positions").is_some());
+        assert!(dependency_problem("kernel", "platform").is_some());
+        assert!(dependency_problem("surprise", "kernel").is_some());
+    }
+
+    #[test]
+    fn a_file_beside_the_folders_of_a_module_is_out_of_place() {
+        assert_eq!(place_problem("lib.rs", false), None);
+        assert_eq!(place_problem("domain", true), None);
+        assert!(place_problem("load.rs", false).is_some());
+        assert!(place_problem("helpers", true).is_some());
     }
 
     #[test]
@@ -129,6 +174,15 @@ mod tests {
         let source = r#"sqlx::query("SELECT 1 FROM positions.opening p LEFT JOIN trades.trade t"); positions.len();"#;
         assert_eq!(foreign_tables("positions", source), ["trades.trade"]);
         assert!(foreign_tables("trades", "UPDATE\n  margin.peak_snapshot SET x = 1").len() == 1);
+    }
+
+    #[test]
+    fn the_product_name_is_found_however_it_is_written() {
+        for text in ["OneName", "one-name:local", "ONE_NAME_TAG", "the One Name page", "/run/onename"] {
+            assert_eq!(line_with_name("OneName", &format!("first line\n{text}")), Some(1), "{text}");
+            assert_eq!(line_with_name("One Name", text), Some(0), "{text}");
+        }
+        assert_eq!(line_with_name("OneName", "one other name"), None);
     }
 
     #[test]

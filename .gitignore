@@ -6,8 +6,8 @@ target/
 .env
 .env.*
 !.env.example
-deploy/secrets/
-deploy/shares/
+infra/secrets/
+infra/shares/
 
 .vscode/
 .idea/

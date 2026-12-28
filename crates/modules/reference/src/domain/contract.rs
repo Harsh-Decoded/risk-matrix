@@ -1,0 +1,112 @@
+//! What an exchange says about a contract, in one form for all segments.
+
+use jiff::civil::Date;
+use rust_decimal::Decimal;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UnderlyingKind {
+    Index,
+    Share,
+    Commodity,
+    Currency,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Side {
+    Call,
+    Put,
+}
+
+/// What a contract is. This does not change from day to day, except that the exchange may rename a share.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Identity {
+    /// NSE lists one share in several series, each a contract of its own. BSE's groups are not part of the identity,
+    /// because shares move between them.
+    Cash {
+        symbol: String,
+        series: Option<String>,
+    },
+    Future {
+        symbol: String,
+        expiry: Date,
+    },
+    Option {
+        symbol: String,
+        expiry: Date,
+        strike: Decimal,
+        side: Side,
+    },
+}
+
+impl Identity {
+    pub fn symbol(&self) -> &str {
+        match self {
+            Self::Cash { symbol, .. } | Self::Future { symbol, .. } | Self::Option { symbol, .. } => symbol,
+        }
+    }
+
+    pub fn series(&self) -> Option<&str> {
+        match self {
+            Self::Cash { series, .. } => series.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn expiry(&self) -> Option<Date> {
+        match self {
+            Self::Cash { .. } => None,
+            Self::Future { expiry, .. } | Self::Option { expiry, .. } => Some(*expiry),
+        }
+    }
+}
+
+/// What the exchange may change from one day to the next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Terms {
+    /// The exchange's number for the contract on this day.
+    pub token: i64,
+    /// The company, or the exchange's own name for a future or an option.
+    pub name: Option<String>,
+    /// The quantity of one lot, counted as the exchange counts quantities: shares on NSE and BSE, lots on MCX,
+    /// contracts in currency.
+    pub lot_size: i64,
+    /// What quantity 1 gains when the price rises by 1. So a gain is price change × quantity × multiplier everywhere.
+    pub multiplier: Decimal,
+    pub tick_size: Option<Decimal>,
+}
+
+/// How a contract file names what a contract depends on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnderlyingName {
+    /// A share, known by its ISIN. The symbol stands in for the few that have none.
+    Share {
+        isin: Option<String>,
+        symbol: String,
+    },
+    /// The share with this token in the cash segment of the same exchange.
+    ShareByToken {
+        token: Option<i64>,
+        symbol: String,
+    },
+    Other {
+        kind: UnderlyingKind,
+        symbol: String,
+    },
+}
+
+/// One usable line of a contract file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContractLine {
+    pub identity: Identity,
+    pub terms: Terms,
+    pub underlying: UnderlyingName,
+}
+
+impl ContractLine {
+    pub fn isin(&self) -> Option<&str> {
+        match &self.underlying {
+            UnderlyingName::Share { isin, .. } => isin.as_deref(),
+            _ => None,
+        }
+    }
+}

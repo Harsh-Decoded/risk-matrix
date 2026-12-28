@@ -2,8 +2,8 @@
 
 use std::process::ExitCode;
 
-use rmx_kernel::{NodeStatus, State, ist};
-use rmx_rpc::{ask_status, channel};
+use kernel::{NodeStatus, State, ist};
+use rpc::{ask_status, channel};
 
 use crate::node::Role;
 use crate::settings::Installation;

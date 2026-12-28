@@ -1,0 +1,19 @@
+DECISION 0003: The repository is public
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+The repository stays public. Passwords, client data, office addresses and exchange line addresses stay on the server.
+
+OPTIONS CONSIDERED:
+Make it private; keep it public.
+
+WHY:
+The owner's choice, knowing that anyone can read and copy the code.
+
+CONSEQUENCES:
+Everything that identifies the broker, its clients or its lines stays out of files, tests and commit messages.
+
+REVISIT WHEN:
+The owner makes it private.

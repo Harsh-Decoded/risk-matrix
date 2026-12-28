@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rmx_platform::board::Board;
-use rmx_platform::folders::{Watched, check_writable};
-use rmx_platform::stop::Stop;
+use platform::board::Board;
+use platform::folders::{Watched, check_writable};
+use platform::stop::Stop;
 
 use crate::node::{self, Role};
 use crate::settings::Installation;

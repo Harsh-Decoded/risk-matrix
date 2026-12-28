@@ -1,0 +1,16 @@
+# One image for core, intake, web and migrate. Build from the repository root: docker build -f infra/Dockerfile .
+FROM rust:1.100.1-slim-trixie AS build
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked --bin app && cp target/release/app /app
+# Folders that become volumes belong to the program's user, or it could not write to them.
+RUN mkdir -p /volumes/run/app /volumes/state /volumes/files
+
+FROM debian:trixie-slim
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /app /usr/local/bin/app
+COPY --from=build --chown=10001:10001 /volumes/ /
+USER 10001:10001
+ENTRYPOINT ["app"]

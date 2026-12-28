@@ -1,0 +1,21 @@
+DECISION 0008: Libraries for exchange files
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+Four new dependencies: csv 1.4 (Unlicense or MIT), rust_decimal 1.43 (MIT), flate2 1.2 (MIT or Apache-2.0) and
+zip 9.10 (MIT).
+
+OPTIONS CONSIDERED:
+These four libraries; our own code for the same formats.
+
+WHY:
+Exchange files are CSV, often zipped, and money must not be rounded by binary fractions. Writing any of the four by hand
+would add faults, not remove a dependency.
+
+CONSEQUENCES:
+Four more dependencies to keep current. cargo deny checks their licences and known faults on every push.
+
+REVISIT WHEN:
+One of them is no longer maintained.

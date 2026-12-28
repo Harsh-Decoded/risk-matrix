@@ -1,5 +1,5 @@
 [package]
-name = "riskmatrix"
+name = "app"
 description = "The one program: core, intake, web, migrate"
 version.workspace = true
 edition.workspace = true
@@ -10,10 +10,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-rmx-kernel.workspace = true
-rmx-platform.workspace = true
-rmx-rpc.workspace = true
-rmx-market-data.workspace = true
+kernel.workspace = true
+platform.workspace = true
+rpc.workspace = true
+market-data.workspace = true
+reference.workspace = true
+day-cycle.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true

@@ -1,8 +1,42 @@
 # Architecture
 
-RiskMatrix is a modulith: ten modules in one program. The program is started once per container in a different role.
+The system is a modulith: ten modules in one program. The program is started once per container in a different role.
+
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `.agent/` | Rules for agents, and the project's memory: tasks, questions, progress, briefs |
+| `AGENTS.md`, `CLAUDE.md` | Pointers to `.agent/`, because each AI tool looks for its own file name |
+| `brand/` | The product's name, and nothing else has it |
+| `crates/app` | The program that runs: it only wires the parts together |
+| `crates/modules/` | The business modules, one folder each |
+| `crates/kernel` | Words every module shares, such as the segments |
+| `crates/platform` | What a program needs to run in a container: settings, logs, health, database connection |
+| `crates/rpc` | How the programs ask each other. `proto/` is the interface |
+| `crates/architecture` | The rules below, as tests |
+| `migrations/` | Changes of the database schema, in order |
+| `infra/` | Compose file, image, example settings, server settings |
+| `scripts/` | The checks, and `hooks/` with the one that runs before a commit |
+| `docs/decisions/` | One file for each decision |
+| `docs/runbooks/` | How to run the server and load a day |
+| `docs/templates/` | Example files that users fill in |
+| `.github/` | The same checks on GitHub |
+
+Approved pictures of screens will be in `docs/design/screens/` from phase 6 on.
 
 ## Containers
+
+```mermaid
+flowchart LR
+  exchanges([Exchange prices]) --> core
+  files([Files and OMS shares]) --> intake
+  intake -- stores --> db[(PostgreSQL)]
+  db --> core
+  core -- live figures --> web
+  db --> web
+  web --> desk([Risk desk])
+```
 
 | Container | Role | Network |
 |---|---|---|
@@ -21,7 +55,7 @@ A backup container follows with phase 7.
 
 | Module | Owns | May use |
 |---|---|---|
-| reference | Trading day, exchanges, contracts, underlyings, clients, funds | nothing |
+| reference | Trading day, exchanges, contracts, underlyings, closing prices, clients, funds | nothing |
 | notices | Notifications and health | nothing |
 | access | Users, roles, settings, saved layouts, audit | reference |
 | market-data | Feeds, latest prices, IV and Greeks | reference |
@@ -32,17 +66,34 @@ A backup container follows with phase 7.
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-Only market-data has code so far. A module gets its crate, `crates/<module>`, when its phase starts.
+reference, market-data and day-cycle have code so far. A module gets its crate, `crates/modules/<module>`, when its phase
+starts.
 
-Inside a module:
+Inside a module, a folder exists only when it has content:
 
 - `domain/` holds the calculations. They are pure: no files, network, database or clock. The time is an argument.
-- `ports.rs` says what the module needs from outside, as traits.
-- `adapters/` holds the real implementations of the ports.
+- `application/` holds what the module does, step by step, such as loading a day. Its `ports.rs` says what the module
+  needs from outside, as traits, where tests need a stand-in: an exchange line, for example. The database has no trait,
+  because its tests run against a real PostgreSQL.
+- `adapters/` holds what talks to the outside: the implementations of the ports, files and the module's own tables.
+- `api/` and `ui/` will hold the requests and screens of the module from phase 6 on.
 - `lib.rs` exports the public interface. Other modules see nothing else.
 
-Around the modules stand `kernel` (words every module shares), `platform` (what a program needs to run in a container),
-`rpc` (questions between the programs) and `app` (the program itself, which only wires things together).
+Tests of one file stand at its end. Tests that need a database are in the module's `tests/` folder.
+
+## The trading day
+
+`day-cycle` reads the files of a day and `reference` stores what is in them. Each file is one database transaction
+together with its entry in `day_cycle.input_file`, so a load can stop anywhere and be started again.
+
+- **A contract has one number for ever.** The exchange's token only says which contract it is on one day. Futures and
+  options are recognised by name, expiry, strike and side; shares by at least two of name, token and ISIN.
+- **What the exchange can change has versions.** `contract_version` keeps token, lot, multiplier and tick with the first
+  and last day they applied. The open version has no last day.
+- **One underlying for all exchanges.** Shares join by ISIN, everything else by its symbol.
+- **One way to count money.** A gain is price change × quantity × multiplier in every segment, in rupees.
+- **Core reads a finished day at once.** The last step of a load raises `reference.data_version`. Core looks at it every
+  two seconds and reads the whole day in one database snapshot, so it never sees half a load.
 
 ## Rules the build enforces
 
@@ -51,22 +102,24 @@ Around the modules stand `kernel` (words every module shares), `platform` (what 
 1. a module uses a crate that its row does not allow,
 2. SQL in a module names a table of another module's schema,
 3. a file in `domain/` uses files, the network, the database, threads or the clock,
-4. a new crate is neither a module nor part of the frame.
+4. a new crate is neither a module nor part of the frame,
+5. a module stands outside `crates/modules`, or has a file or folder beside those named above,
+6. a file outside `brand/` contains the product's name.
 
 A change of these rules is a change of that file, so it shows in review.
 
 ## What a program promises
 
-- **Settings.** An unknown `RMX_` name or a bad value stops the program with the name and the reason.
+- **Settings.** An unknown `APP_` name or a bad value stops the program with the name and the reason.
 - **Health.** Each part posts its checks and says how long they stay true. A part that goes silent turns to failed.
-  `riskmatrix status` prints them, the web page shows them, and Docker calls a container unhealthy when one has failed.
+  `app status` prints them, the web page shows them, and Docker calls a container unhealthy when one has failed.
   Another program being down is only a warning.
 - **Database.** Programs start without it and connect again by themselves. A program older than the schema reports a
   failure.
 - **Stop.** SIGTERM ends every program within seconds, with exit code 0.
 - **Hang.** Core ends itself when its main loop stands still for 30 seconds, and Docker starts it again.
 - **One of each.** A second core refuses to start while the first one answers.
-- **Time.** `rmx_kernel::ist` is the only source of dates and clock times. Containers run on UTC.
+- **Time.** `kernel::ist` is the only source of dates and clock times. Containers run on UTC.
 
 ## Database
 

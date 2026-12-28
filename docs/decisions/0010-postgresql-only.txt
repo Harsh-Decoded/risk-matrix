@@ -1,0 +1,19 @@
+DECISION 0010: PostgreSQL only, with room for tick data later
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+The system starts on plain PostgreSQL. It must be able to store every price tick in a time-series database later.
+
+OPTIONS CONSIDERED:
+TimescaleDB from the start; plain PostgreSQL first.
+
+WHY:
+No price history is stored yet, so nothing would use it.
+
+CONSEQUENCES:
+Decoders pass on every update they read, and contracts have permanent numbers, so that a recorder can be added beside core.
+
+REVISIT WHEN:
+The owner wants to keep price ticks.

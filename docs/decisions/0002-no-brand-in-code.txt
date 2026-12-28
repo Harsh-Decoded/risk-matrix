@@ -1,0 +1,20 @@
+DECISION 0002: No brand in the code
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+The product's name stands in brand/ only. The program, settings, crates, tables, containers and logins have neutral names.
+A test fails when the name stands in any other file.
+
+OPTIONS CONSIDERED:
+A rebrand later across all files; one place for the name from the start.
+
+WHY:
+The product will be renamed later, and the rename should change as little as possible.
+
+CONSEQUENCES:
+Names of programs, tables and settings say nothing about the product. Texts for users take the name from brand/.
+
+REVISIT WHEN:
+Two copies must run on one server at once: they would share names of containers and volumes.

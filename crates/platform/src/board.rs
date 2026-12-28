@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use rmx_kernel::{Check, State};
+use kernel::{Check, State};
 
 struct Report {
     part: String,

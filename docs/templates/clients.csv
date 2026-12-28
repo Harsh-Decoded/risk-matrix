@@ -1,0 +1,4 @@
+code,name,status,pan,broker_account,trade_ids
+C001,Example Client One,open,ABCDE1234F,,C001 C001A
+C002,Example Client Two,open,,HOUSE,C002
+C003,Example Client Three,closed,,,

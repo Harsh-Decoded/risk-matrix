@@ -1,0 +1,20 @@
+# Changelog
+
+Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
+
+## Unreleased
+
+### Added
+- One program with the roles core, intake, web and migrate, a Compose file for one Linux server, and a status page.
+- Module rules that fail the build, and a test that breaks the running containers on purpose.
+- The agent instructions, project memory and decision records.
+- The day snapshot: `load-day` loads contracts, closing prices, holidays and clients for six segments, and core holds the
+  finished day in memory.
+- NSE currency as the sixth segment.
+- A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
+- How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.
+
+### Changed
+- The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in
+  `docs/runbooks`.
+- The product's name stands in `brand/` only. Settings start with `APP_`, and the program is called `app`.

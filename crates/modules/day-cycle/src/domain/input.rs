@@ -1,0 +1,149 @@
+//! What a trading day is loaded from, and how the exchanges name the files.
+
+use jiff::civil::Date;
+use kernel::{Exchange, Segment};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Input {
+    Holidays,
+    BrokerAccounts,
+    Clients,
+    Contracts(Segment),
+    ClosingPrices(Segment),
+    IndexCloses(Exchange),
+}
+
+impl Input {
+    /// Kept in the database with every file that was loaded.
+    pub fn code(self) -> String {
+        match self {
+            Self::Holidays => "holidays".into(),
+            Self::BrokerAccounts => "broker accounts".into(),
+            Self::Clients => "clients".into(),
+            Self::Contracts(s) => format!("contracts {}", s.code()),
+            Self::ClosingPrices(s) => format!("closing prices {}", s.code()),
+            Self::IndexCloses(e) => format!("index closes {}", e.code()),
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Holidays => "Holidays".into(),
+            Self::BrokerAccounts => "Broker accounts".into(),
+            Self::Clients => "Clients".into(),
+            Self::Contracts(s) => format!("{s} contracts"),
+            Self::ClosingPrices(s) => format!("{s} closing prices"),
+            Self::IndexCloses(e) => format!("{} index closing values", e.code()),
+        }
+    }
+
+    /// Lists that hold until a newer one comes. They lie next to the folders of the days and not in them.
+    pub fn is_standing(self) -> bool {
+        matches!(self, Self::Holidays | Self::BrokerAccounts | Self::Clients)
+    }
+
+    /// The dates a file can be for, first and last. `previous` is the trading day before.
+    pub fn dates(self, day: Date, previous: Date) -> (Date, Date) {
+        match self {
+            // the exchanges publish the contracts of a day on the evening before, or in its early morning
+            Self::Contracts(_) => (previous, day),
+            _ => (previous, previous),
+        }
+    }
+}
+
+/// Whether day, month and year stand in this or in the opposite order.
+#[derive(Clone, Copy)]
+enum Order {
+    DayFirst,
+    YearFirst,
+}
+
+/// What stands before and after the date in a file's name, in small letters.
+const DATED: [(&str, &str, Order, Input); 13] = {
+    use Order::{DayFirst, YearFirst};
+    use Segment::*;
+    [
+        ("nse_cm_security_", ".csv", DayFirst, Input::Contracts(NseCash)),
+        ("nse_fo_contract_", ".csv", DayFirst, Input::Contracts(NseFo)),
+        ("nse_cd_contract_", ".csv", DayFirst, Input::Contracts(NseCurrency)),
+        ("bse_eq_scrip_", ".csv", DayFirst, Input::Contracts(BseCash)),
+        ("bse_eqd_contract_", ".csv", DayFirst, Input::Contracts(BseFo)),
+        ("bhavcopy_nse_cm_0_0_0_", "_f_0000.csv", YearFirst, Input::ClosingPrices(NseCash)),
+        ("bhavcopy_nse_fo_0_0_0_", "_f_0000.csv", YearFirst, Input::ClosingPrices(NseFo)),
+        ("bhavcopy_nse_cd_0_0_0_", "_f_0000.csv", YearFirst, Input::ClosingPrices(NseCurrency)),
+        ("bhavcopy_bse_cm_0_0_0_", "_f_0000.csv", YearFirst, Input::ClosingPrices(BseCash)),
+        ("bhavcopy_bse_fo_0_0_0_", "_f_0000.csv", YearFirst, Input::ClosingPrices(BseFo)),
+        ("bhavcopy_mcx_co_0_0_0_", "_f_0000.csv", YearFirst, Input::ClosingPrices(Mcx)),
+        ("ind_close_all_", ".csv", DayFirst, Input::IndexCloses(Exchange::Nse)),
+        ("dailyindexfile", ".csv", DayFirst, Input::IndexCloses(Exchange::Mcx)),
+    ]
+};
+
+/// What a file is by its name, and the date in it. MCX's contract file and the lists of the desk have no date.
+pub fn recognise(file_name: &str) -> Option<(Input, Option<Date>)> {
+    let name = file_name.to_lowercase();
+    match name.as_str() {
+        "mcxscrips.bcp" => return Some((Input::Contracts(Segment::Mcx), None)),
+        "broker-accounts.csv" => return Some((Input::BrokerAccounts, None)),
+        "clients.csv" => return Some((Input::Clients, None)),
+        n if n.starts_with("holidays") && n.ends_with(".json") => return Some((Input::Holidays, None)),
+        _ => {}
+    }
+    DATED.iter().find_map(|(before, after, order, input)| {
+        let digits = name.strip_prefix(before)?.strip_suffix(after)?;
+        Some((*input, Some(read_date(digits, *order)?)))
+    })
+}
+
+fn read_date(digits: &str, order: Order) -> Option<Date> {
+    if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (year, month, day) = match order {
+        Order::DayFirst => (&digits[4..], &digits[2..4], &digits[..2]),
+        Order::YearFirst => (&digits[..4], &digits[4..6], &digits[6..]),
+    };
+    Date::new(year.parse().ok()?, month.parse().ok()?, day.parse().ok()?).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+
+    use super::*;
+
+    #[test]
+    fn files_are_known_by_the_names_the_exchanges_give_them() {
+        let day = Some(date(2026, 12, 29));
+        for (name, input, date) in [
+            ("NSE_CM_security_29122026.csv", Input::Contracts(Segment::NseCash), day),
+            ("NSE_CD_contract_29122026.csv", Input::Contracts(Segment::NseCurrency), day),
+            ("BSE_EQD_CONTRACT_29122026.csv", Input::Contracts(Segment::BseFo), day),
+            ("BhavCopy_BSE_CM_0_0_0_20261229_F_0000.CSV", Input::ClosingPrices(Segment::BseCash), day),
+            ("DailyIndexFile29122026.csv", Input::IndexCloses(Exchange::Mcx), day),
+            ("MCXScrips.bcp", Input::Contracts(Segment::Mcx), None),
+            ("holidays-2027.json", Input::Holidays, None),
+        ] {
+            assert_eq!(recognise(name), Some((input, date)), "{name}");
+        }
+        for name in ["NSE_CM_security_31022026.csv", "NSE_CM_security_.csv", "clients (1).csv", "notes.txt"] {
+            assert_eq!(recognise(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn contracts_belong_to_the_day_and_closing_prices_to_the_trading_day_before() {
+        let (day, before) = (date(2026, 12, 28), date(2026, 12, 24));
+        assert_eq!(Input::Contracts(Segment::NseFo).dates(day, before), (before, day));
+        assert_eq!(Input::ClosingPrices(Segment::NseFo).dates(day, before), (before, before));
+    }
+
+    #[test]
+    fn every_segment_has_its_two_files() {
+        for segment in Segment::ALL {
+            let has = |input| DATED.iter().any(|d| d.3 == input) || recognise("MCXScrips.bcp").unwrap().0 == input;
+            assert!(has(Input::Contracts(segment)) && has(Input::ClosingPrices(segment)), "{segment}");
+        }
+    }
+}
