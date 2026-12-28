@@ -12,6 +12,7 @@ pub use domain::calendar::{Calendar, Closure, Holiday};
 pub use domain::client::{BrokerAccount, Client, ClientStatus, Pan};
 pub use domain::closing::{ClosingLine, ClosingPrices, IndexLine};
 pub use domain::contract::{ContractLine, Identity, Side, Terms, UnderlyingKind, UnderlyingName};
-pub use domain::hours::Hours;
+pub use domain::finder::Finder;
+pub use domain::hours::{Hours, first_trades};
 pub use domain::snapshot::{Contract, DayState, SegmentDay, Snapshot, in_words};
 pub use domain::underlyings::Underlying;

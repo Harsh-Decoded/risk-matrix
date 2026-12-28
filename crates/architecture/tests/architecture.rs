@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use architecture::{
-    MODULES, dependency_problem, entries_without_event, foreign_tables, impure_name, line_with_name, place_problem,
+    MODULES, dependency_problem, foreign_tables, impure_name, line_with_name, log_entry_problems, place_problem,
 };
 use serde_json::Value;
 
@@ -124,13 +124,13 @@ fn calculations_are_pure() {
 }
 
 #[test]
-fn every_log_entry_has_an_event_name() {
+fn every_log_entry_has_an_event_and_fields_of_its_own() {
     let mut files = Vec::new();
     rust_files(&root().join("crates"), &mut files);
     let mut problems = Vec::new();
     for file in files.iter().filter(|f| !f.starts_with(root().join("crates/architecture"))) {
-        for line in entries_without_event(&std::fs::read_to_string(file).unwrap()) {
-            problems.push(format!("{}:{line}: the log entry must start with event = \"...\"", file.display()));
+        for (line, problem) in log_entry_problems(&std::fs::read_to_string(file).unwrap()) {
+            problems.push(format!("{}:{line}: the log entry {problem}", file.display()));
         }
     }
     report(problems);

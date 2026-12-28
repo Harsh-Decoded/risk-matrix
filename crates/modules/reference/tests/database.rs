@@ -15,7 +15,15 @@ const TUESDAY: Date = date(2026, 12, 29);
 const ISIN: &str = "INE002A01018";
 
 fn terms(token: i64, lot_size: i64) -> Terms {
-    Terms { token, name: Some("A Company".into()), lot_size, multiplier: Decimal::ONE, tick_size: Some(dec!(0.05)) }
+    Terms {
+        token,
+        name: Some("A Company".into()),
+        lot_size,
+        multiplier: Decimal::ONE,
+        tick_size: Some(dec!(0.05)),
+        units: Decimal::ONE,
+        asset_code: None,
+    }
 }
 
 fn share(symbol: &str, series: Option<&str>, isin: &str, token: i64) -> ContractLine {
@@ -320,4 +328,26 @@ async fn index_closing_values_are_replaced(pool: PgPool) {
     let all: Vec<(String, Decimal)> =
         sqlx::query_as("SELECT name, close FROM reference.index_close ORDER BY name").fetch_all(&pool).await.unwrap();
     assert_eq!(all, [("MCXBULLDEX".into(), dec!(3)), ("Nifty 50".into(), dec!(26000.5))]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn o4_expired_contracts_are_found_with_the_prices_of_their_last_day(pool: PgPool) {
+    let next_day = date(2026, 12, 30);
+    let expiring = future("NIFTY", 100, 65);
+    let staying = option(101, dec!(25000), Side::Call);
+    load(&pool, NseFo, TUESDAY, &[expiring.clone(), staying.clone()]).await;
+    load(&pool, NseFo, next_day, &[staying]).await;
+    let mut db = pool.acquire().await.unwrap();
+    let mut line = close(&expiring, TUESDAY, None);
+    line.prices.settlement = Some(dec!(25012.5));
+    store_closing_prices(&mut db, NseFo, TUESDAY, &[line]).await.unwrap();
+
+    let names = [((NseFo, "NIFTY 50".to_string()), "NIFTY".to_string())].into();
+    let expired = Finder::new(read_expired(&mut db, MONDAY, next_day, names).await.unwrap().into());
+    let wanted = Identity::Future { symbol: "NIFTY 50".into(), expiry: TUESDAY };
+    let found = expired.by_identity(NseFo, &wanted).unwrap();
+    assert_eq!(found.closing.as_ref().unwrap().settlement, Some(dec!(25012.5)));
+    assert_eq!(expired.day().days[&NseFo].contracts().len(), 1);
+    assert!(read_expired(&mut db, next_day, next_day, [].into()).await.unwrap().days[&NseFo].contracts().is_empty());
 }

@@ -20,6 +20,9 @@ const EVERYTHING: &str = "ALL";
 /// A moment as the database gives it: millionths of a second since 1970.
 type Micros = i64;
 
+/// Client, segment, margin, when it was reached, whether it is complete, and the name and hash of its file.
+type PeakRow = (String, String, Decimal, Micros, bool, Option<String>, Option<String>);
+
 fn unexpected(what: impl std::fmt::Display) -> sqlx::Error {
     sqlx::Error::Decode(format!("the database has {what} in the margins of a day").into())
 }
@@ -36,7 +39,7 @@ fn code(of: PeakOf) -> &'static str {
 }
 
 pub async fn peaks(db: &mut PgConnection, day: Date) -> Result<Vec<SavedPeaks>, sqlx::Error> {
-    let rows: Vec<(String, String, Decimal, Micros, bool, Option<String>, Option<String>)> = sqlx::query_as(
+    let rows: Vec<PeakRow> = sqlx::query_as(
         "SELECT client, segment, margin, (extract(epoch FROM reached_at) * 1000000)::bigint, is_complete, file_name,
              file_hash
          FROM margin.peak WHERE trading_day = $1::date",

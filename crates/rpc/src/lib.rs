@@ -1,6 +1,7 @@
 //! gRPC between the containers, over local sockets in a shared folder. No network port is opened.
 
 mod node;
+pub mod positions;
 pub mod prices;
 mod traced;
 mod transport;

@@ -1,0 +1,31 @@
+DECISION 0030: The choices of phase 3, positions and MTM
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+The seven choices C1 to C7 of .agent/briefs/P-3_POSITIONS.txt. The three that the plan had left open:
+- The broker's opening file always opens the day. Without it the day waits. The system's own closing positions are made as
+  well, but to check the broker's file, and to start a day from only when a person says so.
+- One calculation program runs, without a standby.
+- Office shares are connected once, on the server.
+
+OPTIONS CONSIDERED:
+Start from the own closing positions whenever the file is missing; own closing positions only; a second calculation program
+that takes over; shares added on a page; the same trade counted for every source; no MTM at all for a position without a
+price; pages now; OMS databases now.
+
+WHY:
+Client codes and quantities can be corrected after the close, and such corrections are in no OMS file. An own book made
+from an incomplete OMS file looks just as good as a right one, so it must not open a day without anybody noticing. The two
+together find what either has wrong. A restart takes 30 seconds at most, while two programs could disagree. Sources that
+overlap would double a position. A position without a price stands at what it cost, because its value still belongs in the
+client's exposure. The mark on it says that its gain of zero is not a real one.
+
+CONSEQUENCES:
+The first choice keeps the owner's earlier rule to hold the start of the day until the file is there. The own closing
+positions, their comparison with the broker's file and the start by hand come with phase 7. Until then a day without the
+file has no position figures.
+
+REVISIT WHEN:
+The owner answers otherwise, or a restart takes longer than 30 seconds.

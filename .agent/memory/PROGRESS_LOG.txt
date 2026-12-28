@@ -1,5 +1,43 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-28   AGENT/PERSON: agent (margin)   TASKS: P-4.6
+DONE: Cross margin of the broker accounts that broker-accounts.csv marks, with its index files and names. The whole margin
+  module read again in four parts. Fixed, each with a test: a peak stays when its file cannot be read, and says when
+  something is missing in it; a file that cannot be read gives way to the one before it; a margin file with lines of another
+  day is refused; an exposure rate that a file leaves out is named; a contract without figures gives no offset. The index
+  names in the clearing corporation's files are found through other-names.csv and the contracts' asset codes.
+IN PROGRESS: P-4.5, live positions and prices.
+NEXT STEP: P-4.5: core gives Live the book of the positions module and the prices of the market, saves peaks and samples, and
+  app margin prints the live margin of a client.
+BLOCKERS / WAITING ON: Q-40, a real day of margin files and a clearing statement.
+DECISIONS MADE: 0043.
+NOTES: The peak follows the hash of its margin file and not the name, because a file can be sent again under the same name.
+
+DATE: 2026-12-28   AGENT/PERSON: agent (positions)   TASKS: P-3.1 to P-3.5
+DONE: Trades from the files of the order systems, opening positions from the broker's file, live positions with MTM, Greeks
+  and totals in core, status lines, the commands positions and left-out, docs/runbooks/trades-and-positions.md. Every rule
+  and error case of the brief has a test. Measured with 50,000 positions on the release build: all built in 0.1 seconds, one
+  price in twenty changed reaches every total in 5 milliseconds. scripts/check.sh and scripts/smoke.sh pass. The container
+  test follows a line of an order system's file into a client's position, also after a crash of core.
+IN PROGRESS: nothing.
+NEXT STEP: P-3.6 as soon as Q-30 is answered, P-3.7 if the answer to Q-31 is yes.
+BLOCKERS / WAITING ON: Q-30, real files of the order systems and of the broker; Q-31.
+DECISIONS MADE: 0030.
+NOTES: Other modules read positions::Book, which core hands out through Positions::book(). A new quantity gives a new book,
+  and clients that did not change are the same objects in it. Its field snapshot is the version of the day it belongs to.
+  Lists of contracts that need Greeks go through Market::want_greeks, which replaces the list before it.
+
+DATE: 2026-12-28   AGENT/PERSON: agent (prices)   TASKS: P-2.11
+DONE: The whole of phase 2 read again, by its author and not by somebody else. Fixed: the detailed log of migrate showed the
+  programs' database password; Git did not ignore database backups, recordings of the lines and MCX's list of messages; a
+  quantity that BSE's line repeats from the evening before could hold an old price (decision 0024); lines of libraries had
+  no event. Each fix has a test. scripts/check.sh and scripts/smoke.sh pass.
+IN PROGRESS: nothing.
+NEXT STEP: P-2.10, as below.
+BLOCKERS / WAITING ON: Q-20.
+DECISIONS MADE: 0024.
+NOTES: Whether BSE's line sends anything before 09:00 is not known. A recording that starts at 08:30 answers it.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (prices)   TASKS: P-2.1 to P-2.9
 DONE: Live prices of all six segments, volatility and Greeks, prices saved for a restart, the commands show-prices and
   check-recording, logs as in decision 0020, the weekly bot for library updates. Every rule and every error case of the

@@ -48,7 +48,15 @@ fn day() -> Snapshot {
     let contract = |id, identity| Contract {
         id,
         identity,
-        terms: Terms { token: id, name: None, lot_size: 1, multiplier: Decimal::ONE, tick_size: None },
+        terms: Terms {
+            token: id,
+            name: None,
+            lot_size: 1,
+            multiplier: Decimal::ONE,
+            tick_size: None,
+            units: Decimal::ONE,
+            asset_code: None,
+        },
         underlying_id: 1,
         closing: None,
     };

@@ -58,6 +58,9 @@ pub struct Day {
     cash: Vec<CashRate>,
     commodities: HashMap<(String, Date), CommodityRate>,
     pub baskets: Vec<BasketLine>,
+    pub other_names: HashMap<(Segment, String), String>,
+    /// By contract.
+    pub asset_codes: HashMap<i64, String>,
     pub pairs: Vec<PairLine>,
     pub has_files: bool,
     pub file_is_after_close: bool,
@@ -74,6 +77,8 @@ impl Day {
             cash: Vec::new(),
             commodities: HashMap::new(),
             baskets: Vec::new(),
+            other_names: HashMap::new(),
+            asset_codes: HashMap::new(),
             pairs: Vec::new(),
             has_files: true,
             file_is_after_close: false,
@@ -142,13 +147,16 @@ impl Day {
     pub fn snapshot(&self) -> Snapshot {
         let mut days: HashMap<Segment, Vec<Contract>> = HashMap::new();
         for (segment, contract) in &self.contracts {
-            days.entry(*segment).or_default().push(contract.clone());
+            let mut contract = contract.clone();
+            contract.terms.asset_code = self.asset_codes.get(&contract.id).cloned();
+            days.entry(*segment).or_default().push(contract);
         }
         let day = |(segment, contracts)| (segment, SegmentDay::new(self.date, DayState::Ready, contracts));
         Snapshot {
             calendar: Calendar::new(self.holidays.clone()),
             days: days.into_iter().map(day).collect(),
             underlyings: (1..).zip(self.underlyings.iter().cloned()).collect(),
+            other_names: self.other_names.clone(),
             ..Snapshot::default()
         }
     }
@@ -188,7 +196,15 @@ impl Day {
             self.underlyings.len() - 1
         });
         let id = self.contracts.len() as i64 + 1;
-        let terms = Terms { token: id, name: None, lot_size: 1, multiplier, tick_size: None };
+        let terms = Terms {
+            token: id,
+            name: None,
+            lot_size: 1,
+            multiplier,
+            tick_size: None,
+            units: Decimal::ONE,
+            asset_code: None,
+        };
         let contract = Contract { id, identity, terms, underlying_id: place as i64 + 1, closing: None };
         self.contracts.push((segment, contract));
         id

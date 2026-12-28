@@ -616,4 +616,18 @@ mod tests {
         let note = "no cross margin for indices that are not known: OTHER, THIRD";
         assert_eq!(basis.cross.unknown_indices().as_deref(), Some(note));
     }
+
+    #[test]
+    fn r11_names_are_matched_by_the_desks_list_and_by_the_asset_codes_of_the_exchange() {
+        let mut book = book(MONDAY);
+        let (index, alpha, beta) = (book.index("INDEX", JAN), book.future("ALPHA", JAN), book.future("BETA", JAN));
+        for (line, share) in book.day.baskets.iter_mut().zip(["ALPH", "BET"]) {
+            (line.index, line.share) = ("IDX".into(), share.into());
+        }
+        let held = [(index, -10), (alpha, 20), (beta, 5)];
+        assert_eq!(book.cross(&held), CrossMargin::default());
+        book.day.other_names.insert((Segment::NseFo, "IDX".into()), "INDEX".into());
+        book.day.asset_codes = [(alpha, "ALPH".to_string()), (beta, "bet".to_string())].into();
+        assert_eq!(book.cross(&held).offsets.len(), 1);
+    }
 }

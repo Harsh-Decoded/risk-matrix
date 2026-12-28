@@ -62,6 +62,8 @@ pub fn contracts(bytes: &[u8]) -> Result<Lines<ContractLine>, FileProblem> {
                 lot_size: 1,
                 multiplier: (units / price_quantity * lot).normalize(),
                 tick_size: None,
+                units: lot,
+                asset_code: None,
             },
             underlying,
         })
@@ -113,7 +115,7 @@ mod tests {
         let future =
             line(&[(6, "1"), (7, "CRUDEOIL"), (21, "100"), (54, "FUTCOM"), (55, "1798761599"), (63, "1"), (78, "1")]);
         let lines = contracts(future.as_bytes()).unwrap();
-        assert_eq!(lines.good[0].terms.multiplier, dec!(100));
+        assert_eq!((lines.good[0].terms.multiplier, lines.good[0].terms.units), (dec!(100), dec!(100)));
         assert_eq!(
             lines.good[0].underlying,
             UnderlyingName::Other { kind: UnderlyingKind::Commodity, symbol: "CRUDEOIL".into() }

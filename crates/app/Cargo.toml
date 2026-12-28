@@ -16,14 +16,14 @@ rpc.workspace = true
 market-data.workspace = true
 margin.workspace = true
 reference.workspace = true
+positions.workspace = true
+trades.workspace = true
 day-cycle.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
 jiff.workspace = true
+rust_decimal.workspace = true
 tokio.workspace = true
 tonic.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-rust_decimal.workspace = true

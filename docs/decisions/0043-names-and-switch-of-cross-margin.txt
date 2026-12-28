@@ -5,8 +5,9 @@ DECIDED BY: agent, under the owner's leave to go on with the recommended choice
 
 DECISION:
 1. A broker account has cross margin when the column cross_margin of broker-accounts.csv says yes. Otherwise it has none.
-2. A name in the clearing corporation's two files is matched with the underlyings that have futures. When one share of an
-   index is not known, the index offsets nothing against its shares, and the status of the margin files names the share.
+2. A name in the clearing corporation's two files is looked up in the desk's list other-names.csv, then among the asset codes
+   of the exchanges' contract files, then among the symbols of what has futures. When one share of an index is not known,
+   the index offsets nothing against its shares, and the status of the margin files names the share.
 3. The two files are kept with the other margin files of the day and are read from there. No table holds them.
 4. Positions on NSE and on BSE may offset each other in cross margin. This is the one exception to decision 0042, which
    keeps the SPAN margins of the two exchanges apart.

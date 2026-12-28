@@ -19,8 +19,11 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::VERSION;
 
-/// Libraries that write about every packet. They stay silent whatever the level is.
-const TALKATIVE: [&str; 5] = ["h2", "hyper", "hyper_util", "tonic", "tower"];
+/// Libraries that write about every packet or statement. Only their warnings are written, whatever the level is.
+const TALKATIVE: [&str; 6] = ["h2", "hyper", "hyper_util", "sqlx", "tonic", "tower"];
+
+/// The event of a line that a library wrote.
+const OF_A_LIBRARY: &str = "library.message";
 
 /// What the installation chooses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,25 +118,46 @@ where
     fn format_event(&self, context: &FmtContext<'_, S, N>, mut out: Writer<'_>, event: &Event<'_>) -> fmt::Result {
         let mut fields = String::new();
         context.format_fields(Writer::new(&mut fields), event)?;
-        let level = event.metadata().level();
-        out.write_str(&without_pans(self.text(Timestamp::now(), level, TraceId::current(), &fields)?))
+        let about = event.metadata();
+        let library = about.fields().field("event").is_none().then_some(about.target());
+        out.write_str(&without_pans(self.text(
+            Timestamp::now(),
+            about.level(),
+            TraceId::current(),
+            library,
+            &fields,
+        )?))
     }
 }
 
 impl Line {
-    /// `fields` are written as JSON or as text already, as `json` says.
-    fn text(&self, at: Timestamp, level: &tracing::Level, trace: TraceId, fields: &str) -> Result<String, fmt::Error> {
+    /// `fields` are written as JSON or as text already, as `json` says. `library` is there when they name no event.
+    fn text(
+        &self,
+        at: Timestamp,
+        level: &tracing::Level,
+        trace: TraceId,
+        library: Option<&str>,
+        fields: &str,
+    ) -> Result<String, fmt::Error> {
         let at = at.strftime("%Y-%m-%dT%H:%M:%S%.3fZ");
         let (service, environment) = (self.service, self.environment.name());
         let mut out = String::new();
         if self.json {
             write!(out, r#"{{"timestamp":"{at}","level":"{level}","service":"{service}","version":"{VERSION}","#)?;
             write!(out, r#""environment":"{environment}","trace_id":"{trace}""#)?;
+            if let Some(library) = library {
+                write!(out, r#","event":"{OF_A_LIBRARY}","library":"{library}""#)?;
+            }
             let fields = fields.strip_prefix('{').and_then(|f| f.strip_suffix('}')).unwrap_or_default();
             let between = if fields.is_empty() { "" } else { "," };
             writeln!(out, "{between}{fields}}}")?;
         } else {
-            writeln!(out, "{at} {level:<5} {service} {VERSION} {environment} {trace} {fields}")?;
+            write!(out, "{at} {level:<5} {service} {VERSION} {environment} {trace} {fields}")?;
+            if let Some(library) = library {
+                write!(out, " event=\"{OF_A_LIBRARY}\" library=\"{library}\"")?;
+            }
+            writeln!(out)?;
         }
         Ok(out)
     }
@@ -141,7 +165,7 @@ impl Line {
 
 /// Hides everything of a PAN but its last four characters. No line should have one. This is for the message of a
 /// library or a line of a file that nobody thought of.
-fn without_pans(line: String) -> String {
+pub fn without_pans(line: String) -> String {
     const LENGTH: usize = 10;
     let is_pan = |bytes: &[u8]| {
         let (letters, rest) = bytes.split_at(5);
@@ -234,6 +258,16 @@ mod tests {
     fn a_person_gets_the_same_as_text() {
         let text = logged(false, || tracing::info!(event = "program.started", "started"));
         assert!(text.contains(" INFO  core ") && text.contains("started event=\"program.started\""), "{text}");
+        assert!(!text.contains("library"), "{text}");
+    }
+
+    #[test]
+    fn the_line_of_a_library_has_an_event_too() {
+        use tracing::warn;
+        let write = || warn!(target: "sqlx::query", "slow");
+        let line: Value = serde_json::from_str(&logged(true, write)).unwrap();
+        assert_eq!((&line["event"], &line["library"]), (&OF_A_LIBRARY.into(), &"sqlx::query".into()));
+        assert!(logged(false, write).ends_with("slow event=\"library.message\" library=\"sqlx::query\"\n"));
     }
 
     #[test]

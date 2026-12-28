@@ -10,7 +10,7 @@ use jiff::civil::Date;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
-use crate::domain::input::{Input, recognise};
+use crate::domain::input::Input;
 
 /// Many times the largest file of an exchange. A packed file can unpack to any size.
 const LARGEST: u64 = 1 << 30;
@@ -34,8 +34,8 @@ pub struct FoundFile {
     packing: Packing,
 }
 
-/// Every file in `folder`, by name. A folder that does not exist has none.
-pub fn list(folder: &Path) -> io::Result<Vec<FoundFile>> {
+/// Every file in `folder`, by name. A folder that does not exist has none. `recognise` says what a file is by its name.
+pub fn list(folder: &Path, recognise: &impl Fn(&str) -> Option<(Input, Option<Date>)>) -> io::Result<Vec<FoundFile>> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -114,6 +114,7 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     use super::*;
+    use crate::domain::input::recognise;
 
     #[test]
     fn a_file_is_the_same_file_plain_or_packed() {
@@ -131,7 +132,7 @@ mod tests {
         zip.write_all(b"zipped").unwrap();
         zip.finish().unwrap();
 
-        let files = list(&folder).unwrap();
+        let files = list(&folder, &recognise).unwrap();
         let known: Vec<_> = files.iter().filter_map(|f| Some((f.input?, f.read().unwrap()))).collect();
         assert_eq!(
             known,
@@ -143,7 +144,7 @@ mod tests {
         );
         assert_eq!(files.len(), 4, "the broken archive is named too");
         fs::remove_dir_all(&folder).unwrap();
-        assert!(list(&folder).unwrap().is_empty());
+        assert!(list(&folder, &recognise).unwrap().is_empty());
     }
 
     #[test]

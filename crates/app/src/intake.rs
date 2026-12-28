@@ -1,4 +1,4 @@
-//! Intake: watches its folders now; trades, exchange files, BOD and EOD as their phases are built.
+//! Intake: the files of the order systems and its folders now; exchange files, BOD and EOD as their phases are built.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,6 +10,7 @@ use platform::stop::Stop;
 use tonic::service::Routes;
 
 use crate::node::{self, Role};
+use crate::order_systems;
 use crate::settings::Installation;
 
 const EVERY: Duration = Duration::from_secs(5);
@@ -17,6 +18,7 @@ const EVERY: Duration = Duration::from_secs(5);
 pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let board = Arc::new(Board::default());
     let answers = node::start(site, Role::Intake, Arc::clone(&board), Routes::default(), stop)?;
+    order_systems::follow(site, Arc::clone(&board))?;
     let watched = site
         .folders
         .0

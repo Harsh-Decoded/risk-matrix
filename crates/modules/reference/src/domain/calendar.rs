@@ -55,10 +55,18 @@ impl Calendar {
 
     /// The last day before `date` on which the segment traded.
     pub fn previous_trading_day(&self, segment: Segment, date: Date) -> Date {
+        self.next_open(segment, date, Date::yesterday)
+    }
+
+    pub fn next_trading_day(&self, segment: Segment, date: Date) -> Date {
+        self.next_open(segment, date, Date::tomorrow)
+    }
+
+    fn next_open(&self, segment: Segment, date: Date, step: fn(Date) -> Result<Date, jiff::Error>) -> Date {
         let mut day = date;
         loop {
-            // the first day of the calendar is thousands of years away
-            day = day.yesterday().expect("a day before");
+            // both ends of the calendar are thousands of years away
+            day = step(day).expect("a day before and after");
             if self.closed(segment, day).is_none() {
                 return day;
             }
@@ -114,6 +122,7 @@ mod tests {
         assert_eq!(c.previous_trading_day(Segment::NseFo, date(2026, 12, 28)), date(2026, 12, 24));
         assert_eq!(c.previous_trading_day(Segment::Mcx, date(2026, 12, 28)), date(2026, 12, 25));
         assert_eq!(c.previous_trading_day(Segment::Mcx, date(2027, 1, 1)), date(2026, 12, 31));
+        assert_eq!(c.next_trading_day(Segment::NseFo, date(2026, 12, 24)), date(2026, 12, 28));
     }
 
     #[test]

@@ -19,6 +19,8 @@ kernel = { path = "crates/kernel" }
 platform = { path = "crates/platform" }
 rpc = { path = "crates/rpc" }
 market-data = { path = "crates/modules/market-data" }
+positions = { path = "crates/modules/positions" }
+trades = { path = "crates/modules/trades" }
 reference = { path = "crates/modules/reference" }
 margin = { path = "crates/modules/margin" }
 day-cycle = { path = "crates/modules/day-cycle" }

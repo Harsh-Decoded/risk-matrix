@@ -34,7 +34,15 @@ fn option(symbol: &str, expiry: Date, strike: Decimal, side: Side) -> Identity {
 
 /// Its token is its number plus 1000.
 fn contract(id: i64, underlying_id: i64, identity: Identity) -> Contract {
-    let terms = Terms { token: id + 1000, name: None, lot_size: 1, multiplier: dec!(1), tick_size: None };
+    let terms = Terms {
+        token: id + 1000,
+        name: None,
+        lot_size: 1,
+        multiplier: dec!(1),
+        tick_size: None,
+        units: dec!(1),
+        asset_code: None,
+    };
     Contract { id, identity, terms, underlying_id, closing: None }
 }
 
@@ -192,6 +200,33 @@ fn a_price_says_whether_the_contract_traded_today() {
     };
     assert!(!by_quantity(0));
     assert!(by_quantity(5));
+}
+
+/// BSE gives no time of a trade, and its line may repeat the picture of the evening before.
+#[test]
+fn a_quantity_heard_before_the_exchange_opens_is_yesterdays() {
+    let m = market();
+    let heard = |quantity, price, now| {
+        let news = News::Trade { token: SHARE_AT_BSE + 1000, price, mark: Mark::Quantity(quantity) };
+        m.take(Segment::BseCash, &news, now);
+        let quote = quote(&m, SHARE_AT_BSE);
+        (quote.last, quote.traded_today)
+    };
+    assert_eq!(heard(90_000, dec!(1500), at(8, 30)), (Some(dec!(1500)), false));
+    assert_eq!(heard(0, dec!(1500), at(9, 0)), (Some(dec!(1500)), false));
+    assert_eq!(heard(10, dec!(1510), at(9, 8)), (Some(dec!(1510)), true), "today's count starts again");
+    assert_eq!(heard(9, dec!(1509), at(9, 16)), (Some(dec!(1510)), true), "a late packet");
+}
+
+#[test]
+fn an_index_of_another_day_is_no_price_of_today() {
+    let m = market();
+    index(&m, dec!(23900), at(8, 30));
+    assert_eq!(m.spot(NIFTY), None, "the exchange repeats yesterday's value until it opens");
+    index(&m, dec!(24000), at(10, 0));
+    let tomorrow = News::Index { symbol: "NIFTY".into(), value: dec!(24500) };
+    assert_eq!(m.take(Segment::NseCash, &tomorrow, ist::at(date(2026, 12, 30), 9, 15)), Taken::OtherDay);
+    assert_eq!(m.spot(NIFTY), Some(dec!(24000)));
 }
 
 #[test]

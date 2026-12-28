@@ -25,11 +25,19 @@ impl Hours {
 /// Hours and minutes in India.
 type Clock = (i8, i8);
 
+/// No exchange trades earlier on a day: the auctions for the opening prices begin then.
+const FIRST_TRADES: Clock = (9, 0);
+
 const MCX_EVENING: Clock = (17, 0);
 const MCX_LATE_FARM_GOODS: Clock = (21, 0);
 /// Farm goods that also trade abroad. The other farm goods end when the evening begins.
 const LATE_FARM_GOODS: [&str; 6] = ["COTTON", "COTTONCNDY", "COTTONOIL", "KAPAS", "CPO", "RBDPMOLEIN"];
 const FARM_GOODS: [&str; 4] = ["CARDAMOM", "CASTORSEED", "MENTHAOIL", "BLACKPEPPER"];
+
+/// Until this moment the lines of the exchanges repeat what was true the evening before.
+pub fn first_trades(date: Date) -> Timestamp {
+    moment(date, FIRST_TRADES)
+}
 
 impl Calendar {
     /// `None` when the segment does not trade on `date`.

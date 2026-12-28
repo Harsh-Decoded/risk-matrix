@@ -19,7 +19,7 @@ The system is a modulith: ten modules in one program. The program is started onc
 | `infra/` | Compose file, image, example settings, server settings |
 | `scripts/` | The checks, and `hooks/` with the one that runs before a commit |
 | `docs/decisions/` | One file for each decision |
-| `docs/runbooks/` | How to run the server, load a day and check prices |
+| `docs/runbooks/` | How to run the server, load a day, read trades and check prices |
 | `docs/templates/` | Example files that users fill in |
 | `.github/` | The same checks on GitHub |
 
@@ -66,7 +66,7 @@ A backup container follows with phase 7.
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-reference, market-data, margin and day-cycle have code so far. A module gets its crate, `crates/modules/<module>`, when its
+reference, market-data, trades, positions, margin and day-cycle have code so far. A module gets its crate, `crates/modules/<module>`, when its
 phase starts.
 
 Inside a module, a folder exists only when it has content:
@@ -112,7 +112,8 @@ flowchart LR
 - **One form for all exchanges.** A reader knows one exchange's packets and gives back news: a trade, an official close, an
   index value. Everything after it is the same for all six segments.
 - **The newest price wins.** Every trade has a mark, its time or the quantity of the day, and an older one never replaces a
-  newer one. So packets may arrive twice or in the wrong order.
+  newer one. So packets may arrive twice or in the wrong order. What is heard before 09:00 is about the day before (decision
+  0024).
 - **One table for each loaded day.** When a day is loaded, a new table takes over the prices of the old one by contract
   number and replaces it in one step (decision 0021).
 - **Greeks for those who ask.** Only options that a position or a screen needs are calculated (decision 0020).
@@ -120,6 +121,38 @@ flowchart LR
   are quiet in trading hours are counted, and the status page shows them.
 
 How to compare the prices with another source: [runbooks/checking-prices.md](runbooks/checking-prices.md).
+
+## Trades and positions
+
+`trades` runs in intake and turns the lines of the order systems' files into trades. `positions` runs in core and has what
+every client holds, from the opening positions of the day and every trade since.
+
+```mermaid
+flowchart LR
+  oms([Files of the order systems]) -- new lines --> follower[A follower for each source]
+  follower -- trades, lines left out, place in the file --> db[(PostgreSQL)]
+  broker([Broker's opening file]) -- load-day --> db
+  db -- every half second, what changed --> live[(Positions and totals in core)]
+  prices[Price table] --> live
+  live -- a finished book per client --> readers[Margin and limits]
+```
+
+- **Saved together, so counted once.** The trades of some lines and the place reached in the file are one transaction. After
+  a stop, reading goes on exactly there.
+- **Every line has a fate.** It counts, repeats a trade that another file has, was replaced when its file was written again,
+  or is left out with its reason. Nothing is deleted.
+- **Changes have numbers.** Every change of a trade gets the next number. Core remembers the last one it has and asks for
+  what came after it.
+- **The trade keeps the words of the order system.** Which client a trade ID belongs to follows from the client list when
+  core reads the trade. So a new client list moves trades to their owner without changing them.
+- **Only what a change touches is calculated again.** The old figures of a position are taken out of its totals and the new
+  ones put in. Once a minute everything is added up from the beginning, and a difference is corrected and reported.
+- **One price rule.** `valuation_price` says what a contract is valued at, and positions, margin and limits all use it.
+- **Readers get finished books.** A `Book` never changes. A new quantity gives a new one, in which the clients that did not
+  change are the same objects, so a reader sees at once whose figures it has to renew.
+
+How to describe the files and what the status page says about them:
+[runbooks/trades-and-positions.md](runbooks/trades-and-positions.md).
 
 ## Margins
 

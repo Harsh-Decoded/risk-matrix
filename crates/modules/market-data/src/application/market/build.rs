@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use jiff::Timestamp;
 use kernel::{Exchange, Segment, ist};
-use reference::{Contract, Identity, Snapshot, UnderlyingKind};
+use reference::{Contract, Identity, Snapshot, UnderlyingKind, first_trades};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -85,7 +85,8 @@ pub(super) fn market(day: Arc<Snapshot>) -> Market {
         let until = ist::at(date.tomorrow().expect("a day after"), 0, 0);
         let closes = day.calendar.hours(segment, date).map_or(from, |h| h.close);
         let slots = first..places.len() as u32;
-        segments.insert(segment, SegmentTable { date, from, until, closes, tokens, identities, slots });
+        let trades = first_trades(date);
+        segments.insert(segment, SegmentTable { date, from, trades, until, closes, tokens, identities, slots });
     }
 
     let mut curves = Vec::with_capacity(groups.len());

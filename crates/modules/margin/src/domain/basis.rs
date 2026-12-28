@@ -200,17 +200,31 @@ fn cross_rules(snapshot: &Snapshot, rates: &Rates) -> CrossRules {
     if rates.baskets.is_empty() {
         return CrossRules::default();
     }
-    // only what has futures: a share that has none can go by a name that means another one in the list
-    let mut names: HashMap<(UnderlyingKind, &str), i64> = HashMap::new();
-    for segment in [Segment::NseFo, Segment::BseFo] {
+    let mut symbols: HashMap<(Segment, UnderlyingKind, &str), i64> = HashMap::new();
+    let mut asset_codes: HashMap<(UnderlyingKind, String), i64> = HashMap::new();
+    for segment in [Segment::NseFo, Segment::BseFo, Segment::NseCash, Segment::BseCash] {
         for contract in snapshot.days.get(&segment).into_iter().flat_map(|d| d.contracts()) {
-            if let Some(underlying) = snapshot.underlyings.get(&contract.underlying_id) {
-                names.entry((underlying.kind, contract.identity.symbol())).or_insert(contract.underlying_id);
+            let underlying = contract.underlying_id;
+            let Some(kind) = snapshot.underlyings.get(&underlying).map(|u| u.kind) else { continue };
+            symbols.entry((segment, kind, contract.identity.symbol())).or_insert(underlying);
+            if let Some(code) = &contract.terms.asset_code {
+                asset_codes.entry((kind, code.to_uppercase())).or_insert(underlying);
             }
         }
     }
-    let index = |name: &str| names.get(&(UnderlyingKind::Index, name)).copied();
-    let share = |name: &str| names.get(&(UnderlyingKind::Share, name)).copied();
+    let find = |kind: UnderlyingKind, name: &str| {
+        let by_desk = |segment: Segment| {
+            let symbol = snapshot.other_names.get(&(segment, name.to_string()))?;
+            symbols.get(&(segment, kind, symbol.as_str())).copied()
+        };
+        let by_desk = Segment::ALL.into_iter().find_map(by_desk);
+        by_desk.or_else(|| asset_codes.get(&(kind, name.to_string())).copied()).or_else(|| {
+            // only of what has futures: a code of the list can be the symbol of another share
+            [Segment::NseFo, Segment::BseFo].into_iter().find_map(|s| symbols.get(&(s, kind, name)).copied())
+        })
+    };
+    let index = |name: &str| find(UnderlyingKind::Index, name);
+    let share = |name: &str| find(UnderlyingKind::Share, name);
     CrossRules::new(&rates.baskets, &rates.pairs, index, share)
 }
 

@@ -38,7 +38,15 @@ fn day() -> (Snapshot, String, String) {
     let mut id = 0;
     let mut contract = |identity, underlying_id| {
         id += 1;
-        let terms = Terms { token: id, name: None, lot_size: 1, multiplier: Decimal::ONE, tick_size: None };
+        let terms = Terms {
+            token: id,
+            name: None,
+            lot_size: 1,
+            multiplier: Decimal::ONE,
+            tick_size: None,
+            units: Decimal::ONE,
+            asset_code: None,
+        };
         Contract { id, identity, terms, underlying_id, closing: None }
     };
     for n in 1..=SHARES {

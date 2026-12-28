@@ -24,7 +24,9 @@ with test packets.
    together with the description of its price line. A new version takes effect when core starts again.
 5. Connect the office shares on the server itself, for example with `mount.cifs` and a credentials file that only root
    can read. Put each below `APP_SHARES_DIR` and name it in `APP_FOLDERS`. The programs read them and never write.
-6. Start:
+6. Describe the files of the order systems and the broker's opening file:
+   [trades and positions](trades-and-positions.md).
+7. Start:
 
    ```sh
    cd infra && docker compose up -d --build
@@ -110,8 +112,9 @@ docker compose up -d            # starts again where it stopped
 
 - **A program crashes**: Docker starts it again by itself. `docker compose ps` shows how long each has been running.
 - **The server restarts**: all containers start again with Docker.
-- **The database is lost**: run `docker compose up -d` for an empty one, then restore a backup or load the latest day
-  again, see [loading a day](loading-a-day.md).
+- **The database is lost**: run `docker compose up -d` for an empty one. Then put a backup back with the steps under
+  "Going back to the version before", from stopping the programs on, or load the latest day again, see
+  [loading a day](loading-a-day.md).
 
 Who to call when a line, a share or the server itself fails is to be filled in by the owner on the server. Names and phone
 numbers do not belong in this public repository.

@@ -22,6 +22,12 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   moments. They are calculated and tested, and wait for the live positions.
 - Cross margin on the netted futures and shares of the broker accounts that have it. `broker-accounts.csv` says which do,
   and `app margin --cross` shows every offset.
+- Trades from the files that the order systems write all day. Each source is described in a settings file. Every line becomes
+  a trade or is listed with its reason, and a trade that two systems report counts once.
+- Opening positions from the broker's file, loaded with the day.
+- Live positions with MTM of the day, of today's trades and of the month, cost, value, exposure and Greeks, and their totals
+  per client, segment, kind, underlying and broker account.
+- `positions` prints what a client holds and gained, and `left-out` every line that did not become a trade or a position.
 - One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.
@@ -31,4 +37,6 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   `docs/runbooks`.
 - Logs are JSON lines with UTC times, an event name and a trace number that goes from program to program. Their level is a
   setting. A PAN in them shows its last four characters only.
+- Lines of libraries have the event `library.message`. No log shows a statement of the database's owner, whatever its level.
+- What the exchange lines repeat before 09:00 no longer counts as traded today.
 - The product's name stands in `brand/` only. Settings start with `APP_`, and the program is called `app`.

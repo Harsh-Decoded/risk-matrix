@@ -3,19 +3,21 @@
 
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use jiff::civil::Date;
 use kernel::{Exchange, Segment};
 use margin::day_files;
 use margin::{DayFile, FileKind, StoredFile};
+use positions::{BrokerLine, Layout, LeftOut, Matching};
 use reference::files::{self, FileProblem, Lines, Refusal, Refused};
-use reference::{BrokerAccount, Calendar, Client, DayState, StoreError, in_words};
+use reference::{BrokerAccount, Calendar, Client, DayState, Finder, Snapshot, StoreError, in_words};
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
 
 use crate::adapters::folder::{self, FoundFile, hash};
 use crate::adapters::journal::{self, Entry};
 use crate::domain::acceptance::{Size, doubt};
-use crate::domain::input::Input;
+use crate::domain::input::{Input, recognise};
 use crate::domain::report::{FileReport, Outcome, Present, Report, SegmentReport, judge};
 
 #[derive(Debug, thiserror::Error)]
@@ -33,12 +35,20 @@ pub enum LoadError {
 /// Only loads take this lock, so the number only has to differ from other locks of ours.
 const LOCK: i64 = 1;
 
-/// Loads what is in `folder` for `day`: the standing lists in it, and the files of the day in its folder of that name.
-/// Margin files are kept in `margin_files`. `accept_doubtful` loads files that look too short or have too many bad lines.
+/// Where a day is loaded from, and to.
+pub struct Places<'a> {
+    /// The standing lists lie in it, and the files of a day in its folder of that name.
+    pub folder: &'a Path,
+    /// Where margin files are kept.
+    pub margin_files: &'a Path,
+    /// How the broker writes the opening positions. Without it there are none.
+    pub opening: Option<&'a Layout>,
+}
+
+/// `accept_doubtful` loads files that look too short or have too many bad lines.
 pub async fn load_day(
     db: &mut PgConnection,
-    folder: &Path,
-    margin_files: &Path,
+    places: &Places<'_>,
     day: Date,
     accept_doubtful: bool,
 ) -> Result<Report, LoadError> {
@@ -46,7 +56,7 @@ pub async fn load_day(
     if !mine {
         return Err(LoadError::Busy);
     }
-    let result = load(db, folder, margin_files, day, accept_doubtful).await;
+    let result = load(db, places, day, accept_doubtful).await;
     // a connection that is lost has given the lock back by itself
     let _ = sqlx::query("SELECT pg_advisory_unlock($1)").bind(LOCK).execute(&mut *db).await;
     result
@@ -54,15 +64,16 @@ pub async fn load_day(
 
 async fn load(
     db: &mut PgConnection,
-    folder: &Path,
-    margin_files: &Path,
+    places: &Places<'_>,
     day: Date,
     accept_doubtful: bool,
 ) -> Result<Report, LoadError> {
+    let opening_of = |name: &str| Some((Input::Opening, Some(places.opening?.day_of(name)?)));
     let list = |path: PathBuf| {
-        folder::list(&path).map_err(|problem| LoadError::Folder { folder: path.display().to_string(), problem })
+        folder::list(&path, &|name| recognise(name).or_else(|| opening_of(name)))
+            .map_err(|problem| LoadError::Folder { folder: path.display().to_string(), problem })
     };
-    let (standing, of_day) = (list(folder.to_path_buf())?, list(folder.join(day.to_string()))?);
+    let (standing, of_day) = (list(places.folder.to_path_buf())?, list(places.folder.join(day.to_string()))?);
     let is_standing = |f: &FoundFile| f.input.is_some_and(|(i, _)| i.is_standing());
     let (standing, elsewhere): (Vec<_>, Vec<_>) = standing.into_iter().partition(is_standing);
     let (misplaced, of_day): (Vec<_>, Vec<_>) = of_day.into_iter().partition(is_standing);
@@ -70,18 +81,22 @@ async fn load(
     let mut run = Run {
         db,
         day,
-        margin_files,
+        margin_files: places.margin_files,
         accept_doubtful,
         report: Report { day, segments: vec![], files: vec![], unused: vec![], warnings: vec![] },
     };
     run.holidays(&standing).await?;
     run.clients(&standing).await?;
+    run.other_names(&standing).await?;
     let calendar = reference::calendar(run.db).await?;
     let mut used = Vec::new();
     for segment in Segment::ALL {
         run.segment(segment, &calendar, &of_day, &mut used).await?;
     }
     run.finish().await?;
+    if run.report.segments.iter().any(|s| s.state != DayState::Closed) {
+        run.opening(places.opening, &of_day, &mut used).await?;
+    }
 
     let mut report = run.report;
     let unused = of_day.iter().filter(|f| !used.contains(&f.name)).map(|f| match f.input {
@@ -178,6 +193,18 @@ impl Run<'_> {
             self.report.files.push(record(&mut tx, self.day, list, refused, None, notes).await?);
         }
         tx.commit().await?;
+        Ok(())
+    }
+
+    async fn other_names(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
+        let input = Input::OtherNames;
+        let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
+        if let Some(list) = self.prepare(input, file, false, files::other_names::other_names).await? {
+            let mut tx = self.db.begin().await?;
+            let stored = reference::store_other_names(&mut tx, &list.items).await;
+            let stored = stored.map(|()| (list.items.len(), vec![]));
+            self.report.files.push(end(tx, self.day, list, stored).await?);
+        }
         Ok(())
     }
 
@@ -293,6 +320,63 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// The positions that clients hold when the day begins. They are worked out in every load, because contracts and
+    /// prices that arrived after the file can settle what was open before.
+    async fn opening(
+        &mut self,
+        layout: Option<&Layout>,
+        files: &[FoundFile],
+        used: &mut Vec<String>,
+    ) -> Result<(), LoadError> {
+        let input = Input::Opening;
+        let Some(layout) = layout else {
+            self.report
+                .warnings
+                .push("no settings say how the broker writes the opening positions, so there are none".into());
+            return Ok(());
+        };
+        let Some(file) = self.choose(input, self.day, files, used) else { return Ok(()) };
+        let snapshot = reference::read_snapshot(self.db, self.day).await?;
+        if snapshot.days.is_empty() {
+            let notes = vec!["they wait for the contracts".to_string()];
+            let file_name = Some(file.name.clone());
+            self.report.files.push(FileReport { input, file_name, outcome: Outcome::Waiting, notes });
+            return Ok(());
+        }
+        let read = |bytes: &[u8]| positions::read_broker_file(bytes, layout);
+        let Some(mut list) = self.prepare(input, file, true, read).await? else { return Ok(()) };
+        let expired = self.expired(&list.items, &snapshot).await?;
+        let finder = Finder::new(Arc::new(snapshot));
+        let opened = Matching::new(self.day, &finder, &expired, layout.counts_in).open(&list.items);
+
+        list.notes.extend(opened.taken_as.iter().cloned());
+        list.notes.extend(name_some(&opened.left_out));
+        let same_file =
+            journal::hash_in_use(self.db, input, self.day, &list.file_name).await?.as_ref() == Some(&list.hash);
+        let mut tx = self.db.begin().await?;
+        let is_new = positions::store_opening(&mut tx, self.day, &opened).await?;
+        let report = if same_file && !is_new {
+            let file_name = Some(list.file_name);
+            FileReport { input, file_name, outcome: Outcome::Unchanged, notes: list.notes }
+        } else {
+            let loaded = list.items.len() - opened.left_out.len();
+            record(&mut tx, self.day, list, false, Some(loaded), vec![]).await?
+        };
+        tx.commit().await?;
+        self.report.files.push(report);
+        Ok(())
+    }
+
+    /// Finds the contracts of `lines` that ended before the day.
+    async fn expired(&mut self, lines: &[BrokerLine], today: &Snapshot) -> Result<Finder, LoadError> {
+        let first = lines.iter().filter_map(|l| l.contract.expiry()).min().filter(|e| *e < self.day);
+        let expired = match first {
+            Some(first) => reference::read_expired(self.db, first, self.day, today.other_names.clone()).await?,
+            None => Snapshot::default(),
+        };
+        Ok(Finder::new(Arc::new(expired)))
+    }
+
     /// Unlike the other files, all of a day are kept: the live margin and the peak use different ones.
     async fn margin_files(
         &mut self,
@@ -393,8 +477,8 @@ impl Run<'_> {
             }
         };
         let hash = hash(&bytes);
-        let in_use = journal::hash_in_use(self.db, input, self.day, &file.name).await?;
-        if !again && in_use.as_ref() == Some(&hash) {
+        let is_in_use = journal::hash_in_use(self.db, input, self.day, &file.name).await?.as_ref() == Some(&hash);
+        if !again && is_in_use {
             let file_name = Some(file.name.clone());
             self.report.files.push(FileReport { input, file_name, outcome: Outcome::Unchanged, notes: vec![] });
             return Ok(None);
@@ -411,7 +495,8 @@ impl Run<'_> {
                 out.items = lines.good;
                 match doubt(out.size, journal::last_lines(self.db, input).await?) {
                     _ if out.items.is_empty() => out.notes.push("no line of it can be used".into()),
-                    Some(reason) if !self.accept_doubtful => out.notes.push(reason),
+                    // what is in use was believed before, or a person accepted it
+                    Some(reason) if !self.accept_doubtful && !is_in_use => out.notes.push(reason),
                     doubt => {
                         out.notes.extend(doubt.map(|reason| format!("accepted by hand, although {reason}")));
                         self.note_age(&mut out).await?;
@@ -466,6 +551,17 @@ fn describe(what: &str, refused: &Refused) -> Vec<String> {
         .reasons()
         .map(|(reason, count)| format!("{} {what}: {reason} (first on line {})", count.lines, count.first_line))
         .collect()
+}
+
+/// Lines without a contract, one by one because a person has to look into each.
+fn name_some(left_out: &[LeftOut]) -> Vec<String> {
+    const MOST: usize = 20;
+    let one = |l: &LeftOut| format!("line {} left out: client {}, {}: {}", l.line, l.client, l.contract, l.reason);
+    let mut out: Vec<String> = left_out.iter().take(MOST).map(one).collect();
+    if left_out.len() > MOST {
+        out.push(format!("and {} more lines left out", left_out.len() - MOST));
+    }
+    out
 }
 
 /// Ends the step of one file: keeps it with its entry in the record, or takes it back and records why.

@@ -276,8 +276,10 @@ mod tests {
         all.iter().map(file).collect()
     }
 
+    type Short = (Date, u8);
+
     /// The files in the order in which they are tried, and the day's first one.
-    fn chosen(all: &[(FileKind, Date, u8)]) -> (Vec<(Date, u8)>, Option<(Date, u8)>) {
+    fn chosen(all: &[(FileKind, Date, u8)]) -> (Vec<Short>, Option<Short>) {
         let (files, short) = (files(all), |f: &StoredFile| (f.made_on, f.file.edition));
         let newest = newest_first(&files, NSE, FRIDAY, MONDAY);
         (newest.iter().map(|f| short(f)).collect(), first_of_the_day(&newest, MONDAY).map(short))

@@ -1,0 +1,86 @@
+syntax = "proto3";
+package positions.v1;
+
+// Core answers this with the positions as they stand at this moment.
+service Positions {
+  rpc FindClient(FindClientRequest) returns (FindClientResponse);
+}
+
+message FindClientRequest {
+  // The code of a client or a broker account, or an ID that somebody trades under.
+  string code = 1;
+}
+
+message FindClientResponse {
+  // The client whom the code belongs to. Without it the code is of a broker account, and there are only its totals.
+  optional string client = 1;
+  // Such as 2026-12-29.
+  string day = 2;
+  // No client in the list has this code, so it stands for itself.
+  bool pending = 3;
+  // Otherwise something of this client is known to be missing.
+  bool complete = 4;
+  repeated Position positions = 5;
+  // The whole first, then its parts.
+  repeated Total totals = 6;
+  // Contracts that have expired this month.
+  repeated Booked booked = 7;
+}
+
+// Prices and money are decimal texts, because a floating point number cannot hold every amount. Money is in rupees.
+// Quantities are shares on NSE and BSE, lots on MCX and contracts in currency.
+message Position {
+  string segment = 1;
+  // What the contract is, in words.
+  string contract = 2;
+  // From the opening positions. Below zero when sold.
+  int64 carried = 3;
+  int64 bought = 4;
+  int64 sold = 5;
+  // Where the open quantity breaks even: what was paid less what came in, for each unit.
+  optional string average = 6;
+  optional string price = 7;
+  string price_from = 8;
+  // A price or the rate of its currency is missing.
+  bool in_doubt = 9;
+  optional Money money = 10;
+  optional Greeks greeks = 11;
+}
+
+message Money {
+  string day_mtm = 1;
+  // Of today's trades alone.
+  string trades_mtm = 2;
+  string month_mtm = 3;
+  string bought = 4;
+  string sold = 5;
+  // Of the open quantity.
+  string cost = 6;
+  // Below zero when sold.
+  string value = 7;
+  string exposure = 8;
+}
+
+// Of the whole quantity.
+message Greeks {
+  string delta = 1;
+  string gamma = 2;
+  string theta = 3;
+  string vega = 4;
+}
+
+message Total {
+  // What is added up, in words.
+  string of = 1;
+  Money money = 2;
+  Greeks greeks = 3;
+  // Positions with a price or a rate missing.
+  uint32 in_doubt = 4;
+  // Options whose Greeks are not known, and not in the sum.
+  uint32 without_greeks = 5;
+}
+
+message Booked {
+  string contract = 1;
+  string amount = 2;
+}
