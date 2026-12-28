@@ -41,7 +41,7 @@ pub fn on_signal() -> std::io::Result<Stop> {
             _ = term.recv() => {}
             _ = int.recv() => {}
         }
-        tracing::info!("asked to stop");
+        tracing::info!(event = "program.stopping", "asked to stop");
         stopper.stop();
     });
     Ok(stop)

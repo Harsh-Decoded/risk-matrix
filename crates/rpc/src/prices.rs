@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use tonic::transport::Channel;
 use tonic::{Request, Response, Status};
 
 mod wire {
@@ -8,6 +7,7 @@ mod wire {
     tonic::include_proto!("prices.v1");
 }
 
+use crate::Connection;
 use wire::prices_client::PricesClient;
 use wire::prices_server::{Prices, PricesServer};
 pub use wire::{FindQuotesRequest, FindQuotesResponse, Greeks, Quote};
@@ -29,7 +29,7 @@ impl Prices for PriceService {
 }
 
 /// `Err` holds the reason in words.
-pub async fn find_quotes(channel: Channel, request: FindQuotesRequest) -> Result<FindQuotesResponse, String> {
+pub async fn find_quotes(channel: Connection, request: FindQuotesRequest) -> Result<FindQuotesResponse, String> {
     match PricesClient::new(channel).find_quotes(request).await {
         Ok(answer) => Ok(answer.into_inner()),
         Err(e) if e.code() == tonic::Code::FailedPrecondition => Err(e.message().into()),

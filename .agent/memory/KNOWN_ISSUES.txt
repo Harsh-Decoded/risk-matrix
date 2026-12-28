@@ -8,9 +8,6 @@ K-2 | The day snapshot has only been tested with made-up files | a column or val
       refused, or counted as a bad line | the result of load-day names every line it leaves out | Q-1
 K-3 | A trading session on a weekend cannot be loaded | on such a day the segment counts as closed | none; needs a way to
       enter special sessions, planned with the calendar page of phase 6 | agent
-K-4 | Logs do not yet follow section 8 of the standard: times are India time and not UTC, lines carry no version,
-      environment, event name or trace id, and the level cannot be set in infra/.env | following one action through
-      several programs is hard | the status page shows the state of each part | Q-3
 K-5 | Nothing proposes updates of libraries by itself (standard 7.4) | an old library is noticed only when a fault in it is
       known and somebody pushes | cargo deny on every push | Q-4
 K-20 | BSE's line has a field for the closing price, but what it holds during the day is not known | BSE's official close of

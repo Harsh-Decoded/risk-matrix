@@ -22,4 +22,6 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 ### Changed
 - The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in
   `docs/runbooks`.
+- Logs are JSON lines with UTC times, an event name and a trace number that goes from program to program. Their level is a
+  setting. A PAN in them shows its last four characters only.
 - The product's name stands in `brand/` only. Settings start with `APP_`, and the program is called `app`.

@@ -116,6 +116,21 @@ sql() { compose exec -T -e PGPASSWORD="$1" db psql -U app -d app -c "CREATE TABL
 refuses "permission denied for schema trades" sql app-smoke
 refuses "password authentication failed" sql wrong
 
+step "every line of the logs has its fields"
+for role in migrate core intake web; do
+    compose logs --no-log-prefix "$role" | python3 -c '
+import json, sys
+count = 0
+for line in sys.stdin:
+    fields = json.loads(line)
+    missing = {"timestamp", "level", "service", "version", "environment", "trace_id", "event", "message"} - fields.keys()
+    if missing or fields["service"] != sys.argv[1]:
+        sys.exit(f"{missing} missing or another service: {line}")
+    count += 1
+sys.exit(None if count else "no lines")
+' "$role"
+done
+
 step "a mistyped setting and a second core are refused"
 refuses "unknown setting APP_FEED_NSCEM" docker run --rm -e APP_FEED_NSCEM=x app:local core
 refuses "another program already answers" compose run --rm --no-deps core

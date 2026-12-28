@@ -4,6 +4,7 @@ use anyhow::Result;
 use kernel::Segment;
 use market_data::FeedAddress;
 use platform::folders::FolderList;
+use platform::logging::Logging;
 use platform::paths::Paths;
 use platform::settings::Settings;
 
@@ -11,7 +12,7 @@ use platform::settings::Settings;
 pub struct Installation {
     pub paths: Paths,
     pub database_host: String,
-    pub log_json: bool,
+    pub logging: Logging,
     pub feeds: Vec<(Segment, FeedAddress)>,
     pub folders: FolderList,
     pub web_port: u16,
@@ -20,6 +21,8 @@ pub struct Installation {
 const ROOT: &str = "APP_ROOT";
 const DATABASE_HOST: &str = "APP_DATABASE_HOST";
 const LOG_JSON: &str = "APP_LOG_JSON";
+const LOG_LEVEL: &str = "APP_LOG_LEVEL";
+const ENVIRONMENT: &str = "APP_ENVIRONMENT";
 const FOLDERS: &str = "APP_FOLDERS";
 const WEB_PORT: &str = "APP_WEB_PORT";
 const FEED: &str = "APP_FEED_";
@@ -27,7 +30,7 @@ const FEED: &str = "APP_FEED_";
 impl Installation {
     pub fn from_env() -> Result<Self> {
         let feed_names = Segment::ALL.map(|s| (s, format!("{FEED}{}", s.code())));
-        let mut known = vec![ROOT, DATABASE_HOST, LOG_JSON, FOLDERS, WEB_PORT];
+        let mut known = vec![ROOT, DATABASE_HOST, LOG_JSON, LOG_LEVEL, ENVIRONMENT, FOLDERS, WEB_PORT];
         known.extend(feed_names.iter().map(|(_, name)| name.as_str()));
         let s = Settings::from_env(&known)?;
 
@@ -42,10 +45,16 @@ impl Installation {
                 feeds.push((*segment, address));
             }
         }
+        let standard = Logging::default();
+        let logging = Logging {
+            json: s.parse(LOG_JSON, str::parse)?.unwrap_or(standard.json),
+            level: s.parse(LOG_LEVEL, str::parse)?.unwrap_or(standard.level),
+            environment: s.parse(ENVIRONMENT, str::parse)?.unwrap_or(standard.environment),
+        };
         Ok(Self {
             paths,
             database_host,
-            log_json: s.parse(LOG_JSON, str::parse)?.unwrap_or(false),
+            logging,
             feeds,
             folders: s.parse(FOLDERS, str::parse)?.unwrap_or_default(),
             web_port: s.parse(WEB_PORT, str::parse)?.unwrap_or(8080),

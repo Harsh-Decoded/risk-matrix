@@ -16,11 +16,11 @@ pub async fn run(site: &Installation) -> Result<()> {
     loop {
         match db::migrate(&owner, &app).await {
             Ok(version) => {
-                tracing::info!(version, "the database is up to date");
+                tracing::info!(event = "database.up_to_date", schema_version = version, "the database is up to date");
                 return Ok(());
             }
             Err(e) if tried < TRIES && db::is_connection_problem(&e) => {
-                tracing::warn!(tried, "the database is not reachable yet: {e:#}");
+                tracing::warn!(event = "database.not_reachable", tried, "the database is not reachable yet: {e:#}");
                 tried += 1;
                 tokio::time::sleep(PAUSE).await;
             }

@@ -45,7 +45,7 @@ tonic-prost = "0.14.9"
 tonic-prost-build = "0.14.9"
 tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "fmt", "json", "std"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]

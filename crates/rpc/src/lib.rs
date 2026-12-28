@@ -2,10 +2,12 @@
 
 mod node;
 pub mod prices;
+mod traced;
 mod transport;
 
 pub use node::{NodeService, StatusSource, ask_status, server as node_server};
-pub use transport::{channel, listen};
+pub use traced::Traced;
+pub use transport::{Connection, channel, listen};
 
 /// Why another program did not answer, in words that follow its name.
 fn problem(e: &tonic::Status) -> String {

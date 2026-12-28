@@ -33,7 +33,7 @@ struct Attempt {
 /// What was saved before the last restart. Without it the program starts all the same.
 pub fn last_save(store: &dyn PriceStore) -> Option<Kept> {
     store.load().unwrap_or_else(|e| {
-        tracing::warn!("today's prices from before the restart cannot be read: {e}");
+        tracing::warn!(event = "prices.not_restored", "today's prices from before the restart cannot be read: {e}");
         None
     })
 }

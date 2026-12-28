@@ -19,7 +19,7 @@ The system is a modulith: ten modules in one program. The program is started onc
 | `infra/` | Compose file, image, example settings, server settings |
 | `scripts/` | The checks, and `hooks/` with the one that runs before a commit |
 | `docs/decisions/` | One file for each decision |
-| `docs/runbooks/` | How to run the server and load a day |
+| `docs/runbooks/` | How to run the server, load a day and check prices |
 | `docs/templates/` | Example files that users fill in |
 | `.github/` | The same checks on GitHub |
 
@@ -104,7 +104,8 @@ together with its entry in `day_cycle.input_file`, so a load can stop anywhere a
 3. a file in `domain/` uses files, the network, the database, threads or the clock,
 4. a new crate is neither a module nor part of the frame,
 5. a module stands outside `crates/modules`, or has a file or folder beside those named above,
-6. a file outside `brand/` contains the product's name.
+6. a file outside `brand/` contains the product's name,
+7. a log entry has no event name.
 
 A change of these rules is a change of that file, so it shows in review.
 
@@ -116,6 +117,8 @@ A change of these rules is a change of that file, so it shows in review.
   Another program being down is only a warning.
 - **Database.** Programs start without it and connect again by themselves. A program older than the schema reports a
   failure.
+- **Logs.** One line of JSON for each event, with the same first fields everywhere. A trace number goes with a request from
+  program to program, in the W3C header `traceparent`. A PAN shows its last four characters only, whoever wrote the line.
 - **Stop.** SIGTERM ends every program within seconds, with exit code 0.
 - **Hang.** Core ends itself when its main loop stands still for 30 seconds, and Docker starts it again.
 - **One of each.** A second core refuses to start while the first one answers.

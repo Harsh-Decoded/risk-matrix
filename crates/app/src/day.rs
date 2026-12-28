@@ -42,7 +42,12 @@ pub fn watch(site: &Installation, board: Arc<Board>, mut saved: Option<Kept>) ->
                 Ok(Some(market)) => {
                     let day = market.day();
                     let contracts: usize = day.days.values().map(|d| d.contracts().len()).sum();
-                    tracing::info!(version = day.version, contracts, "the trading day is in memory");
+                    tracing::info!(
+                        event = "day.in_memory",
+                        data_version = day.version,
+                        contracts,
+                        "the trading day is in memory"
+                    );
                     newest.send_replace(Some(Arc::clone(&market)));
                     before = held.replace(Held { today, market }).map(|h| h.market);
                     String::new()
@@ -50,7 +55,7 @@ pub fn watch(site: &Installation, board: Arc<Board>, mut saved: Option<Kept>) ->
                 Err(e) => format!("{e:#}"),
             };
             if !problem.is_empty() && problem != last_problem {
-                tracing::warn!("the trading day cannot be read: {problem}");
+                tracing::warn!(event = "day.not_readable", "the trading day cannot be read: {problem}");
             }
             board.post(PART, VALID_FOR, checks(held.as_ref(), today, !problem.is_empty()));
             last_problem = problem;

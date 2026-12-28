@@ -48,7 +48,21 @@ During trading hours every feed should say `ok … receiving`.
 | `failed … the share is not connected on this server` | The folder exists, but the other machine's share is not mounted on it. |
 | `failed … does not answer for … seconds` | The other machine is off or its share hangs. |
 
-Logs: `docker compose logs -f core`.
+## Reading the logs
+
+Every line is one event: time in UTC, level, program, version, environment, trace number, name of the event, a sentence.
+Docker keeps the newest 200 MB of each program.
+
+```sh
+docker compose logs -f core                                                # as it happens
+docker compose logs --no-log-prefix core | jq -r '[.timestamp, .level, .event, .message] | join("  ")'
+docker compose logs --no-log-prefix core | grep '"event":"feed.stopped"'   # one kind of event
+docker compose logs --no-log-prefix | grep 4bf92f3577b34da6                # one request through all programs
+```
+
+A command that fails prints its trace number. Lines that belong to no request carry the number of the program's run.
+`APP_LOG_LEVEL=debug` in `infra/.env` and `docker compose up -d` show more, every request between the programs for
+example. That restarts core, so not in trading hours.
 
 ## Updating
 

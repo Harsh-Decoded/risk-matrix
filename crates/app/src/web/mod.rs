@@ -24,7 +24,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, site.web_port));
     let listener = TcpListener::bind(address).await.with_context(|| format!("opening port {}", site.web_port))?;
     let answers = node::start(site, Role::Web, Arc::new(Board::default()), Routes::default(), stop.clone())?;
-    let router = Router::new().route("/", get(show_status)).with_state(Arc::new(site.clone()));
+    let router = Router::new().route("/", get(show_status)).with_state(Arc::new(site.clone())).layer(rpc::Traced);
     let pages = async {
         axum::serve(listener, router).with_graceful_shutdown(stop.wait()).await.context("serving the web pages")
     };

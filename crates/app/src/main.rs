@@ -18,7 +18,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use jiff::civil::Date;
-use kernel::Segment;
+use kernel::{Segment, TraceId};
 use platform::{logging, stop};
 
 use crate::node::Role;
@@ -72,42 +72,51 @@ enum Command {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    match run(cli.command).await {
-        Ok(code) => code,
-        Err(e) => {
-            eprintln!("error: {e:#}");
-            ExitCode::FAILURE
-        }
-    }
+    run(cli.command).await.unwrap_or_else(|e| {
+        eprintln!("error: {e:#}\ntrace number {}", TraceId::current());
+        ExitCode::FAILURE
+    })
 }
 
 async fn run(command: Command) -> anyhow::Result<ExitCode> {
     let site = Installation::from_env()?;
     match command {
-        Command::Status { role } => return Ok(status::print(&site, role).await),
-        Command::Healthy { role } => return Ok(status::healthy(&site, role).await),
-        Command::LoadDay { day, accept_doubtful } => return load_day::run(&site, day, accept_doubtful).await,
-        Command::ShowPrices { name, expiry } => return show_prices::print(&site, name, expiry).await,
-        Command::CheckRecording { segment, file } => return check_recording::run(&site, segment, &file).await,
-        _ => {}
+        Command::Core => serve(&site, Role::Core).await,
+        Command::Intake => serve(&site, Role::Intake).await,
+        Command::Web => serve(&site, Role::Web).await,
+        Command::Migrate => {
+            logging::start("migrate", &site.logging);
+            Ok(ended(migrate::run(&site).await))
+        }
+        Command::LoadDay { day, accept_doubtful } => load_day::run(&site, day, accept_doubtful).await,
+        Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,
+        Command::CheckRecording { segment, file } => check_recording::run(&site, segment, &file).await,
+        Command::Status { role } => Ok(status::print(&site, role).await),
+        Command::Healthy { role } => Ok(status::healthy(&site, role).await),
     }
-    logging::start(site.log_json);
-    if let Command::Migrate = command {
-        migrate::run(&site).await?;
-        return Ok(ExitCode::SUCCESS);
-    }
+}
+
+/// Runs until it is asked to stop or something in it fails.
+async fn serve(site: &Installation, role: Role) -> anyhow::Result<ExitCode> {
+    logging::start(role.name(), &site.logging);
     let stop = stop::on_signal()?;
-    match command {
-        Command::Core => core::run(&site, stop).await?,
-        Command::Intake => intake::run(&site, stop).await?,
-        Command::Web => web::run(&site, stop).await?,
-        Command::Migrate
-        | Command::Status { .. }
-        | Command::Healthy { .. }
-        | Command::LoadDay { .. }
-        | Command::ShowPrices { .. }
-        | Command::CheckRecording { .. } => unreachable!("handled above"),
+    Ok(ended(match role {
+        Role::Core => core::run(site, stop).await,
+        Role::Intake => intake::run(site, stop).await,
+        Role::Web => web::run(site, stop).await,
+    }))
+}
+
+/// The reason goes to the log, where everything else about the program is.
+fn ended(result: anyhow::Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => {
+            tracing::info!(event = "program.stopped", "stopped");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            tracing::error!(event = "program.failed", "{e:#}");
+            ExitCode::FAILURE
+        }
     }
-    tracing::info!("stopped");
-    Ok(ExitCode::SUCCESS)
 }

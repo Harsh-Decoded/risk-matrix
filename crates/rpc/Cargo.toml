@@ -19,6 +19,7 @@ tokio-stream.workspace = true
 tonic.workspace = true
 tonic-prost.workspace = true
 tower.workspace = true
+tracing.workspace = true
 
 [build-dependencies]
 protox.workspace = true

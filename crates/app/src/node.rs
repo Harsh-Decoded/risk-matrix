@@ -60,8 +60,9 @@ pub fn start(
         started_at,
         checks: board.read(),
     });
-    tracing::info!(role = role.name(), version = VERSION, "started");
+    tracing::info!(event = "program.started", "started");
     let server = tonic::transport::Server::builder()
+        .layer(rpc::Traced)
         .add_routes(services.add_service(rpc::node_server(status)))
         .serve_with_incoming_shutdown(incoming, stop.clone().wait());
     Ok(async move {
@@ -73,7 +74,7 @@ pub fn start(
         match tokio::time::timeout(STOP_WITHIN, server).await {
             Ok(ended) => ended.context("answering the other programs"),
             Err(_) => {
-                tracing::warn!("a question from another program was still open");
+                tracing::warn!(event = "request.still_open", "a question from another program was still open");
                 Ok(())
             }
         }
