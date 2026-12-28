@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
@@ -519,7 +520,7 @@ async fn e1_margin_files_of_the_day_before_are_used_until_the_day_has_its_own(po
     let state = async || {
         let day = read(&pool, TUESDAY).await;
         let choices = margin::Choices::read(&mut pool.acquire().await.unwrap(), &day).await.unwrap();
-        let bases = choices.load(&kept, &day);
+        let bases = choices.load(&kept, Arc::new(day));
         let check = bases.checks().into_iter().find(|c| c.name == "NSE F&O margin files").unwrap();
         (bases.newest.segments[&NseFo].file.clone().unwrap(), check)
     };
@@ -544,7 +545,7 @@ async fn r11_an_index_with_a_share_that_has_no_futures_is_named(pool: PgPool) {
     load(&pool, &files, TUESDAY).await;
     let day = read(&pool, TUESDAY).await;
     let choices = margin::Choices::read(&mut pool.acquire().await.unwrap(), &day).await.unwrap();
-    let bases = choices.load(&files.0.join("kept"), &day);
+    let bases = choices.load(&files.0.join("kept"), Arc::new(day));
     let check = bases.checks().into_iter().find(|c| c.name == "BSE F&O margin files").unwrap();
     // the files are of the evening before, as they always are
     let expected = "BSERISK20261229-00.spn; IW_281226; IB_281226; \

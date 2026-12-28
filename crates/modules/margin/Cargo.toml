@@ -11,6 +11,8 @@ workspace = true
 
 [dependencies]
 kernel.workspace = true
+market-data.workspace = true
+positions.workspace = true
 reference.workspace = true
 flate2.workspace = true
 jiff.workspace = true

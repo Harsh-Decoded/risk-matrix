@@ -7,6 +7,8 @@ mod domain;
 pub use adapters::position_list::{ListedPosition, position_list};
 pub use adapters::{day_files, day_record, rate_files, span_file};
 pub use application::bases::{Bases, Choices};
+pub use application::keeper::{Keeper, planned_samples, trading_day};
+pub use application::margins::Margins;
 pub use domain::account::{AccountMargin, netted};
 pub use domain::basis::{Basis, FileInUse, On};
 pub use domain::closing::ClosingPrices;
@@ -20,5 +22,5 @@ pub use domain::margin::{Gap, Margin, Missing, Parts, Prices, SegmentMargin, Und
 pub use domain::peak::{Peak, PeakOf, Peaks, SavedPeaks};
 pub use domain::rates::{CashRate, CashRates, Rates, share_rates};
 pub use domain::risk_file::{Commodity, ContractRisk, RiskFile};
-pub use domain::sample::{Sample, SampleKind, SampleState, plan};
+pub use domain::sample::{Sample, SampleKind, SampleState};
 pub use domain::span::Span;

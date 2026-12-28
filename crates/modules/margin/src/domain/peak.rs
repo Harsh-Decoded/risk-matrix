@@ -43,6 +43,8 @@ pub type SavedPeaks = (Arc<str>, Vec<(PeakOf, Peak)>);
 pub struct Peaks {
     clients: HashMap<Arc<str>, ClientPeaks>,
     unsaved: HashSet<Arc<str>>,
+    /// Whether trades of somebody unknown are missing now.
+    are_all_in_doubt: bool,
 }
 
 impl Peaks {
@@ -52,7 +54,7 @@ impl Peaks {
             let peaks = peaks.into_iter().collect();
             (client, ClientPeaks { peaks, has_start: true })
         });
-        Self { clients: clients.collect(), unsaved: HashSet::new() }
+        Self { clients: clients.collect(), ..Self::default() }
     }
 
     /// Whether the margin of the positions that a client brought into the day still has to be shown to `see_start`.
@@ -133,13 +135,25 @@ impl Peaks {
         self.clients.get(client)?.peaks.get(&of)
     }
 
+    /// The peaks of a client as they are to be shown and kept.
+    pub fn all_of(&self, client: &str) -> Vec<(PeakOf, Peak)> {
+        let known = self.clients.get(client).map(|c| &c.peaks).into_iter().flatten();
+        let as_known_now = |p: &Peak| Peak { is_complete: p.is_complete && !self.are_all_in_doubt, ..p.clone() };
+        known.map(|(of, peak)| (*of, as_known_now(peak))).collect()
+    }
+
+    /// While trades are missing, every peak is in doubt. That ends when they have come, because the margins that follow
+    /// from them are then seen too.
+    pub fn doubt_all(&mut self, are_missing: bool) {
+        if self.are_all_in_doubt != are_missing {
+            self.are_all_in_doubt = are_missing;
+            self.unsaved.extend(self.clients.keys().cloned());
+        }
+    }
+
     /// The clients whose peaks changed since the last call. One without peaks has lost them.
     pub fn take_unsaved(&mut self) -> Vec<SavedPeaks> {
-        let peaks = |client: &Arc<str>| {
-            let known = self.clients.get(client).map(|c| &c.peaks);
-            known.into_iter().flatten().map(|(of, peak)| (*of, peak.clone())).collect()
-        };
-        let out = self.unsaved.iter().map(|client| (Arc::clone(client), peaks(client))).collect();
+        let out = self.unsaved.iter().map(|client| (Arc::clone(client), self.all_of(client))).collect();
         self.unsaved.clear();
         out
     }
