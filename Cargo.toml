@@ -32,6 +32,7 @@ positions = { path = "crates/modules/positions" }
 trades = { path = "crates/modules/trades" }
 reference = { path = "crates/modules/reference" }
 margin = { path = "crates/modules/margin" }
+limits = { path = "crates/modules/limits" }
 day-cycle = { path = "crates/modules/day-cycle" }
 access = { path = "crates/modules/access" }
 

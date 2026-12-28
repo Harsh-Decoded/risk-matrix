@@ -62,11 +62,10 @@ A backup container follows with phase 7.
 | positions | Live book, valuation, MTM, client totals | reference, market-data, trades |
 | margin | SPAN, exposure, VaR, cross and peak margin | reference, market-data, positions |
 | limits | Limits, rules, bans, index limits, alerts | reference, market-data, positions, margin, notices |
-| day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, notices |
+| day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, limits, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-notices, limits and reports have no code yet. A module gets its crate, `crates/modules/<module>`, when its
-phase starts.
+notices and reports have no code yet. A module gets its crate, `crates/modules/<module>`, when its phase starts.
 
 Inside a module, a folder exists only when it has content:
 
@@ -191,6 +190,31 @@ flowchart LR
   beside the calculations and gives up after a few seconds, so a slow database never holds up a margin.
 - **Nothing counts as zero.** A contract without risk figures, rate or price is named in the result, and the margin is
   marked as incomplete. While the trades of an order system cannot be read, no margin counts as complete.
+
+## Limits and alerts
+
+```mermaid
+flowchart LR
+  lists([limits.csv, funds.csv]) -- load-day --> db[(PostgreSQL)]
+  db -- when their version rises --> keeper[Keeper: twice a second]
+  positions[Positions and totals] --> keeper
+  margins[Margins] --> keeper
+  keeper -- alerts that changed --> db
+  keeper -- open alerts, use of every limit --> readers[Whoever shows them]
+```
+
+- **Calculated in `domain`, joined in `application`.** `check(figures, limits)` compares what is known of one client with the
+  limits that apply. It knows neither the database nor the other modules' tables.
+- **Only who changed is checked.** The positions count their changes, and a margin that did not change is the same object.
+- **A finding is not an alert.** A check finds the same thing twice a second. `Tracker` makes one alert of it, raises it when
+  it gets worse, and ends it when it has been gone for 30 seconds.
+- **Not known is not good.** When a margin or the funds are missing, or the margins are old, the check says that it is not
+  sure. What it finds counts, but it ends no alert.
+- **Lists have versions.** Every change of the limits raises `limits.list_version`, every change of the funds
+  `reference.funds_version`, in the same transaction. Core looks at both on every round.
+- **Core gives an alert its number.** So alerts are found and counted while the database is away, and written afterwards.
+
+What the desk enters and what the status page says: [runbooks/limits-and-alerts.md](runbooks/limits-and-alerts.md).
 
 ## Sign-in and requests
 

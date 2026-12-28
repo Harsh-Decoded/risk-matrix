@@ -83,18 +83,24 @@ async fn load(
         day,
         margin_files: places.margin_files,
         accept_doubtful,
+        clients_are_new: false,
         report: Report { day, segments: vec![], files: vec![], unused: vec![], warnings: vec![] },
     };
     run.holidays(&standing).await?;
     run.clients(&standing).await?;
     run.other_names(&standing).await?;
+    run.limits(&standing).await?;
     let calendar = reference::calendar(run.db).await?;
     let mut used = Vec::new();
     for segment in Segment::ALL {
         run.segment(segment, &calendar, &of_day, &mut used).await?;
     }
+    let trades = run.report.segments.iter().any(|s| s.state != DayState::Closed);
+    if trades {
+        run.funds(&of_day, &mut used).await?;
+    }
     run.finish().await?;
-    if run.report.segments.iter().any(|s| s.state != DayState::Closed) {
+    if trades {
         run.opening(places.opening, &of_day, &mut used).await?;
     }
 
@@ -128,6 +134,8 @@ struct Run<'a> {
     day: Date,
     margin_files: &'a Path,
     accept_doubtful: bool,
+    /// Whether this load has changed the client list.
+    clients_are_new: bool,
     report: Report,
 }
 
@@ -168,12 +176,11 @@ impl Run<'_> {
         )
         .await;
         let refused = result.is_err();
+        self.clients_are_new = !refused;
         let (notes, reasons) = match result {
             Ok(stored) if clients.is_some() && !stored.not_listed.is_empty() => {
                 let left = stored.not_listed;
-                let some = left.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
-                let more = if left.len() > 5 { ", …" } else { "" };
-                (vec![format!("{} not in the list stay as they are: {some}{more}", left.len())], vec![])
+                (vec![format!("{} not in the list stay as they are: {}", left.len(), some_of(&left))], vec![])
             }
             Ok(_) => (vec![], vec![]),
             Err(StoreError::Database(e)) => return Err(e.into()),
@@ -203,6 +210,34 @@ impl Run<'_> {
             let mut tx = self.db.begin().await?;
             let stored = reference::store_other_names(&mut tx, &list.items).await;
             let stored = stored.map(|()| (list.items.len(), vec![]));
+            self.report.files.push(end(tx, self.day, list, stored).await?);
+        }
+        Ok(())
+    }
+
+    async fn limits(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
+        let input = Input::Limits;
+        let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
+        if let Some(list) = self.prepare(input, file, false, limits::read_limit_list).await? {
+            let mut tx = self.db.begin().await?;
+            limits::store_limits(&mut tx, &list.items).await?;
+            let lines = list.items.len();
+            self.report.files.push(end(tx, self.day, list, Ok((lines, vec![]))).await?);
+        }
+        Ok(())
+    }
+
+    async fn funds(&mut self, files: &[FoundFile], used: &mut Vec<String>) -> Result<(), LoadError> {
+        let input = Input::Funds;
+        let Some(file) = self.choose(input, self.day, files, used) else { return Ok(()) };
+        // a client that only the newest list has named can be in it too
+        if let Some(list) = self.prepare(input, file, self.clients_are_new, files::funds::funds).await? {
+            let mut tx = self.db.begin().await?;
+            let stored = reference::store_funds(&mut tx, self.day, &list.items).await.map(|unknown| {
+                let notes = (!unknown.is_empty())
+                    .then(|| format!("{} left out: not in the client list: {}", unknown.len(), some_of(&unknown)));
+                (list.items.len() - unknown.len(), notes.into_iter().collect())
+            });
             self.report.files.push(end(tx, self.day, list, stored).await?);
         }
         Ok(())
@@ -493,7 +528,7 @@ impl Run<'_> {
                 out.notes = describe("left out", &lines.left_out);
                 out.notes.extend(describe("cannot be read", &lines.bad));
                 out.items = lines.good;
-                match doubt(out.size, journal::last_lines(self.db, input).await?) {
+                match doubt(out.size, journal::last_lines(self.db, input).await?, input.needs_every_line()) {
                     _ if out.items.is_empty() => out.notes.push("no line of it can be used".into()),
                     // what is in use was believed before, or a person accepted it
                     Some(reason) if !self.accept_doubtful && !is_in_use => out.notes.push(reason),
@@ -511,10 +546,10 @@ impl Run<'_> {
         Ok(None)
     }
 
-    /// Contracts change every day, so the same file again is an old one that nobody replaced. The name does not always
-    /// tell: MCX's has no date, and the others may be dated a day early.
+    /// Contracts and funds change every day, so the same file again is an old one that nobody replaced. The name does not
+    /// always tell: MCX's contracts and the funds have no date, and the others may be dated a day early.
     async fn note_age<T>(&mut self, out: &mut Prepared<T>) -> Result<(), LoadError> {
-        if !matches!(out.input, Input::Contracts(_)) {
+        if !matches!(out.input, Input::Contracts(_) | Input::Funds) {
             return Ok(());
         }
         if let Some(earlier) = journal::earlier_day_of(self.db, out.input, self.day, &out.hash).await? {
@@ -551,6 +586,12 @@ fn describe(what: &str, refused: &Refused) -> Vec<String> {
         .reasons()
         .map(|(reason, count)| format!("{} {what}: {reason} (first on line {})", count.lines, count.first_line))
         .collect()
+}
+
+/// The first few codes of a list.
+fn some_of(codes: &[String]) -> String {
+    let more = if codes.len() > 5 { ", …" } else { "" };
+    format!("{}{more}", codes[..codes.len().min(5)].join(", "))
 }
 
 /// Lines without a contract, one by one because a person has to look into each.

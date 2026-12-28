@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 kernel.workspace = true
+limits.workspace = true
 positions.workspace = true
 margin.workspace = true
 reference.workspace = true

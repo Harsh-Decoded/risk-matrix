@@ -1,0 +1,112 @@
+FEATURE BRIEF: PHASE 5, LIMITS, BANS AND ALERTS
+Tracker id: P-5 | Risk level: R3 | Size: large | Built with the recommended choices, as the owner asked on 2026-12-28
+(decision 0050). Q-50 waits for the owner.
+
+WHAT THE USER GETS
+The system watches every client all day and says when something needs a person.
+- Limits on margin used, loss, exposure, position size and open interest, for one client, one broker account or everyone.
+- Stocks in the ban period: who still holds futures or options in them, and who added to a position.
+- The exchange's limits on index options, followed minute by minute.
+- Rules of the desk's own, on any figure the system has.
+- Every alert once, with its time, its figures, and when it ended.
+
+HOW IT IS USED
+1. The desk fills in lists next to clients.csv: limits.csv, rules.csv, own-bans.csv and index-limits.csv. The day's folder
+   gets funds.csv and the exchange's files on bans and open interest.
+2. Run load-day. It says what became of each list. Run it again after a change during the day.
+3. app alerts shows what is open and what happened today. The status page counts the open ones and says what could not be
+   checked.
+The pages for this come in phase 6 and use the same tables.
+
+RULES: FUNDS
+R1  Funds are the ledger balance plus what the broker adds for the client by hand (ad hoc).
+    That amount can also be set for one day alone; it then stays when the list is loaded again.
+R2  Until the day has its own list, the last one is in use, and the status page names its date.
+
+RULES: LIMITS
+R3  A limit stands for one client, one broker account or everyone. For each figure the closest one that sets it counts.
+R4  A line of the list can name a segment. It then limits that segment's own loss and exposure. Totals of the client look
+    only at lines without a segment. The size of a position looks at both, and the line with the segment counts first.
+R5  Limited are: margin in % of the funds; loss of the day in % of the funds; gross exposure; net exposure, bought or sold;
+    quantity of one position; open interest in one underlying; delta open interest in one underlying.
+R6  Above the limit is a breach. At the limit is none.
+R7  From 80 % of a limit there is a warning. A line can set another share, or 0 for no warnings.
+R8  With funds of zero or below, any margin in use breaks a margin limit and any loss breaks a loss limit, for the client
+    and for each segment. The alert then shows rupees and not a percentage.
+R9  A client with positions, a limit that needs funds and no funds in the list has an alert of its own: funds missing.
+
+RULES: ALERTS
+R10 There is one alert for each client, check and subject while it holds, however often its figures change.
+R11 A warning that becomes a breach is the same alert with a higher severity. The time of both is kept.
+R12 An alert ends when its reason has been gone for 30 seconds. If the reason comes back, there is a new alert.
+R13 Trades that happened cannot be undone, so alerts about a trade stay until the end of the day.
+R14 After a restart the open alerts go on with their first time. Those of an earlier day are ended.
+R15 Only clients whose figures changed are checked again.
+
+RULES: BAN PERIOD
+R16 Banned are the stocks in the exchange's list for the day, and those in the desk's own list.
+R17 Nobody may add to a position in a banned stock. Positions are measured in futures: each contract's quantity times its
+    delta. One tax number counts as one, so clients of a broker account are netted.
+R18 The base is the position at the end of the day on which the stock entered the ban. A violation is what goes beyond the
+    base, or the whole position when it changed its side.
+R19 Base and present position are compared with the same deltas, those of the day's SPAN file made at 14:00, so that a move
+    of the price alone is no violation.
+R20 After a day that reduced the position, the reduced position is the new base. After a violation it is not.
+R21 The alert names the quantity over the base, its value, and the likely penalty: 1 % of the value, at least Rs 5,000 and
+    at most Rs 1,00,000 for each stock and day.
+R22 The day before is judged in the morning, when its closing positions and deltas are known.
+
+RULES: OPEN INTEREST
+R23 A stock's share of its market-wide limit is known from the exchange's combined file of the day before: it enters the ban
+    above 95 % and leaves it below 80 %. From 90 % it is marked as near.
+R24 Delta open interest comes from the files the members get. That of the clearing member counts before that of the trading
+    member.
+
+RULES: INDEX OPTIONS
+R25 Per tax number and index, in value: during the day net Rs 5,000 crore and gross Rs 10,000 crore on each side; at the
+    end of the day net Rs 1,500 crore and gross Rs 10,000 crore. The desk can set lower ones of its own.
+R26 The exchange looks at random minutes, so every minute counts. Over a limit starts 15 minutes in which it can be cured.
+    Still over after them, or over at any time from 14:45, is a likely breach.
+R27 The position at the end of the day is judged once, with the closing value of the index.
+
+RULES: OTHER CHECKS
+R28 A rule of the desk names a figure, a condition and a severity, and can be limited to clients or underlyings.
+R29 A position in a trade-to-trade share has an alert.
+R30 An option sold below what it is worth when exercised has a warning.
+R31 Two sides of one trade that both belong to the broker's clients have a warning.
+R32 A trade of a client nobody knows, or of a closed client, has a warning.
+
+WHEN SOMETHING GOES WRONG
+E1  A list names a client or a broker account that nobody knows: the status page says so.
+E2  A line of a list cannot be read: the list is refused with the reason, and the one before stays in use.
+E3  A margin or a price is missing: what is over a limit still has its alert, and the status page counts the clients whose
+    figures are too low to be sure.
+E4  There is no ban list for the day: the last one stays, and the status page says so.
+E5  A delta is missing: ours is used and the alert says that it is an estimate. Without any, the day before is not judged,
+    and the status page says so.
+E6  The database is down: alerts are found and shown on the status page, and written when it is back.
+
+OUT OF SCOPE
+E-mail and other messages (Q-50); pages, and the button that acknowledges an alert, which needs somebody signed in
+(phase 6); downloads and clearing out old days (phase 7); limits on scenarios and value at risk, until something
+calculates them.
+
+TECHNICAL IMPACT
+New module limits, which runs in core. day-cycle may use it, because it loads the lists. reference gets the funds.
+Migrations 0050 to 0059. Tables: funds, limits, rules, own bans, ban list, base positions and their judgement, open
+interest, index limits with their snapshots, alerts. No new library.
+
+STEPS
+P-5.1 Funds, limits and alerts, without margins.
+P-5.2 Limits on margin, once live margins are on main.
+P-5.3 Ban period and open interest.
+P-5.4 Index options.
+P-5.5 Rules of the desk and the other checks.
+P-5.6 Messages by e-mail, after the owner's answer to Q-50.
+
+ACCEPTANCE
+A1  Each rule and each fault above has a test with its name.
+A2  Clients with funds of zero, below zero and missing have their alerts.
+A3  With 50,000 positions and one price in twenty changed, new figures, totals and checks take less than 50 milliseconds.
+A4  A restart in the middle of the day neither loses an open alert nor raises it a second time.
+A5  For one real day, the alerts are compared with what the desk saw.

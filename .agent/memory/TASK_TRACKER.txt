@@ -47,7 +47,15 @@ P-4.5 | Live positions and prices | done | agent | 2026-12-28 | 2026-12-28 | app
 P-4.6 | Cross margin | done | agent | 2026-12-28 | 2026-12-28 | domain/cross.rs; decision 0043
 P-4.7 | One real day of margin files and a clearing statement | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-40
 P-4.8 | Margin of each position alone | done | agent | 2026-12-28 | 2026-12-28 | domain/margin.rs, live.rs; decision 0044
-P-5   | Limits and alerts | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
+P-5   | Limits and alerts | in progress | agent (limits thread) | 2026-12-28 | 2026-12-28 | .agent/briefs/P-5_LIMITS.txt |
+        branch claude/project-thread-duab31, decision 0050
+P-5.1 | Funds, limits and alerts | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/limits; migration 0050
+P-5.2 | Limits on margin with the live margins | done | agent | 2026-12-28 | 2026-12-28 | application/margins.rs
+P-5.3 | Ban period and open interest | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-5.4 | Position limits for index options | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-5.5 | Rules of the desk and the smaller checks | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-5.6 | Messages by e-mail | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-50
+P-5.7 | One real day against what the desk saw | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-30 and Q-40
 P-6   | Sign-in and screens | in progress | agent (web app thread) | 2026-12-28 | 2026-12-28 | .agent/briefs/P-6_WEB.txt |
         branch claude/project-thread-h269dk, decision 0060
 P-6.1 | Users, sessions, rights, audit, saved layouts | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/access

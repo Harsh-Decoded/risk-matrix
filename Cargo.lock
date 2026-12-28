@@ -99,6 +99,7 @@ dependencies = [
  "day-cycle",
  "jiff",
  "kernel",
+ "limits",
  "margin",
  "market-data",
  "platform",
@@ -599,6 +600,7 @@ dependencies = [
  "flate2",
  "jiff",
  "kernel",
+ "limits",
  "margin",
  "positions",
  "reference",
@@ -1315,6 +1317,22 @@ checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
 dependencies = [
  "pkg-config",
  "vcpkg",
+]
+
+[[package]]
+name = "limits"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "kernel",
+ "margin",
+ "market-data",
+ "positions",
+ "reference",
+ "rust_decimal",
+ "sqlx",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

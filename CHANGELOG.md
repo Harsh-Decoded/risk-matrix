@@ -32,6 +32,10 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Positions are marked as uncertain while the file of an order system cannot be read although its segment has opened.
 - Two clients can have the same trade ID in different segments: `MCX:C001` in the client list is the ID on MCX only.
 - `positions` prints what a client holds and gained, and `left-out` every line that did not become a trade or a position.
+- Limits on margin, loss, exposure, position size and open interest for a client, a broker account or everyone, from
+  `limits.csv`. Core checks them twice a second and keeps one alert for as long as its reason lasts, also over a restart.
+- Funds of the clients for each day, from `funds.csv`. A client whose funds are missing, zero or below zero has an alert.
+- `alerts` lists the alerts of a day.
 - Sign-in with four roles, sessions that end after an hour without use and at 05:00, and an audit record that nobody can
   change. `infra/add-admin.sh` makes the first administrator.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only

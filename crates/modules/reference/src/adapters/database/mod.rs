@@ -5,6 +5,7 @@ mod clients;
 mod codes;
 mod contracts;
 mod days;
+mod funds;
 mod other_names;
 mod prices;
 mod snapshot;
@@ -13,6 +14,7 @@ pub use client_names::client_names;
 pub use clients::{ClientsStored, store_clients};
 pub use contracts::{ContractsStored, store_contracts};
 pub use days::{calendar, close_day, data_version, finish_day, has_contracts, store_holidays};
+pub use funds::{funds_version, read_funds, set_ad_hoc_funds, store_funds};
 pub use other_names::{OtherName, store_other_names};
 pub use prices::{
     ClosesStored, closing_prices, has_closing_prices, has_index_closes, store_closing_prices, store_index_closes,

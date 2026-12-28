@@ -1,0 +1,5 @@
+client,broker_account,segment,margin_used_percent,loss_percent,gross_exposure,net_exposure,position,open_interest,delta_open_interest,warn_percent
+,,,80,10,,,,,,
+,HOUSE,,90,,500000000,,,,,
+C001,,,70,5,,10000000,,,,75
+C001,,NSEFO,,,,,1800,,,
