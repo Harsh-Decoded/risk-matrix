@@ -1,6 +1,5 @@
 FEATURE BRIEF: PHASE 2, PRICES, VOLATILITY AND GREEKS
-Tracker id: P-2 | Risk level: R3 | Size: large | Sent to the owner on 2026-12-28 with nine choices. The owner asked to go on
-with the recommended choices meanwhile (decision 0020)
+Tracker id: P-2 | Risk level: R3 | Size: large | Approved by the owner on 2026-12-28, with its nine choices (decision 0020)
 
 WHAT THE USER GETS
 - The newest price of every contract in all six segments, in the memory of the calculation program. Positions, margin and

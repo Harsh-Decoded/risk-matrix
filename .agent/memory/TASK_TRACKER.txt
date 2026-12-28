@@ -5,16 +5,26 @@ ID | TITLE | STATUS | OWNER | CREATED | UPDATED | LINKS | NOTES
 P-0   | Foundation: one program with four roles, containers, module rules, fault test | done | agent | 2026-12-28 |
         2026-12-28 | main a888530 | real exchange lines not tried, see K-1
 P-1   | Day snapshot | in progress | agent | 2026-12-28 | 2026-12-28 | .agent/briefs/P-1_DAY_SNAPSHOT.txt
-P-1.0 | Product name out of the code, project records | in review | agent | 2026-12-28 | 2026-12-28 | decision 0002
-P-1.1 | Six segments, market calendar, trading day | in review | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
-P-1.2 | Contracts and underlyings | in review | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
-P-1.3 | Closing prices | in review | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
-P-1.4 | Clients and broker accounts | in review | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
-P-1.5 | Command that loads a day, and its result | in review | agent | 2026-12-28 | 2026-12-28 | crates/modules/day-cycle
-P-1.6 | The day in memory of the calculation program | in review | agent | 2026-12-28 | 2026-12-28 | crates/app/src/day.rs
+P-1.0 | Product name out of the code, project records | done | agent | 2026-12-28 | 2026-12-28 | decision 0002
+P-1.1 | Six segments, market calendar, trading day | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
+P-1.2 | Contracts and underlyings | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
+P-1.3 | Closing prices | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
+P-1.4 | Clients and broker accounts | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
+P-1.5 | Command that loads a day, and its result | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/day-cycle
+P-1.6 | The day in memory of the calculation program | done | agent | 2026-12-28 | 2026-12-28 | crates/app/src/day.rs
 P-1.7 | One real day of files | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-1
-P-1.8 | Folders and records as the standard asks | in review | agent | 2026-12-28 | 2026-12-28 | decision 0012
-P-2   | Prices and volatility | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief, with Q-3 and Q-4
+P-1.8 | Folders and records as the standard asks | done | agent | 2026-12-28 | 2026-12-28 | decision 0012
+P-2   | Prices, volatility and Greeks | in progress | agent | 2026-12-28 | 2026-12-28 | .agent/briefs/P-2_PRICES.txt
+P-2.1 | Trading hours and expiry moments | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/reference
+P-2.2 | Price table, volatility, Greeks | done | agent | 2026-12-28 | 2026-12-28 | decisions 0020, 0021
+P-2.3 | Packets of NSE cash, F&O and currency | done | agent | 2026-12-28 | 2026-12-28 | market-data/src/adapters/nse
+P-2.4 | Packets of BSE cash and F&O | todo | agent | 2026-12-28 | 2026-12-28 | - | until then they are only counted
+P-2.5 | Packets of MCX | todo | agent | 2026-12-28 | 2026-12-28 | - | until then they are only counted
+P-2.6 | Prices saved for a restart | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-2.7 | Commands show-prices and check-recording | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-2.8 | Logs as in decision 0020 | todo | agent | 2026-12-28 | 2026-12-28 | - | closes K-4
+P-2.9 | Weekly library updates | todo | agent | 2026-12-28 | 2026-12-28 | - | closes K-5
+P-2.10 | One recorded session for each segment | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-20
 P-3   | Trades and positions | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
 P-4   | Margin | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
 P-5   | Limits and alerts | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief
