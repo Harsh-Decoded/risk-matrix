@@ -23,6 +23,8 @@ pub fn cash(bytes: &[u8]) -> Result<Lines<ContractLine>, FileProblem> {
                 multiplier: Decimal::ONE,
                 // already in rupees, unlike NSE's
                 tick_size: row.above_zero(tick),
+                units: Decimal::ONE,
+                asset_code: None,
             },
             underlying: UnderlyingName::Share { isin: row.text(isin).map(String::from), symbol: symbol.into() },
         })
@@ -32,7 +34,7 @@ pub fn cash(bytes: &[u8]) -> Result<Lines<ContractLine>, FileProblem> {
 pub fn fo(bytes: &[u8]) -> Result<Lines<ContractLine>, FileProblem> {
     let t = Table::named(bytes)?;
     let c = Derivative::find(&t)?;
-    let decimals = t.optional("DcmlstnPric");
+    let (decimals, asset_code) = (t.optional("DcmlstnPric"), t.optional("AsstCd"));
     Ok(t.read(|row| {
         let (is_option, is_index) = match row.need(c.kind, "the kind of contract")? {
             "IF" => (false, true),
@@ -68,6 +70,8 @@ pub fn fo(bytes: &[u8]) -> Result<Lines<ContractLine>, FileProblem> {
                 lot_size: row.lot(c.lot)?,
                 multiplier: Decimal::ONE,
                 tick_size: row.above_zero(c.tick).map(|t| t / scale),
+                units: Decimal::ONE,
+                asset_code: row.text(asset_code).map(String::from),
             },
             underlying,
         })
@@ -93,9 +97,9 @@ mod tests {
 
     #[test]
     fn a_stock_option_has_its_expiry_and_strike() {
-        let text = "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl,StockNm,DcmlstnPric\n\
-                    1163268,533758,SO,APLAPOLLO,31-DEC-2026,192000,CE,350,5,APLAPOLLO26DEC1920CE,2\n\
-                    1,2,SF,X,bad-date,0,,1,5,X,2\n";
+        let text = "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl,StockNm,DcmlstnPric,AsstCd\n\
+                    1163268,533758,SO,APLAPOLLO,31-DEC-2026,192000,CE,350,5,APLAPOLLO26DEC1920CE,2,APLA\n\
+                    1,2,SF,X,bad-date,0,,1,5,X,2,\n";
         let lines = fo(text.as_bytes()).unwrap();
         let expected = Identity::Option {
             symbol: "APLAPOLLO".into(),
@@ -105,6 +109,7 @@ mod tests {
         };
         assert_eq!(lines.good[0].identity, expected);
         assert_eq!((lines.good[0].terms.lot_size, lines.good[0].terms.tick_size), (350, Some(dec!(0.05))));
+        assert_eq!(lines.good[0].terms.asset_code.as_deref(), Some("APLA"));
         assert_eq!(lines.bad.reasons().next().unwrap().0, "the expiry is not a date");
     }
 }

@@ -18,6 +18,8 @@ struct Names {
     by_identity: HashMap<Identity, usize>,
     /// Every series of a share.
     by_symbol: HashMap<String, Vec<usize>>,
+    /// The symbol that an asset code stands for.
+    asset_codes: HashMap<String, String>,
 }
 
 pub struct Finder {
@@ -34,6 +36,10 @@ impl Finder {
                     names.by_symbol.entry(symbol.clone()).or_default().push(at);
                 } else if let Some(name) = &contract.terms.name {
                     names.by_name.insert(name.to_uppercase(), at);
+                }
+                if let Some(code) = &contract.terms.asset_code {
+                    let symbol = || contract.identity.symbol().to_string();
+                    names.asset_codes.entry(code.to_uppercase()).or_insert_with(symbol);
                 }
                 names.by_identity.insert(contract.identity.clone(), at);
             }
@@ -56,11 +62,12 @@ impl Finder {
         self.contract(segment, *at)
     }
 
-    /// Exactly this contract, or else the one that the list of other names leads to. A share without a series is the
-    /// one in the usual series, or the only one there is.
+    /// Exactly this contract, or else the one that the list of other names or the exchange's asset codes lead to. A
+    /// share without a series is the one in the usual series, or the only one there is.
     pub fn by_identity(&self, segment: Segment, identity: &Identity) -> Option<&Contract> {
         self.exactly(segment, identity).or_else(|| {
-            let symbol = self.day.other_names.get(&(segment, identity.symbol().to_string()))?;
+            let other = self.day.other_names.get(&(segment, identity.symbol().to_string()));
+            let symbol = other.or_else(|| self.names.get(&segment)?.asset_codes.get(identity.symbol()))?;
             self.exactly(segment, &identity.with_symbol(symbol))
         })
     }
@@ -97,7 +104,15 @@ mod tests {
 
     fn contract(id: i64, name: Option<&str>, identity: Identity) -> Contract {
         let name = name.map(String::from);
-        let terms = Terms { token: id * 10, name, lot_size: 1, multiplier: Decimal::ONE, tick_size: None };
+        let terms = Terms {
+            token: id * 10,
+            name,
+            lot_size: 1,
+            multiplier: Decimal::ONE,
+            tick_size: None,
+            units: Decimal::ONE,
+            asset_code: None,
+        };
         Contract { id, identity, terms, underlying_id: 1, closing: None }
     }
 
@@ -136,6 +151,16 @@ mod tests {
         assert_eq!(id(finder.by_identity(Segment::NseFo, &call("BANKEX", dec!(60000)))), None);
         assert_eq!(id(finder.by_name(Segment::BseFo, " bankex26dec60000ce")), Some(6));
         assert_eq!(id(finder.by_token(Segment::BseFo, 60)), Some(6));
+    }
+
+    #[test]
+    fn o2_an_asset_code_stands_for_its_symbol() {
+        let mut sensex = contract(1, None, call("SENSEX", dec!(85000)));
+        sensex.terms.asset_code = Some("BSX".into());
+        let day = SegmentDay::new(date(2026, 12, 29), DayState::Ready, vec![sensex]);
+        let finder = Finder::new(Arc::new(Snapshot { days: [(Segment::BseFo, day)].into(), ..Snapshot::default() }));
+        assert!(finder.by_identity(Segment::BseFo, &call("BSX", dec!(85000))).is_some());
+        assert!(finder.by_identity(Segment::BseFo, &call("BSX", dec!(85100))).is_none());
     }
 
     #[test]

@@ -10,6 +10,13 @@ CREATE TABLE reference.other_name (
     PRIMARY KEY (segment, name)
 );
 
+-- Two things that files of order systems use: quantities in trading units, and BSE's asset codes instead of symbols.
+ALTER TABLE reference.contract_version
+    -- trading units in quantity 1, such as 30 for a lot of 30 kg on MCX
+    ADD COLUMN units numeric(18, 6) NOT NULL DEFAULT 1 CHECK (units > 0),
+    ADD COLUMN asset_code text;
+ALTER TABLE reference.contract_version ALTER COLUMN units DROP DEFAULT;
+
 -- The file of one source on one day, and the place up to which it is read. Everything read from it is saved in the same
 -- step as the place, so nothing is lost or read twice after a stop.
 CREATE TABLE trades.source_file (
@@ -26,7 +33,7 @@ CREATE TABLE trades.source_file (
     end_hash       text NOT NULL,
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (source, trading_day),
+    UNIQUE (trading_day, file_name),
     UNIQUE (id, trading_day)
 );
 

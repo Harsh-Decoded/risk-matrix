@@ -59,6 +59,8 @@ async fn read_contracts(
         lot_size: i64,
         multiplier: Decimal,
         tick_size: Option<Decimal>,
+        units: Decimal,
+        asset_code: Option<String>,
         has_closing: bool,
         close: Option<Decimal>,
         previous_close: Option<Decimal>,
@@ -68,8 +70,8 @@ async fn read_contracts(
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT c.id, c.kind::text, c.underlying_id, c.symbol, c.series, c.expiry::text, c.strike, c.side::text,
-                v.token, v.name, v.lot_size, v.multiplier, v.tick_size, p.contract_id IS NOT NULL AS has_closing,
-                p.close, p.previous_close, p.settlement, p.underlying_price, p.open_interest
+                v.token, v.name, v.lot_size, v.multiplier, v.tick_size, v.units, v.asset_code,
+                p.contract_id IS NOT NULL AS has_closing, p.close, p.previous_close, p.settlement, p.underlying_price, p.open_interest
          FROM reference.contract_version v
          JOIN reference.contract c ON c.id = v.contract_id
          LEFT JOIN reference.daily_close p ON p.contract_id = c.id AND p.trade_date = $3::date
@@ -93,6 +95,8 @@ async fn read_contracts(
                     lot_size: r.lot_size,
                     multiplier: r.multiplier,
                     tick_size: r.tick_size,
+                    units: r.units,
+                    asset_code: r.asset_code,
                 },
                 closing: r.has_closing.then_some(ClosingPrices {
                     close: r.close,

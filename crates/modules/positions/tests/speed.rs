@@ -24,7 +24,15 @@ fn a4_one_price_in_twenty_reaches_every_total_of_50_000_positions_within_50_mill
     let contracts = (0..CONTRACTS).map(|id| Contract {
         id,
         identity: Identity::Option { symbol: "INDEX".into(), expiry, strike: id.into(), side: Side::Call },
-        terms: Terms { token: id, name: None, lot_size: 1, multiplier: Decimal::ONE, tick_size: None },
+        terms: Terms {
+            token: id,
+            name: None,
+            lot_size: 1,
+            multiplier: Decimal::ONE,
+            tick_size: None,
+            units: Decimal::ONE,
+            asset_code: None,
+        },
         underlying_id: id % 200,
         closing: Some(ClosingPrices { settlement: Some(Decimal::new(10_000, 2)), ..ClosingPrices::default() }),
     });

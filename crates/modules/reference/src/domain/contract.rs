@@ -84,6 +84,10 @@ pub struct Terms {
     /// What quantity 1 gains when the price rises by 1. So a gain is price change × quantity × multiplier everywhere.
     pub multiplier: Decimal,
     pub tick_size: Option<Decimal>,
+    /// How many trading units quantity 1 is, such as 30 for a lot of 30 kg on MCX. Some order systems count them.
+    pub units: Decimal,
+    /// BSE's other name for the symbol of a future or an option, which some order systems write.
+    pub asset_code: Option<String>,
 }
 
 /// How a contract file names what a contract depends on.

@@ -75,7 +75,15 @@ mod tests {
         Contract {
             id: 1,
             identity,
-            terms: Terms { token: 1, name: None, lot_size: 1, multiplier: Decimal::ONE, tick_size: None },
+            terms: Terms {
+                token: 1,
+                name: None,
+                lot_size: 1,
+                multiplier: Decimal::ONE,
+                tick_size: None,
+                units: Decimal::ONE,
+                asset_code: None,
+            },
             underlying_id: 1,
             closing: Some(ClosingPrices { close: Some(dec!(98)), settlement: Some(dec!(99)), ..Default::default() }),
         }

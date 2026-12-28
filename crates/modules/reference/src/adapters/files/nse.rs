@@ -33,6 +33,8 @@ pub fn cash(bytes: &[u8]) -> Result<Lines<ContractLine>, FileProblem> {
                 lot_size: row.lot(lot)?,
                 multiplier: Decimal::ONE,
                 tick_size: row.above_zero(tick).map(|t| t / PAISE),
+                units: Decimal::ONE,
+                asset_code: None,
             },
             underlying: UnderlyingName::Share { isin: row.text(isin).map(String::from), symbol: symbol.into() },
         })
@@ -113,6 +115,8 @@ pub fn fo(bytes: &[u8]) -> Result<Lines<ContractLine>, FileProblem> {
                 lot_size: row.lot(c.lot)?,
                 multiplier: Decimal::ONE,
                 tick_size: row.above_zero(c.tick).map(|t| t / PAISE),
+                units: Decimal::ONE,
+                asset_code: None,
             },
             underlying,
         })
@@ -151,6 +155,8 @@ pub fn currency(bytes: &[u8]) -> Result<Lines<ContractLine>, FileProblem> {
                 lot_size: row.lot(c.lot)?,
                 multiplier: units,
                 tick_size: row.above_zero(c.tick).map(|t| t / scale),
+                units: Decimal::ONE,
+                asset_code: None,
             },
             underlying,
         })

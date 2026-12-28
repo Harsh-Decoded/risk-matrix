@@ -132,11 +132,13 @@ pub(super) async fn read_known(db: &mut PgConnection, segment: Segment, date: Da
         lot_size: Option<i64>,
         multiplier: Option<Decimal>,
         tick_size: Option<Decimal>,
+        units: Option<Decimal>,
+        asset_code: Option<String>,
         listed: bool,
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT c.id, c.kind::text, c.underlying_id, c.symbol, c.series, c.expiry::text, c.strike, c.side::text, u.isin,
-                v.token, v.name, v.lot_size, v.multiplier, v.tick_size,
+                v.token, v.name, v.lot_size, v.multiplier, v.tick_size, v.units, v.asset_code,
                 v.token IS NOT NULL AND v.last_day IS NULL AS listed
          FROM reference.contract c
          JOIN reference.underlying u ON u.id = c.underlying_id
@@ -151,9 +153,10 @@ pub(super) async fn read_known(db: &mut PgConnection, segment: Segment, date: Da
     .await?;
     let mut out = Stored { known: Vec::with_capacity(rows.len()), underlying: HashMap::with_capacity(rows.len()) };
     for mut row in rows {
-        let terms = match (row.token, row.lot_size, row.multiplier) {
-            (Some(token), Some(lot_size), Some(multiplier)) => {
-                Some(Terms { token, name: row.name, lot_size, multiplier, tick_size: row.tick_size })
+        let terms = match (row.token, row.lot_size, row.multiplier, row.units) {
+            (Some(token), Some(lot_size), Some(multiplier), Some(units)) => {
+                let (name, tick_size, asset_code) = (row.name, row.tick_size, row.asset_code);
+                Some(Terms { token, name, lot_size, multiplier, tick_size, units, asset_code })
             }
             _ => None,
         };
@@ -343,9 +346,10 @@ async fn insert_versions(
     let terms = || versions.iter().map(|(_, line)| &lines[*line].terms);
     sqlx::query(
         "INSERT INTO reference.contract_version
-             (segment, first_day, contract_id, token, name, lot_size, multiplier, tick_size)
+             (segment, first_day, contract_id, token, name, lot_size, multiplier, tick_size, units, asset_code)
          SELECT $1::reference.segment, $2::date, n.*
-         FROM unnest($3::bigint[], $4::bigint[], $5::text[], $6::bigint[], $7::numeric[], $8::numeric[]) n",
+         FROM unnest($3::bigint[], $4::bigint[], $5::text[], $6::bigint[], $7::numeric[], $8::numeric[],
+                     $9::numeric[], $10::text[]) n",
     )
     .bind(segment.code())
     .bind(date.to_string())
@@ -355,6 +359,8 @@ async fn insert_versions(
     .bind(terms().map(|t| t.lot_size).collect::<Vec<_>>())
     .bind(terms().map(|t| t.multiplier).collect::<Vec<_>>())
     .bind(terms().map(|t| t.tick_size).collect::<Vec<_>>())
+    .bind(terms().map(|t| t.units).collect::<Vec<_>>())
+    .bind(terms().map(|t| t.asset_code.as_deref()).collect::<Vec<_>>())
     .execute(db)
     .await?;
     Ok(())

@@ -48,7 +48,15 @@ mod tests {
         Contract {
             id,
             identity: Identity::Future { symbol: symbol.into(), expiry: date(2027, 1, 27) },
-            terms: Terms { token: id, name: None, lot_size: 1, multiplier: dec!(1000), tick_size: None },
+            terms: Terms {
+                token: id,
+                name: None,
+                lot_size: 1,
+                multiplier: dec!(1000),
+                tick_size: None,
+                units: Decimal::ONE,
+                asset_code: None,
+            },
             underlying_id: id,
             closing: Some(ClosingPrices { underlying, ..ClosingPrices::default() }),
         }

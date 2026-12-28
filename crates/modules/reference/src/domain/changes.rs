@@ -151,7 +151,15 @@ mod tests {
     use crate::domain::contract::{Side, UnderlyingKind, UnderlyingName};
 
     fn terms(token: i64, lot_size: i64) -> Terms {
-        Terms { token, name: None, lot_size, multiplier: Decimal::ONE, tick_size: None }
+        Terms {
+            token,
+            name: None,
+            lot_size,
+            multiplier: Decimal::ONE,
+            tick_size: None,
+            units: Decimal::ONE,
+            asset_code: None,
+        }
     }
 
     fn share(symbol: &str, token: i64, isin: &str) -> ContractLine {

@@ -13,7 +13,15 @@ const TUESDAY: Date = date(2026, 12, 29);
 const ISIN: &str = "INE002A01018";
 
 fn terms(token: i64, lot_size: i64) -> Terms {
-    Terms { token, name: Some("A Company".into()), lot_size, multiplier: Decimal::ONE, tick_size: Some(dec!(0.05)) }
+    Terms {
+        token,
+        name: Some("A Company".into()),
+        lot_size,
+        multiplier: Decimal::ONE,
+        tick_size: Some(dec!(0.05)),
+        units: Decimal::ONE,
+        asset_code: None,
+    }
 }
 
 fn share(symbol: &str, series: Option<&str>, isin: &str, token: i64) -> ContractLine {
