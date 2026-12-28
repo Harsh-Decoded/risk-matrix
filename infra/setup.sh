@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prepare this folder for the first start: settings file, passwords, shares folder. Safe to run again: it never
+# Prepare this folder for the first start: settings file, passwords, folders. Safe to run again: it never
 # replaces anything that exists.
 set -eu
 cd "$(dirname "$0")"
@@ -8,7 +8,7 @@ if [ ! -e .env ]; then
     cp .env.example .env
     echo "created infra/.env: fill in the feeds and folders"
 fi
-mkdir -p shares/day-files settings/mcx
+mkdir -p shares/day-files settings/mcx https
 
 # Only the owner can enter the folder. The files inside must be readable for the containers' own users.
 mkdir -p -m 700 secrets

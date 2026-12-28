@@ -1,7 +1,7 @@
 # Everything on one Linux server. Start with infra/setup.sh, then: docker compose up -d --build
 #
 # The containers talk to each other through local sockets in shared volumes, so none of them opens a network port for
-# another. Only the web page is published, and only to this server until sign-in and HTTPS exist (phase 6).
+# another. Only the pages are published, and only to this server until there is a certificate (infra/certificate.sh).
 name: app
 
 x-program: &program
@@ -123,11 +123,14 @@ services:
     environment:
       <<: *logs
       APP_LOG_LEVEL: ${APP_LOG_LEVEL_WEB:-${APP_LOG_LEVEL:-info}}
-    ports: ["127.0.0.1:${APP_WEB_PORT:-8080}:8080"]
+      # the program refuses to be open to others without a certificate
+      APP_WEB_ADDRESS: ${APP_WEB_ADDRESS:-127.0.0.1}
+    ports: ["${APP_WEB_ADDRESS:-127.0.0.1}:${APP_WEB_PORT:-8080}:8080"]
     secrets: [db_app_password]
     volumes:
       - db-socket:/run/postgresql
       - program-socket:/run/app
+      - ${APP_HTTPS_DIR:-./https}:/https:ro
     depends_on: *after-migrate
     healthcheck:
       <<: *healthcheck

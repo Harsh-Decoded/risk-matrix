@@ -1,0 +1,213 @@
+// Made by the tests of crates/web: UPDATE_CONTRACT=1 cargo test -p web contract. Do not change it by hand.
+// One sample of every answer of the server. The type check compares them with the types that the screens use.
+import type {
+  Added,
+  AuditChoices,
+  AuditEntries,
+  Changed,
+  ClientsOfUser,
+  Health,
+  Layouts,
+  Preferences,
+  ProblemBody,
+  RoleLines,
+  SignedInUser,
+  Users,
+} from './types'
+
+export const problemBody = {
+  "code": "unusable",
+  "message": "Text",
+  "field": "username",
+  "trace": "0af7"
+} satisfies ProblemBody
+
+export const signedInUser = {
+  "id": 1,
+  "username": "first.user",
+  "display_name": "First User",
+  "role": "admin",
+  "role_name": "Administrator",
+  "rights": [
+    "positions.read.own",
+    "positions.read.all",
+    "health.read",
+    "audit.read",
+    "users.manage",
+    "layouts.publish"
+  ]
+} satisfies SignedInUser
+
+export const users = {
+  "users": [
+    {
+      "id": 1,
+      "username": "first.user",
+      "display_name": "First User",
+      "role": "trader",
+      "role_name": "Trader",
+      "is_disabled": false,
+      "locked_until": "9999-12-30T22:00:00.999999999Z",
+      "signed_in_at": "1970-01-01T00:00:00Z",
+      "created_at": "1970-01-01T00:00:00Z",
+      "clients": 2,
+      "sessions": 1,
+      "version": 3
+    }
+  ]
+} satisfies Users
+
+export const roleLines = [
+  {
+    "code": "admin",
+    "name": "Administrator",
+    "description": "Everything, including users",
+    "rights": [
+      "See the positions of the own clients",
+      "See the positions of all clients",
+      "See the state of the system",
+      "Read the audit log",
+      "Manage users and their roles",
+      "Share saved layouts with everybody"
+    ]
+  },
+  {
+    "code": "risk_manager",
+    "name": "Risk manager",
+    "description": "All clients, limits, alerts, and the audit log",
+    "rights": [
+      "See the positions of the own clients",
+      "See the positions of all clients",
+      "See the state of the system",
+      "Read the audit log",
+      "Share saved layouts with everybody"
+    ]
+  },
+  {
+    "code": "operations",
+    "name": "Operations",
+    "description": "All clients, files of the day, order systems, client list",
+    "rights": [
+      "See the positions of the own clients",
+      "See the positions of all clients",
+      "See the state of the system"
+    ]
+  },
+  {
+    "code": "trader",
+    "name": "Trader",
+    "description": "Only the clients given to this user, nothing to change",
+    "rights": [
+      "See the positions of the own clients"
+    ]
+  }
+] satisfies RoleLines
+
+export const added = {
+  "id": 2
+} satisfies Added
+
+export const changed = {
+  "version": 4
+} satisfies Changed
+
+export const clientsOfUser = {
+  "clients": [
+    {
+      "code": "C001",
+      "name": "A client"
+    },
+    {
+      "code": "C001",
+      "name": null
+    }
+  ]
+} satisfies ClientsOfUser
+
+export const auditEntries = {
+  "entries": [
+    {
+      "id": 7,
+      "at": "1970-01-01T00:00:00Z",
+      "user": "first.user",
+      "address": "192.0.2.1",
+      "action": "user.role_changed",
+      "action_name": "Role changed",
+      "subject": "second.user",
+      "before": {
+        "role": "Trader"
+      },
+      "after": {
+        "role": "Operations"
+      },
+      "trace": "0af7"
+    }
+  ],
+  "has_more": false
+} satisfies AuditEntries
+
+export const auditChoices = {
+  "users": [
+    "first.user"
+  ],
+  "actions": [
+    {
+      "code": "user.added",
+      "name": "User added"
+    }
+  ]
+} satisfies AuditChoices
+
+export const preferences = {
+  "preferences": {
+    "grid.density": "compact"
+  }
+} satisfies Preferences
+
+export const layouts = {
+  "layouts": [
+    {
+      "id": 3,
+      "table": "layout-sets",
+      "name": "Desk",
+      "owner": "First User",
+      "is_own": true,
+      "is_shared": true,
+      "is_for_everyone": true,
+      "body": {
+        "version": 1
+      },
+      "updated_at": "1970-01-01T00:00:00Z",
+      "updated_by": "first.user"
+    }
+  ],
+  "first": 3
+} satisfies Layouts
+
+export const health = {
+  "at": "1970-01-01T00:00:00Z",
+  "programs": [
+    {
+      "name": "core",
+      "state": "ok",
+      "problem": null,
+      "version": "1",
+      "started_at": "1970-01-01T00:00:00Z",
+      "checks": [
+        {
+          "name": "Database",
+          "state": "ok",
+          "detail": "connected"
+        }
+      ]
+    },
+    {
+      "name": "intake",
+      "state": "failed",
+      "problem": "is not running",
+      "version": null,
+      "started_at": null,
+      "checks": []
+    }
+  ]
+} satisfies Health

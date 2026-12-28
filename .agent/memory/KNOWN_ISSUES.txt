@@ -42,3 +42,9 @@ K-46 | NSE's lists of exposure rates (ael, F_AEL_OPT_CONTRACTS, CDSael) end with
 K-47 | While the trades of an order system are missing, saved peaks are marked as incomplete. When core starts again in that
       time, the mark stays after the trades have come | a peak that is right is shown as doubtful, for that day only | none |
       agent
+K-60 | HTTPS uses the library ring, which has no key exchange that is safe against future quantum computers, and rustls says it
+      will be dropped one day. The other library, aws-lc-rs, has parts under a licence that is not on our list | none today;
+      traffic inside the office could be read by somebody who records it now and has such a computer later | none needed |
+      owner decides on the licence
+K-61 | Nothing warns before the certificate of the pages ends | browsers then refuse the pages until a new one is made |
+      `openssl x509 -enddate -noout -in infra/https/certificate.pem` | agent, with the health of phase 7

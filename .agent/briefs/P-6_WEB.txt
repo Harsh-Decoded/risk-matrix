@@ -47,7 +47,7 @@ S7  C3.
 S8  A new role, a new password, disabling a user and "Sign out now" end all sessions of that user at once, live pages too.
 
 RULES: RIGHTS
-R1  Every request needs a session, except sign-in, the files of the screens and the health check. Every request says which
+R1  Every request needs a session, except sign-in and the files of the screens. Every request says which
     right it needs; without the right the answer is a refusal.
 R2  A user without the right to see all clients gets nothing about others, in no list, total, search, export or live update.
 R3  A request that changes something must come from our own pages: the browser's Origin must be the address that was opened.
