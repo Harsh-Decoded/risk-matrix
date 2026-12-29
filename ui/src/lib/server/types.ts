@@ -23,6 +23,7 @@ export type Right =
   | 'limits.write'
   | 'alerts.acknowledge'
   | 'clients.manage'
+  | 'days.load'
   | 'health.read'
   | 'audit.read'
   | 'users.manage'
@@ -255,10 +256,51 @@ export type Holiday = { date: string; segment: string; occasion: string; closure
 /** A year in which a segment has no holiday has no list yet. */
 export type Calendar = { holidays: Holiday[] }
 
+// ───────────────────────────── loading a day ─────────────────────────────
+/** `ready_with_gaps`: it can be calculated, and something is missing. */
+export type SegmentState = 'closed' | 'not_ready' | 'ready_with_gaps' | 'ready'
+/** `unchanged`: it was loaded before. `refused`: what was loaded before it stays. `waiting`: something else comes first. */
+export type FileOutcome = 'loaded' | 'unchanged' | 'refused' | 'missing' | 'waiting'
+export type DayFile = {
+  /** in words */
+  what: string
+  file_name: string | null
+  outcome: FileOutcome
+  /** of a file that was loaded: all its lines, and those that count */
+  lines: number | null
+  loaded: number | null
+  notes: string[]
+}
+export type DayStanding = {
+  /** when the last load changed something */
+  since: string
+  missing: string[]
+  warnings: string[]
+  /** files in the folder that nothing was done with */
+  unused: string[]
+  segments: { segment: string; state: SegmentState; notes: string[] }[]
+  files: DayFile[]
+}
+/** `is_doubtful`: files that look wrong are taken as well. */
+export type LoadRequest = { asked_at: string; is_doubtful: boolean; started_at: string | null; ended_at: string | null; answer: string | null }
+export type DayLoad = {
+  /** the newest first */
+  days: string[]
+  day: string
+  can_load: boolean
+  /** nothing until something was loaded */
+  standing: DayStanding | null
+  request: LoadRequest | null
+}
+/** `look`: done, and something is missing or was refused. */
+export type RunResult = 'fine' | 'look' | 'failed'
+export type RunLine = { job: string; day: string | null; started_at: string; ended_at: string; result: RunResult; summary: string }
+export type Runs = { runs: RunLine[] }
+
 // ───────────────────────────── limits, funds and alerts ─────────────────────────────
 /** What stands in the fields of a line that the desk enters, by name. Nothing empty is in it. */
 export type DeskLine = Partial<Record<string, string>>
-/** Limits, limits on index options, or rules. */
+/** Limits, limits on index options, rules, or special sessions. */
 export type DeskLines = { lines: DeskLine[] }
 
 /** Amounts are in rupees. */

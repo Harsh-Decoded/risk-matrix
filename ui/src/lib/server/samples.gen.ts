@@ -16,6 +16,7 @@ import type {
   ContractDay,
   Contracts,
   DayAlerts,
+  DayLoad,
   DayTrades,
   Deliveries,
   DeskLines,
@@ -31,6 +32,7 @@ import type {
   Preferences,
   ProblemBody,
   RoleLines,
+  Runs,
   SignedInUser,
   Underlyings,
   UnknownTraders,
@@ -56,6 +58,7 @@ export const signedInUser = {
     "limits.write",
     "alerts.acknowledge",
     "clients.manage",
+    "days.load",
     "health.read",
     "audit.read",
     "users.manage",
@@ -93,6 +96,7 @@ export const roleLines = [
       "Set limits, ad hoc funds and bans",
       "Acknowledge alerts",
       "Change the client list and the broker accounts",
+      "Load the files of a day and list special trading sessions",
       "See the state of the system",
       "Read the audit log",
       "Manage users and their roles",
@@ -110,6 +114,7 @@ export const roleLines = [
       "Set limits, ad hoc funds and bans",
       "Acknowledge alerts",
       "Change the client list and the broker accounts",
+      "Load the files of a day and list special trading sessions",
       "See the state of the system",
       "Read the audit log",
       "Share saved layouts with everybody"
@@ -124,6 +129,7 @@ export const roleLines = [
       "See the positions and alerts of the own clients",
       "See positions, limits and alerts of all clients",
       "Change the client list and the broker accounts",
+      "Load the files of a day and list special trading sessions",
       "See the state of the system"
     ],
     "sees_all_clients": true
@@ -792,6 +798,138 @@ export const keptMargins = {
     }
   ]
 } satisfies KeptMargins
+
+export const dayLoad = {
+  "days": [
+    "2026-12-29"
+  ],
+  "day": "2026-12-29",
+  "can_load": true,
+  "standing": {
+    "since": "1970-01-01T00:00:00Z",
+    "missing": [
+      "NSE F&O: its contracts are missing",
+      "NSE F&O: its contracts are missing",
+      "NSE F&O: its contracts are missing",
+      "no file for: Funds",
+      "Funds refused: "
+    ],
+    "warnings": [
+      "A warning"
+    ],
+    "unused": [
+      "two.csv"
+    ],
+    "segments": [
+      {
+        "segment": "NSEFO",
+        "state": "closed",
+        "notes": [
+          "its contracts are missing"
+        ]
+      },
+      {
+        "segment": "NSEFO",
+        "state": "not_ready",
+        "notes": [
+          "its contracts are missing"
+        ]
+      },
+      {
+        "segment": "NSEFO",
+        "state": "ready_with_gaps",
+        "notes": [
+          "its contracts are missing"
+        ]
+      },
+      {
+        "segment": "NSEFO",
+        "state": "ready",
+        "notes": [
+          "its contracts are missing"
+        ]
+      }
+    ],
+    "files": [
+      {
+        "what": "Funds",
+        "file_name": "one.csv",
+        "outcome": "loaded",
+        "lines": 5,
+        "loaded": 4,
+        "notes": []
+      },
+      {
+        "what": "Funds",
+        "file_name": null,
+        "outcome": "unchanged",
+        "lines": null,
+        "loaded": null,
+        "notes": []
+      },
+      {
+        "what": "Funds",
+        "file_name": null,
+        "outcome": "refused",
+        "lines": null,
+        "loaded": null,
+        "notes": []
+      },
+      {
+        "what": "Funds",
+        "file_name": null,
+        "outcome": "missing",
+        "lines": null,
+        "loaded": null,
+        "notes": []
+      },
+      {
+        "what": "Funds",
+        "file_name": null,
+        "outcome": "waiting",
+        "lines": null,
+        "loaded": null,
+        "notes": []
+      }
+    ]
+  },
+  "request": {
+    "asked_at": "1970-01-01T00:00:00Z",
+    "is_doubtful": false,
+    "started_at": "1970-01-01T00:00:00Z",
+    "ended_at": null,
+    "answer": null
+  }
+} satisfies DayLoad
+
+export const runs = {
+  "runs": [
+    {
+      "job": "Load of a day",
+      "day": "2026-12-29",
+      "started_at": "1970-01-01T00:00:00Z",
+      "ended_at": "1970-01-01T00:00:00Z",
+      "result": "fine",
+      "summary": "loaded: Funds"
+    },
+    {
+      "job": "Load of a day",
+      "day": null,
+      "started_at": "1970-01-01T00:00:00Z",
+      "ended_at": "1970-01-01T00:00:00Z",
+      "result": "look",
+      "summary": "loaded: Funds"
+    },
+    {
+      "job": "Load of a day",
+      "day": null,
+      "started_at": "1970-01-01T00:00:00Z",
+      "ended_at": "1970-01-01T00:00:00Z",
+      "result": "failed",
+      "summary": "loaded: Funds"
+    }
+  ]
+} satisfies Runs
 
 export const auditEntries = {
   "entries": [
