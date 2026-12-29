@@ -48,6 +48,14 @@ async fn a3_50_000_positions_are_closed_within_ten_seconds(pool: PgPool) {
         },
         underlying: UnderlyingName::Other { kind: UnderlyingKind::Index, symbol: "INDEX".into() },
     };
+    sqlx::query(
+        "INSERT INTO reference.client (code, name, status)
+         SELECT 'C' || to_char(n, 'FM000'), '', 'open' FROM generate_series(0, $1 - 1) n",
+    )
+    .bind(CLIENTS)
+    .execute(&mut *db)
+    .await
+    .unwrap();
     store_contracts(&mut db, NseFo, DAY, &(0..CONTRACTS).map(contract).collect::<Vec<_>>()).await.unwrap();
     store_closing_prices(&mut db, NseFo, BEFORE, &closes(BEFORE, dec!(100))).await.unwrap();
     store_closing_prices(&mut db, NseFo, DAY, &closes(DAY, dec!(101.05))).await.unwrap();
@@ -65,7 +73,7 @@ async fn a3_50_000_positions_are_closed_within_ten_seconds(pool: PgPool) {
         .unwrap();
 
     let started = Instant::now();
-    let due = is_due(&mut db, DAY, NseFo).await.unwrap().unwrap();
+    let due = is_due(&mut db, DAY, NseFo, day.version).await.unwrap().unwrap();
     let closing = close_segment(&mut db, &day, due).await.unwrap();
     let took = started.elapsed();
     println!("{POSITIONS} positions closed in {took:?}");

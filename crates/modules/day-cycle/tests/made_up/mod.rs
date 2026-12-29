@@ -48,6 +48,12 @@ impl Files {
         std::fs::write(self.0.join(name), text).unwrap();
     }
 
+    /// C1 and C2, which the opening files name.
+    pub fn clients(&self) {
+        let of = |n: u8| format!("C{n},Client {n},open,ABCDE123{n}F,,T{n}\n");
+        self.list("clients.csv", &format!("code,name,status,pan,broker_account,trade_ids\n{}{}", of(1), of(2)));
+    }
+
     pub fn put(&self, day: Date, name: &str, text: &str) {
         std::fs::create_dir_all(self.0.join(day.to_string())).unwrap();
         std::fs::write(self.0.join(day.to_string()).join(name), text).unwrap();

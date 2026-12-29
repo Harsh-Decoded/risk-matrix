@@ -93,7 +93,9 @@ pub fn close(
         }
         let mut gains = Gains::default();
         positions.iter().filter_map(|p| p.gains).for_each(|g| gains += g);
-        let is_complete = client.complete && has_every_source && positions.iter().all(|p| p.gains.is_some());
+        // under a code that nobody has stands something that belongs to somebody else
+        let is_known = client.complete && !client.pending && has_every_source;
+        let is_complete = is_known && positions.iter().all(|p| p.gains.is_some());
         out.clients.push(ClosedClient { client: client.client.to_string(), gains, is_complete });
         out.positions.extend(positions);
     }
@@ -301,6 +303,15 @@ mod tests {
         assert_eq!(of_the_day(&nothing, &Gaps { waiting, sources: vec![] }), [incomplete("C2")]);
         let sources = Gaps { waiting: vec![], sources: vec!["one".into()] };
         assert_eq!(of_the_day(&nothing, &sources), [incomplete("C1"), incomplete("C2")]);
+    }
+
+    #[test]
+    fn r13_positions_under_a_code_that_nobody_has_are_incomplete() {
+        let opening = opening(&[("C1", SHARE, 5, dec!(250)), ("NEW", SHARE, 5, dec!(250))]);
+        let prices = prices(&[(SHARE, dec!(51), dec!(51))]);
+        let out = close(&snapshot(), Segment::NseCash, &opening, &[], &Gaps::default(), &prices);
+        let complete: Vec<_> = out.clients.iter().map(|c| (c.client.as_str(), c.is_complete)).collect();
+        assert_eq!(complete, [("C1", true), ("NEW", false)]);
     }
 
     #[test]

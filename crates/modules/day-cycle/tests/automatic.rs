@@ -33,6 +33,7 @@ impl Desk {
         let files = Files::new();
         files.holidays("25-Dec-2026");
         files.list("opening-file.txt", OPENING);
+        files.clients();
         let automatic = Automatic::new(Self::folders(&files));
         Self { db, files, automatic }
     }

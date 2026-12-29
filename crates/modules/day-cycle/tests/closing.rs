@@ -36,6 +36,7 @@ async fn gains(pool: &PgPool, client: &str, segment: Segment) -> Option<Gains> {
 async fn monday(pool: &PgPool) -> Files {
     let files = Files::new();
     files.holidays("25-Dec-2026");
+    files.clients();
     files.whole_day(MONDAY, date(2026, 12, 24));
     // MCX trades on the holiday of the others
     files.closing(MONDAY, ("MCX", "CO"), date(2026, 12, 25), &["7,,GOLD,,2026-12-31,0,,149000,148000,,149000,5"]);
@@ -124,6 +125,68 @@ async fn r12_a_day_is_closed_again_only_when_something_of_it_has_changed(pool: P
     let other = close(&pool, TUESDAY).await;
     assert!(matches!(of(&other, MONDAY, NseCash), Some(Closing::Done { .. })), "{report}");
     assert_eq!(gains(&pool, "C1", NseCash).await.unwrap().day, dec!(50));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_correction_reaches_a_closed_day_on_the_third_trading_day_after_it(pool: PgPool) {
+    let files = monday(&pool).await;
+    closes(&files, dec!(102));
+    load(&pool, &files, TUESDAY).await;
+    close(&pool, TUESDAY).await;
+
+    closes(&files, dec!(103));
+    load(&pool, &files, TUESDAY).await;
+    let later = close(&pool, date(2026, 12, 31)).await;
+    assert!(matches!(of(&later, MONDAY, NseCash), Some(Closing::Done { .. })), "{later:?}");
+    assert_eq!(gains(&pool, "C1", NseCash).await.unwrap().day, dec!(25));
+
+    closes(&files, dec!(104));
+    load(&pool, &files, TUESDAY).await;
+    // 31 December, 1, 4 and 5 January
+    assert_eq!(of(&close(&pool, date(2027, 1, 5)).await, MONDAY, NseCash), None);
+    assert_eq!(gains(&pool, "C1", NseCash).await.unwrap().day, dec!(25));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_day_is_closed_again_when_the_price_that_it_started_from_is_corrected(pool: PgPool) {
+    let files = monday(&pool).await;
+    files.whole_day(TUESDAY, MONDAY);
+    closes(&files, dec!(102));
+    load(&pool, &files, TUESDAY).await;
+    close(&pool, TUESDAY).await;
+    assert_eq!(gains(&pool, "C1", NseCash).await.unwrap().day, dec!(15), "from 100.50");
+
+    let thursday = date(2026, 12, 24);
+    files.closing(MONDAY, ("NSE", "CM"), thursday, &["2885,INE002A01018,ACME,EQ,,,,101.5,99,,101.5,"]);
+    load(&pool, &files, MONDAY).await;
+    let corrected = close(&pool, TUESDAY).await;
+    assert!(matches!(of(&corrected, MONDAY, NseCash), Some(Closing::Done { .. })), "{corrected:?}");
+    assert_eq!(of(&corrected, MONDAY, Mcx), Some(Closing::Unchanged), "nothing about it is different");
+    assert_eq!(gains(&pool, "C1", NseCash).await.unwrap().day, dec!(5));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_day_is_closed_again_when_the_client_list_names_the_owner_of_a_code(pool: PgPool) {
+    let files = monday(&pool).await;
+    files.put(MONDAY, "open_28122026.csv", "NEW,ACME,EQ,,,,10,1000,,\n");
+    load(&pool, &files, MONDAY).await;
+    closes(&files, dec!(102));
+    load(&pool, &files, TUESDAY).await;
+    let first = close(&pool, TUESDAY).await;
+    let in_doubt = Closing::Done { positions: 1, clients: 1, incomplete: 1 };
+    assert_eq!(of(&first, MONDAY, NseCash), Some(in_doubt));
+
+    let mut db = pool.acquire().await.unwrap();
+    sqlx::query("INSERT INTO reference.client (code, name, status, pan) VALUES ('NEW', 'New', 'open', 'AAAAA0001A')")
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    reference::raise_data_version(&mut db).await.unwrap();
+    let known = Closing::Done { positions: 1, clients: 1, incomplete: 0 };
+    assert_eq!(of(&close(&pool, TUESDAY).await, MONDAY, NseCash), Some(known));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
