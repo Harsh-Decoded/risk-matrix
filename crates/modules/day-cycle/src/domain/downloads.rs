@@ -165,6 +165,17 @@ impl Wanted {
     }
 }
 
+impl Kept {
+    /// Whether it can be the one of the day. Somebody who places a file has looked at it.
+    fn is_believed(&self) -> bool {
+        match self.said {
+            Some(Said::New) => true,
+            Some(Said::Unsure) | None => self.by_hand,
+            Some(Said::Old | Said::Refused) => false,
+        }
+    }
+}
+
 impl Missing {
     /// Whether a file of this name is there and of use.
     pub fn has(&self, name: &str) -> bool {
@@ -185,7 +196,7 @@ impl Missing {
 
     /// The name of the file that is in use until a better one comes.
     pub fn in_use(&self) -> Option<&str> {
-        self.kept.iter().find(|k| k.said == Some(Said::New)).map(|k| &k.name[..])
+        self.kept.iter().find(|k| k.is_believed()).map(|k| &k.name[..])
     }
 
     /// The newest of several.

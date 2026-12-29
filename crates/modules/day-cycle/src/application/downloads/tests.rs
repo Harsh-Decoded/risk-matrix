@@ -216,6 +216,23 @@ async fn r24_contracts_of_bse_that_come_late_in_the_morning_are_fetched_too() {
     assert_eq!(desk.times(place), 0);
 }
 
+#[tokio::test]
+async fn r24_contracts_of_bse_that_nobody_can_place_are_named_until_somebody_places_them_by_hand() {
+    let mut desk = Desk::new(Segment::BseCash).await;
+    let (name, of_monday) = ("BSE_EQ_SCRIP_28122026.csv in SCRIP.zip", archive("BSE_EQ_SCRIP_28122026.csv"));
+    desk.exchanges.publish("www.bseindia.com/downloads/Help/file/SCRIP.zip", of_monday.clone());
+    desk.at(TUESDAY, 8, 0).await;
+    desk.says(name, Said::Unsure);
+    let check = desk.at(TUESDAY, 8, 20).await;
+    assert_eq!(check.state, State::Warning);
+    assert!(check.detail.contains(&format!("nobody can tell whether {name} is of this day")), "{check:?}");
+    // the load finds nothing new in it and says nothing about it
+    desk.place("by-hand/2026-12-29/SCRIP.zip", &of_monday);
+    let check = desk.at(TUESDAY, 8, 25).await;
+    let in_use = format!("in use until a newer one comes: BSE cash contracts ({name})");
+    assert!(check.detail.contains(&in_use) && !check.detail.contains("nobody"), "{check:?}");
+}
+
 /// In the evening BSE puts the file for the next day in the place of the last one, and it carries the date of today.
 #[tokio::test]
 async fn r24_contracts_that_come_after_the_close_are_not_taken_for_the_day_that_is_over() {
