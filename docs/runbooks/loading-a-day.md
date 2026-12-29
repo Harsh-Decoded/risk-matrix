@@ -294,9 +294,10 @@ there. One that cannot be loaded is tried twice, and then the later ones go on w
 
 **The files of the missed days have to come before those of today**, because contracts cannot be loaded for a day once those
 of a later one are. The program fetches only the files of today and of the next trading day, so put the others into their
-folders, the earliest day first, as soon as the server runs. When today is loaded already, a missed day stays away, and
-`load-day` says `… is loaded already`. If you need it, go back to a moment before today was loaded, see
-[Getting the database back](backup.md#getting-the-database-back). The page Day load shows under `Runs` when that was.
+folders, the earliest day first, as soon as the server runs. When today is loaded already, the closing prices of a missed day
+are still taken as those of the day before, but its contracts are not, and `load-day` says `… is loaded already`. If you need
+them, go back to a moment before today was loaded, see [Getting the database back](backup.md#getting-the-database-back). The
+page Day load shows under `Runs` when that was.
 
 ```sh
 docker compose stop

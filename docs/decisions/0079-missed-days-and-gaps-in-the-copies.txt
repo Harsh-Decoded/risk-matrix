@@ -24,6 +24,9 @@ DECISION:
    time server. For an hour nobody can tell which, so the status page names it, nothing is deleted, and the changes are copied.
    After that the names get the present time. Without that the newest copies would count as the oldest for as long as the clock
    was ahead. A restore to a moment also asks the copy itself when it was made, and takes none that was made after the moment.
+   PostgreSQL stops at the first change that is later than the moment, and a change made while the clock was ahead is one. So
+   the restore reads the changes after that place too. When one of them is from before the moment, it changes nothing, and
+   gives the commands for the state before the clock was wrong and for everything.
 7. A copy is deleted when there are seven newer ones and it is older than six and a half days, so copies that were made in
    between push no night out.
 8. Kept files are copied every ten minutes, not only after the nightly copy.
@@ -42,7 +45,8 @@ trades are read again, so an older day would come without them. Whoever restores
 
 CONSEQUENCES:
 After a longer standstill the first load of today comes some seconds later. A moment in a gap needs a second command. After a
-clock was wrong, the times inside the database stay wrong, and a restore to a moment follows those.
+clock was wrong, the times inside the database stay wrong, so a moment soon after it cannot be had. A restore to a moment takes
+longer, about a minute for every 5 GB of changes since then.
 
 REVISIT WHEN:
 Loads of three missed days take longer than the time before the market opens.

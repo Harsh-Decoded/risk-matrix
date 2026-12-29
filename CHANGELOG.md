@@ -172,7 +172,10 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   end a restore with the reason. They were taken for the end of the changes.
 - A second restore does not start beside the first, and a file that intake writes meanwhile is not replaced by an older one.
 - The backup goes on by itself after the clock of the server was wrong, after the share with the copies was away, and after the
-  share was full. While the clock and the copies do not fit, the status page says so. Copies that were made in between take the place of no night, and kept files are copied every ten minutes.
+  share was full. While the clock and the copies do not fit, the status page says so. Copies that were made in between take the
+  place of no night, and kept files are copied every ten minutes.
+- `restore` to a moment stops when the clock of the server was ahead for a while before it, and gives the two commands that
+  work. It ended at the first change from then and said that all was well.
 - Days that were missed are loaded before today when their files are there, for three trading days. After a restore to an
   earlier day they could not be loaded any more. The status page says when today waits for one of them, and has a line for
   every day that failed.
