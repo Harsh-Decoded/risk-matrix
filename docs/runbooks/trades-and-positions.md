@@ -98,11 +98,15 @@ docker compose exec core app compare-opening 2026-12-30
 |---|---|
 | `not in the broker's file` | A trade that the broker does not have, a transfer, or a contract under another name, see `left-out`. |
 | `only in the broker's file` | A trade that no order system reported, shares that came in, or a client that is new to us. |
-| `another quantity` | The trades of the day before, bonus and split, or shares that are delivered later. |
+| `another quantity` | The trades of the day before, shares that are delivered later, or bonus shares that the broker credits later. See `company-actions`. |
 | `another cost` | A price or charges that the broker counts otherwise. One rupee is allowed, and so is the value at the closing price. |
 
 A company's shares are compared as one, over both exchanges and all series. A difference changes nothing: the broker's
 file opens the day.
+
+On the ex-date of a split or bonus the broker's file may still have the strikes and quantities of the day before. They are
+taken as what they are now, and the result of the load says so for every line. See
+[company actions](loading-a-day.md#company-actions).
 
 ### Without the broker's file
 

@@ -29,8 +29,16 @@ pub async fn store_other_names(db: &mut PgConnection, names: &[OtherName]) -> Re
     Ok(())
 }
 
+/// Also the symbols that shares had before. What the desk has entered for a name counts more.
 pub(super) async fn read_other_names(db: &mut PgConnection) -> Result<HashMap<(Segment, String), String>, sqlx::Error> {
-    let rows: Vec<(String, String, String)> =
-        sqlx::query_as("SELECT segment::text, name, symbol FROM reference.other_name").fetch_all(db).await?;
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT segment::text, name, symbol FROM reference.other_name
+         UNION ALL
+         SELECT f.segment::text, f.symbol, c.symbol
+         FROM reference.former_symbol f JOIN reference.contract c ON c.id = f.contract_id
+         WHERE NOT EXISTS (SELECT FROM reference.other_name o WHERE o.segment = f.segment AND o.name = f.symbol)",
+    )
+    .fetch_all(db)
+    .await?;
     rows.into_iter().map(|(segment, name, symbol)| Ok(((codes::segment(&segment)?, name), symbol))).collect()
 }

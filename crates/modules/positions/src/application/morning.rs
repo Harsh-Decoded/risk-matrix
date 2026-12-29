@@ -4,13 +4,13 @@ use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::Date;
 use kernel::Segment;
-use reference::Calendar;
+use reference::{Calendar, Ratio};
 use sqlx::PgConnection;
 
 use crate::adapters::{closings, database};
 use crate::domain::comparison::{CASH, Comparison, compare};
 use crate::domain::ending::{EndOfDay, Endings, Settlement};
-use crate::domain::expected::{Expected, expect};
+use crate::domain::expected::{Actions, Expected, expect};
 
 /// The segments with the trading day before a day. Each has its own, because their holidays differ.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,6 +51,29 @@ async fn end_of(db: &mut PgConnection, segments: &[(Segment, Date)]) -> Result<O
     Ok(Some(EndOfDay { snapshot, closings: prices, positions }))
 }
 
+/// What company actions changed between the end of each segment and `day`.
+async fn actions(
+    db: &mut PgConnection,
+    end: &EndOfDay,
+    segments: &[(Segment, Date)],
+    day: Date,
+) -> Result<Actions, sqlx::Error> {
+    let mut out = Actions::default();
+    let changes = reference::contract_changes(db, day).await?;
+    for (segment, last) in segments {
+        if CASH.contains(segment) {
+            for of in reference::company_actions(db, *last, day).await? {
+                let ratio = out.shares.entry((*segment, of.underlying)).or_insert(Ratio::ONE);
+                *ratio = ratio.times(of.action.meaning().shares);
+            }
+            continue;
+        }
+        let held = end.positions.iter().filter(|(s, _)| s == segment).map(|(_, p)| p.contract);
+        out.contracts.extend(held.filter_map(|contract| Some((contract, changes.since(*last, contract)?))));
+    }
+    Ok(out)
+}
+
 /// What became of the positions whose contract ended on `day`, as far as the day is closed.
 pub async fn settlements(db: &mut PgConnection, day: Date) -> Result<Vec<Settlement>, sqlx::Error> {
     let calendar = reference::calendar(db).await?;
@@ -79,7 +102,8 @@ pub async fn expected_opening(
             None => Some(of) == newest,
         }));
     }
-    Ok(Some(expect(&end, booked, |_| day)))
+    let actions = actions(db, &end, &before.closed, day).await?;
+    Ok(Some(expect(&end, booked, &actions, |_| day)))
 }
 
 /// How the broker's file for `day` differs from our own count. `None` when one of the two is not there.
@@ -90,7 +114,8 @@ pub async fn compare_opening(
 ) -> Result<Option<Comparison>, sqlx::Error> {
     let Some(broker) = database::read_opening(db, day).await? else { return Ok(None) };
     let Some(end) = end_of(db, &before.closed).await? else { return Ok(None) };
-    let expected = expect(&end, Vec::new(), |_| day);
+    let actions = actions(db, &end, &before.closed, day).await?;
+    let expected = expect(&end, Vec::new(), &actions, |_| day);
     let mut segments: Vec<Segment> = before.closed.iter().map(|(segment, _)| *segment).collect();
     // the broker does not say on which exchange a share is held, so both have to be known
     if before.open.iter().any(|(segment, _)| CASH.contains(segment)) {

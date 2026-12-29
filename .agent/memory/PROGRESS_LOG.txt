@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.5
+DONE: Bonus, split, rights and dividends. The list of NSE is one of the lasting files. Every load compares the contracts on
+  shares with those of the day before and stores what became of them. Closing prices, our own count and the broker's file
+  with old strikes, lots or names follow. app company-actions shows both for a day.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-7.6, downloads.
+BLOCKERS / WAITING ON: the files of a real ex-date with the broker's file of that morning (Q-1, Q-30).
+DECISIONS MADE: 0073.
+NOTES: For the pages: reference::{company_actions, company_actions_reach, changed_overnight}. A symbol that changed is kept in
+  reference.former_symbol, so the broker's file and the desk's lists may use the old one.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.4
 DONE: What becomes of contracts that end: money, shares or a future (app settlement). What a day should open with by our own
   count, and how the broker's file differs from it (app compare-opening, line "Opening positions" of intake). A day can be

@@ -3,6 +3,7 @@
 mod add_admin;
 mod automatic_day;
 mod check_recording;
+mod company_actions;
 mod compare_opening;
 mod core;
 mod database;
@@ -93,6 +94,11 @@ enum Command {
         /// Such as 2026-12-29. Without it: the newest day of which a segment is closed
         day: Option<Date>,
     },
+    /// Show what companies did with their shares over the night before a day, and what became of the contracts on them
+    CompanyActions {
+        /// Such as 2026-12-29. Without it: the newest loaded day
+        day: Option<Date>,
+    },
     /// List what did not become a trade or a position, and trades that two order systems report differently
     LeftOut {
         /// Such as 2026-12-29. Without it: the newest loaded day
@@ -173,6 +179,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::CompareOpening { day } => compare_opening::print(&site, day).await,
         Command::OpenFromOwn { day } => compare_opening::open_from_own(&site, day).await,
         Command::Settlement { day } => settlement::print(&site, day).await,
+        Command::CompanyActions { day } => company_actions::print(&site, day).await,
         Command::LeftOut { day } => left_out::print(&site, day).await,
         Command::Alerts { day } => show_alerts::print(&site, day).await,
         Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,
