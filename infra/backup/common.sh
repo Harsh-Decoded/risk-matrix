@@ -78,6 +78,8 @@ recover() {
     local copy=/backups/$1 until=${3:-}
     scratch=$2
     recovered=""
+    # nothing else notices every turned bit: a packed copy has no sum of its own
+    quietly pg_verifybackup --no-parse-wal "$copy" || return 1
     { mkdir -m 700 "$scratch" && mkdir -m 700 "$scratch/data"; } > "$said" 2>&1 || return 1
     quietly tar --zstd -xf "$copy/base.tar.zst" -C "$scratch/data" || return 1
     quietly tar -xf "$copy/pg_wal.tar" -C "$scratch/data/pg_wal" || return 1

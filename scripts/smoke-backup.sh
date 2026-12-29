@@ -276,7 +276,7 @@ if in_files 'cat margin/*/1234.gz' 2>/dev/null; then echo "an older file has tak
 compose run --rm restore files >/dev/null 2>&1
 in_files "$kept_files" | grep -qx 2 || { echo "the kept files alone are not back"; exit 1; }
 
-step "when the newest copy is damaged, the one before it and the changes since give the same"
+step "when the newest copies are damaged, the one before them and the changes since give the same"
 made=$(sql "$(runs backup)")
 start backup
 expect $((made + 1)) "$(runs backup)"
@@ -288,9 +288,22 @@ start backup
 expect $((made + 2)) "$(runs backup)"
 sql "CREATE TABLE public.last (n int)"
 compose stop >/dev/null 2>&1
-in_backups 'truncate -s 100000 $(ls -d 20*/20* | tail -1)/base.tar.zst'
+# one is cut off, and in the newest a bit is turned that only its list of contents shows
+in_backups 'cd $(ls -d 20* | tail -1); cp -r 2026-01-11_020000 2026-01-12_020000; truncate -s 100000 2026-01-12_020000/base.tar.zst'
+in_backups "$(cat <<'E2'
+cd $(ls -d 20*/20* | tail -1)
+at=$(($(stat -c %s base.tar.zst) / 2))
+turn() { printf "\\x$(printf %x $(($(od -An -tu1 -j $at -N 1 base.tar.zst) ^ 1)))" | dd of=base.tar.zst bs=1 seek=$at conv=notrunc status=none; }
+turn
+until zstd -tq base.tar.zst 2>/dev/null && ! pg_verifybackup --no-parse-wal . >/dev/null 2>&1; do
+    turn
+    at=$((at + 1000))
+    turn
+done
+E2
+)"
 text=$(compose run --rm restore 2>&1) || { echo "$text"; exit 1; }
-grep -q "this copy cannot be used" <<<"$text" || { echo "no word about the damaged copy in: $text"; exit 1; }
+[ "$(grep -c "this copy cannot be used" <<<"$text")" -eq 2 ] || { echo "not two damaged copies in: $text"; exit 1; }
 start db
 expect "before_it,last" "$TABLES"
 
