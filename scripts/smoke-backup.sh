@@ -264,7 +264,15 @@ start db
 expect "before_it" "$TABLES"
 kept_files='cat margin/*/1234.gz downloads/2026-09-01/SCRIP.zip | grep -c -e losses -e contracts'
 in_files "$kept_files" | grep -qx 2 || { echo "the kept files are not back"; exit 1; }
+# one that cannot be read holds up no other, and an older one with its name does not take its place
 in_files 'rm -r margin downloads'
+in_backups "mkdir -p files-before/2026-01-01_020000/margin/$today && echo older > files-before/2026-01-01_020000/margin/$today/1234.gz"
+printf '#!/bin/sh\ncase "$*" in */backups/files/margin*) echo "cp: cannot read $2" >&2; exit 1; esac\nexec /usr/bin/cp "$@"\n' > "$work/cp"
+chmod 755 "$work/cp"
+refuses "not all kept files could be put back" compose run --rm -v "$work/cp:/usr/local/bin/cp:ro" restore files
+in_files 'cat downloads/2026-09-01/SCRIP.zip' | grep -qx contracts || { echo "one file has held up the others"; exit 1; }
+if in_files 'cat margin/*/1234.gz' 2>/dev/null; then echo "an older file has taken the place of a newer one"; exit 1; fi
+[ "$(in_files 'find . ! -uid 10001')" = "" ] || { echo "intake cannot write beside what came back"; exit 1; }
 compose run --rm restore files >/dev/null 2>&1
 in_files "$kept_files" | grep -qx 2 || { echo "the kept files alone are not back"; exit 1; }
 

@@ -68,6 +68,7 @@ docker compose up -d
   of the month and the year are not to be relied on, so go back that far only when nothing else helps.
 - On a **new server**: do the steps of [server.md](server.md), put the saved folder `infra/` in place, connect the share with
   the copies, and run the same command before the first `docker compose up -d`.
-- The kept files that are missing on this server come back with the database.
+- The kept files that are missing on this server come back with the database. One that cannot be read is named, and the others
+  come back. Try it again at any time with `docker compose run --rm restore files`.
 
 Try it once a year on another machine, with a copy of the folder. Only then do you know that people can do it too.

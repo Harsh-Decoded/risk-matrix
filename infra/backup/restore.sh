@@ -13,17 +13,25 @@ readonly WRITTEN_TIME='^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2}
 give_up() { echo "$1"; exit 1; }
 
 # Also those that were deleted since the oldest copy was made, because its rows name them. The newest of each name comes
-# first, and a file that is here already is left alone.
+# first, and a file that is here already is left alone. One that cannot be read is named and holds up no other, and nothing
+# older takes its place.
 put_back_files() {
-    local folder file
+    local folder file listed problem=0
+    local -A unreadable=()
     for folder in /backups/files $(printf '%s\n' /backups/files-before/20* | sort -r); do
         [ -d "$folder" ] || continue
-        list_files "$folder" > /tmp/kept || return 1
+        listed=yes
+        list_files "$folder" > /tmp/kept || { listed=no; problem=1; }
         while read -r _ _ file; do
-            [ -e "/files/$file" ] || bring "$folder" /files "$file" || return 1
+            [ ! -e "/files/$file" ] && [ -z "${unreadable[$file]:-}" ] || continue
+            bring "$folder" /files "$file" || { unreadable[$file]=yes; problem=1; }
         done < /tmp/kept
+        # what is not in the list would come from an older folder, with an older content
+        [ $listed = yes ] || break
     done
-    chown -R 10001:10001 /files
+    # also after a fault, or intake could not write beside what came back
+    chown -R 10001:10001 /files || problem=1
+    return $problem
 }
 
 # The database is restored as its own user. The kept files belong to the user of the programs.
@@ -34,7 +42,8 @@ if [ "$(id -u)" -eq 0 ]; then
         gosu postgres bash "$0" "$@" || exit 1
     fi
     put_back_files ||
-        give_up "not all kept files could be put back. Try that again with: docker compose run --rm restore files"
+        give_up "not all kept files could be put back: the lines above name those that are missing. The database is not \
+affected. Try them again at any time with: docker compose run --rm restore files"
     echo "done. Start everything that does not run: docker compose up -d"
     exit 0
 fi
