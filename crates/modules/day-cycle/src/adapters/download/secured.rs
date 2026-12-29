@@ -11,6 +11,7 @@ use hyper::{StatusCode, Uri};
 use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpStream;
+use tokio::time::{Instant, timeout_at};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::rustls::client::WebPkiServerVerifier;
@@ -24,6 +25,7 @@ use super::certificates::{self, address_of_issuer, is_outside_address};
 use super::{Fault, http};
 
 const CONNECT_WITHIN: Duration = Duration::from_secs(20);
+const CERTIFICATES_WITHIN: Duration = Duration::from_secs(60);
 /// A certificate is a few kilobytes.
 const LARGEST_CERTIFICATE: u64 = 64 << 10;
 /// Certificates between a server's own and the root.
@@ -35,6 +37,8 @@ pub struct Secured {
     checks: Arc<Checks>,
     /// Certificates that servers left out, from the last time.
     kept: PathBuf,
+    /// So long a connection waits for all of these together, however slowly they come.
+    certificates_within: Duration,
     /// Where a connection goes instead of to the host and port that it is for.
     instead: Option<Instead>,
     problems: Vec<String>,
@@ -81,12 +85,14 @@ impl Secured {
             .with_custom_certificate_verifier(Arc::clone(&checks) as Arc<dyn ServerCertVerifier>)
             .with_no_client_auth();
         let connector = TlsConnector::from(Arc::new(config));
-        Ok(Self { connector, checks, kept: kept.to_path_buf(), instead, problems: Vec::new() })
+        let (kept, problems) = (kept.to_path_buf(), Vec::new());
+        Ok(Self { connector, checks, kept, certificates_within: CERTIFICATES_WITHIN, instead, problems })
     }
 
     /// Fetches the certificates that the server leaves out, without a secured connection, as their addresses are made for.
     pub async fn connect(&self, host: &str, port: u16) -> Result<TlsStream<TcpStream>, Fault> {
         let mut asked = BTreeSet::new();
+        let until = Instant::now() + self.certificates_within;
         for _ in 0..LONGEST_CHAIN {
             let known = lock(&self.checks.known).len();
             let plain = self.plain(host, port).await?;
@@ -94,10 +100,15 @@ impl Secured {
                 Ok(stream) => return Ok(stream),
                 Err(problem) => problem,
             };
-            for url in above {
-                if asked.insert(url.clone()) {
-                    self.fetch(host, &url).await;
+            let fetching = async {
+                for url in above {
+                    if asked.insert(url.clone()) {
+                        self.fetch(host, &url).await;
+                    }
                 }
+            };
+            if timeout_at(until, fetching).await.is_err() {
+                tracing::warn!(event = "download.no_certificate", host, "a certificate does not come in time");
             }
             // another connection can have found it at the same time
             if lock(&self.checks.known).len() == known {
@@ -409,6 +420,31 @@ mod tests {
         assert!(secured.plain("localhost", port).await.is_ok());
         let problem = secured.reach("localhost", port, is_outside_address).await.unwrap_err();
         assert_eq!(problem.to_string(), "localhost: no connection: its address is in our own network");
+    }
+
+    #[tokio::test]
+    async fn the_place_of_a_certificate_is_checked_and_what_it_sends_has_a_limit() {
+        let (exchanges, folder) = (Exchanges::open(Shows::Everything).await, Folder::new());
+        let secured = Secured { instead: None, ..exchanges.secured(&folder.0) };
+        let problem = secured.certificate("http://localhost/a.crt").await.unwrap_err();
+        assert_eq!(problem.to_string(), "localhost: no connection: its address is in our own network");
+
+        exchanges.publish(BETWEEN, vec![0x30; (64 << 10) + 1]);
+        let secured = exchanges.secured(&folder.0);
+        let problem = secured.certificate(&format!("http://{BETWEEN}")).await.unwrap_err();
+        assert_eq!(problem.to_string(), "the answer is far too long");
+    }
+
+    #[tokio::test]
+    async fn r25_a_certificate_that_comes_byte_by_byte_keeps_no_file_of_the_site_away() {
+        let (exchanges, folder) = (Exchanges::open(Shows::OnlyItsOwn).await, Folder::new());
+        exchanges.is_slow("certificates.example");
+        let secured = Secured { certificates_within: Duration::from_secs(1), ..exchanges.secured(&folder.0) };
+        let connecting = secured.connect("nsearchives.nseindia.com", 443);
+        let result = tokio::time::timeout(Duration::from_secs(5), connecting).await.expect("it ends");
+        let why = "nsearchives.nseindia.com: nobody we know has signed its certificate";
+        assert_eq!(result.err(), Some(Fault::Broken(why.into())));
+        assert_eq!(exchanges.heard(), [BETWEEN]);
     }
 
     #[test]

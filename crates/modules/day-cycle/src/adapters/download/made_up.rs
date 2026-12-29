@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use aes::Aes256;
 use aes::cipher::{Array, BlockCipherDecrypt, KeyInit};
@@ -61,6 +62,8 @@ struct Shared {
     closed: Mutex<Option<&'static str>>,
     /// Web servers that take a request and never answer.
     silent: Mutex<Vec<String>>,
+    /// Web servers that send one byte after the other.
+    slow: Mutex<Vec<String>>,
 }
 
 pub struct Exchanges {
@@ -179,6 +182,11 @@ impl Exchanges {
     /// This web server takes a request and never answers.
     pub fn never_answers(&self, host: &str) {
         self.shared.silent.lock().unwrap().push(host.into());
+    }
+
+    /// This web server sends ten bytes in a second.
+    pub fn is_slow(&self, host: &str) {
+        self.shared.slow.lock().unwrap().push(host.into());
     }
 
     /// What was asked for since the last look.
@@ -306,6 +314,14 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, shared: &Shared) {
     // a header over two lines, as NSE's site for members sends one
     head += "Content-Security-Policy: default-src 'self';\r\n\tobject-src 'self'\r\nConnection: close\r\n\r\n";
     let _ = stream.write_all(head.as_bytes()).await;
+    if shared.slow.lock().unwrap().contains(&host) {
+        for byte in &content {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if stream.write_all(&[*byte]).await.is_err() || stream.flush().await.is_err() {
+                return;
+            }
+        }
+    }
     let _ = stream.write_all(&content).await;
     let _ = stream.shutdown().await;
 }
