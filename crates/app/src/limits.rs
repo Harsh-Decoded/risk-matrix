@@ -20,9 +20,13 @@ const VALID_FOR: Duration = Duration::from_secs(60);
 /// One for the checks, and one to read what is known of the banned stocks.
 const POOL: u32 = 2;
 
-pub fn watch(site: &Installation, board: Arc<Board>, positions: Arc<Positions>, margins: CurrentMargins) -> Result<()> {
+/// Nothing is checked or written before `run`.
+pub fn keeper(site: &Installation, positions: Arc<Positions>, margins: CurrentMargins) -> Result<Keeper> {
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
-    let mut keeper = Keeper::new(db::pool(&login, POOL), positions, margins, site.paths.margin_files());
+    Ok(Keeper::new(db::pool(&login, POOL), positions, margins, site.paths.margin_files()))
+}
+
+pub fn run(mut keeper: Keeper, board: Arc<Board>) {
     tokio::spawn(async move {
         loop {
             let checks = keeper.step(Timestamp::now()).await;
@@ -30,5 +34,4 @@ pub fn watch(site: &Installation, board: Arc<Board>, positions: Arc<Positions>, 
             tokio::time::sleep(EVERY).await;
         }
     });
-    Ok(())
 }

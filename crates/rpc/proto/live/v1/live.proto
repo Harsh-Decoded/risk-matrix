@@ -1,0 +1,242 @@
+syntax = "proto3";
+package live.v1;
+
+// Core tells a program that shows live figures how everything stands, and then again and again what changed.
+service Live {
+  rpc Watch(WatchRequest) returns (stream Update);
+}
+
+message WatchRequest {}
+
+// Money is in paise. Prices are in ten-thousandths of the contract's currency. Quantities are shares on NSE and BSE, lots
+// on MCX and contracts in currency.
+message Update {
+  // This is everything there is, so whatever came before is forgotten.
+  bool whole = 1;
+  // Such as 2026-12-29. Empty while there are no positions.
+  string day = 2;
+  // In milliseconds since 1970.
+  int64 at = 3;
+  // The order systems whose trades cannot be read now. Any client can be missing some.
+  repeated string missing_sources = 4;
+  // Those that nobody held before.
+  repeated Contract contracts = 5;
+  // Those with another price than before.
+  repeated Underlying underlyings = 6;
+  repeated Mark marks = 7;
+  // Those of whom something changed.
+  repeated Client clients = 8;
+  // All of them. Nothing when they are the same as before.
+  optional Accounts accounts = 9;
+  // Those that are open. Nothing when they are the same as before.
+  optional Alerts alerts = 10;
+}
+
+message Underlying {
+  // Its permanent number.
+  int64 id = 1;
+  string symbol = 2;
+  // Nothing while nobody has heard one today.
+  optional sint64 price = 3;
+}
+
+message Contract {
+  // Its permanent number.
+  int64 id = 1;
+  // Such as NSEFO.
+  string segment = 2;
+  int64 underlying = 3;
+  // option, future or share.
+  string kind = 4;
+  string series = 5;
+  // Such as 2026-12-29. Empty for a share.
+  string expiry = 6;
+  sint64 strike = 7;
+  // CE, PE or nothing.
+  string side = 8;
+  int64 lot_size = 9;
+  // What quantity 1 gains when the price rises by 1.
+  double multiplier = 10;
+  // Where the MTM of the day starts from.
+  optional sint64 previous = 11;
+}
+
+// What a contract costs now.
+message Mark {
+  int64 contract = 1;
+  optional sint64 price = 2;
+  // Where the price comes from, in words.
+  string price_from = 3;
+  // In % a year.
+  optional double volatility = 4;
+  string volatility_from = 5;
+}
+
+message Client {
+  string code = 1;
+  // Only those that changed. The others stay as they are.
+  repeated Position positions = 2;
+  // Contracts that the client has no position in any more.
+  repeated int64 gone = 3;
+  // Nothing when it is the same as before.
+  optional State state = 4;
+}
+
+// How a client stands, apart from the single positions.
+message State {
+  string name = 1;
+  string broker_account = 2;
+  // No client in the list has this code, so it stands for itself.
+  bool pending = 3;
+  // Otherwise some of its positions are known to be missing.
+  bool complete = 4;
+  // Gained this month in contracts that have expired.
+  sint64 booked = 5;
+  // Nothing when nobody has entered any.
+  optional Funds funds = 6;
+  // Nothing while margins are not known.
+  optional Margin margin = 7;
+  // Every limit that applies.
+  repeated Usage limits = 8;
+}
+
+message Funds {
+  sint64 ledger = 1;
+  // Added by hand for the day.
+  sint64 ad_hoc = 2;
+}
+
+message Position {
+  int64 contract = 1;
+  // From the opening positions. Below zero when sold.
+  sint64 carried = 2;
+  int64 bought = 3;
+  int64 sold = 4;
+  // Where the open quantity breaks even.
+  optional sint64 average = 5;
+  // A price or the rate of its currency is missing.
+  bool in_doubt = 6;
+  // Nothing when the rate of its currency is not known.
+  optional Money money = 7;
+  // Nothing when they are not known.
+  optional Greeks greeks = 8;
+}
+
+message Money {
+  sint64 day_mtm = 1;
+  // Of today's trades alone.
+  sint64 trades_mtm = 2;
+  sint64 month_mtm = 3;
+  sint64 bought = 4;
+  sint64 sold = 5;
+  sint64 cost = 6;
+  // Below zero when sold.
+  sint64 value = 7;
+  sint64 exposure = 8;
+}
+
+// Of the whole quantity.
+message Greeks {
+  double delta = 1;
+  double gamma = 2;
+  double theta = 3;
+  double vega = 4;
+}
+
+message Margin {
+  bool complete = 1;
+  // Why it is not, in words.
+  repeated string missing = 2;
+  Parts total = 3;
+  // On the next trading day, when today's expiries are gone.
+  sint64 tomorrow = 4;
+  optional Peak peak = 5;
+  repeated SegmentMargin segments = 6;
+  repeated UnderlyingMargin underlyings = 7;
+  repeated ContractMargin alone = 8;
+}
+
+message Parts {
+  sint64 total = 1;
+  sint64 span = 2;
+  sint64 exposure = 3;
+  sint64 additional = 4;
+  sint64 tender = 5;
+  sint64 cash = 6;
+  // In no total.
+  sint64 delivery = 7;
+}
+
+message Peak {
+  sint64 margin = 1;
+  int64 at = 2;
+  bool complete = 3;
+}
+
+message SegmentMargin {
+  string segment = 1;
+  Parts parts = 2;
+  optional Peak peak = 3;
+}
+
+message UnderlyingMargin {
+  string segment = 1;
+  int64 underlying = 2;
+  sint64 margin = 3;
+  // How much more its positions would need one by one. Nothing when that is not known.
+  optional sint64 saved = 4;
+}
+
+// What a position would need if it were the only one. Nothing when something is missing for it.
+message ContractMargin {
+  int64 contract = 1;
+  optional sint64 margin = 2;
+}
+
+message Usage {
+  // Such as margin_used.
+  string limited = 1;
+  // The part of the client that uses most of the limit, in words. Empty for all of it.
+  string about = 2;
+  // In the unit of the limit. Nothing when it cannot be said.
+  optional double figure = 3;
+  double limit = 4;
+  // In %.
+  optional double share = 5;
+  // warning, breach or nothing.
+  string severity = 6;
+}
+
+message Accounts {
+  repeated Account all = 1;
+}
+
+message Account {
+  string code = 1;
+  // Of the netted positions, less what cross margin saves.
+  sint64 margin = 2;
+  bool complete = 3;
+  // How much less the netted positions need than the clients one by one.
+  sint64 saved_by_netting = 4;
+  sint64 saved_by_cross_margin = 5;
+}
+
+message Alerts {
+  // Sorted by client.
+  repeated Alert open = 1;
+}
+
+message Alert {
+  int64 number = 1;
+  // The code of a client, or of a broker account whose clients count as one.
+  string who = 2;
+  // warning or breach.
+  string severity = 3;
+  // Such as margin_used.
+  string reason = 4;
+  // The part of the client's positions, in words.
+  string about = 5;
+  string message = 6;
+  int64 raised_at = 7;
+  optional int64 breached_at = 8;
+}
