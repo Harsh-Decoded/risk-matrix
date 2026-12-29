@@ -12,7 +12,7 @@ mod snapshot;
 
 pub use client_names::{all_client_names, client_names};
 pub use clients::{ClientsStored, store_clients};
-pub use contracts::{ContractsStored, store_contracts};
+pub use contracts::{ContractsStored, index_symbols, store_contracts};
 pub use days::{calendar, close_day, data_version, finish_day, has_contracts, store_holidays};
 pub use funds::{funds_version, read_funds, set_ad_hoc_funds, store_funds};
 pub use other_names::{OtherName, store_other_names};

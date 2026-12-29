@@ -1,0 +1,6 @@
+name,figure,condition,severity,clients,broker_accounts,underlyings,message
+Large loss,mtm,"< -5,00,000",breach,,,,Call the client
+Peak margin beyond the funds,peak_shortfall,> 0,warning,,,,Ask for funds before the end of the day
+Index delta of the house,underlying_delta,< -5000 or > 5000,warning,,HOUSE,NIFTY BANKNIFTY,
+Traded a lot in one segment,segment_turnover,"> 10,00,00,000",warning,C001 C002,,,
+Large share of a stock,underlying_open_interest_percent,>= 1,warning,,,,

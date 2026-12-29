@@ -25,6 +25,8 @@ impl Column {
 pub struct Table {
     text: String,
     names: Option<Vec<String>>,
+    /// Refuses a line with more fields than there are names.
+    has_no_more: bool,
 }
 
 impl Table {
@@ -37,9 +39,18 @@ impl Table {
         Ok(table)
     }
 
+    /// The same for a list that people write. One comma too many moves what follows into other columns, and nobody would
+    /// notice.
+    pub fn by_hand(bytes: &[u8]) -> Result<Self, FileProblem> {
+        Ok(Self { has_no_more: true, ..Self::named(bytes)? })
+    }
+
     pub fn unnamed(bytes: &[u8]) -> Result<Self, FileProblem> {
         let text = text(bytes);
-        if text.trim().is_empty() { Err(FileProblem::Empty) } else { Ok(Self { text, names: None }) }
+        if text.trim().is_empty() {
+            return Err(FileProblem::Empty);
+        }
+        Ok(Self { text, names: None, has_no_more: false })
     }
 
     pub fn column(&self, name: &str) -> Result<Column, FileProblem> {
@@ -68,12 +79,20 @@ impl Table {
                 Ok(false) => return out,
                 Ok(true) => {
                     let line = record.position().map_or(line, csv::Position::line);
-                    out.add(line, read(&Row(&record)));
+                    let known = self.names.as_ref().filter(|_| self.has_no_more).map_or(usize::MAX, Vec::len);
+                    let has_more = record.iter().skip(known).any(|field| !field.trim().is_empty());
+                    out.add(line, if has_more { Err(more_fields()) } else { read(&Row(&record)) });
                 }
                 Err(_) => out.add(line, Err(Refusal::Bad("the line is not in the CSV format".into()))),
             }
         }
     }
+}
+
+fn more_fields() -> Refusal {
+    let reason =
+        "it has more fields than the first line has names; a number or a text with a comma needs quotation marks";
+    Refusal::Bad(reason.into())
 }
 
 pub struct Row<'r>(&'r StringRecord);
@@ -208,6 +227,21 @@ mod tests {
         assert_eq!((lines.good.len(), lines.left_out.total(), lines.bad.total(), lines.total()), (1, 1, 2, 4));
         let (reason, count) = lines.bad.reasons().next().unwrap();
         assert_eq!((reason, count.lines, count.first_line), ("the number is missing", 2, 3));
+    }
+
+    #[test]
+    fn a_comma_too_many_in_a_list_that_people_write_is_a_fault() {
+        let read = |table: Table| {
+            let b = table.column("b").unwrap();
+            table.read(|row| Ok(row.text(b).map(String::from)))
+        };
+        let text = b"a,b\n1,\"5,00,000\"\n1,2, ,\n1,5,00,000\n";
+        let by_hand = read(Table::by_hand(text).unwrap());
+        assert_eq!(by_hand.good, [Some("5,00,000".to_string()), Some("2".to_string())]);
+        let (reason, count) = by_hand.bad.reasons().next().unwrap();
+        assert!(reason.contains("needs quotation marks"), "{reason}");
+        assert_eq!((count.lines, count.first_line), (1, 4));
+        assert_eq!(read(Table::named(text).unwrap()).good.len(), 3);
     }
 
     #[test]

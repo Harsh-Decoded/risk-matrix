@@ -238,7 +238,7 @@ fn margins_and_limits_of_another_day_are_not_known_yet() {
         severity: Some(Severity::Warning),
     };
     let usage = BTreeMap::from([(Arc::from("C1"), Arc::new(vec![usage]))]);
-    let mut standing = Standing { day: date(2026, 12, 28), usage, alerts: vec![], bans: None };
+    let mut standing = Standing { day: date(2026, 12, 28), usage, alerts: vec![], bans: None, index_options: vec![] };
     let picture = Picture { margins: Some(&old), standing: Some(&standing), ..only(&live, &funds) };
     let update = teller.next(&picture, AT).update;
     let state = update.clients[0].state.as_ref().unwrap();

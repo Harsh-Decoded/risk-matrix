@@ -38,6 +38,11 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - `alerts` lists the alerts of a day.
 - Stocks in the ban period, from the exchange's list and from the desk's own `own-bans.csv`: who holds them, who added to a
   position, and the likely penalty. Stocks from 90 % of their market-wide limit are known as near a ban.
+- The exchanges' position limits for index options, during the day and at its end, with the 15 minutes to cure a position,
+  and lower ones of the desk from `index-limits.csv`.
+- Rules of the desk from `rules.csv`: a condition on any of 74 figures of a client, a segment, an underlying or a contract.
+- Warnings that need no entry: shares traded for delivery only, options sold below what they are worth when exercised, trades
+  of unknown or closed clients, and trades with the broker's own clients on both sides.
 - The limit on delta open interest is compared with the clearing corporation's files.
 - Sign-in with four roles, sessions that end after an hour without use and at 05:00, and an audit record that nobody can
   change. `infra/add-admin.sh` makes the first administrator.
@@ -59,3 +64,5 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Lines of libraries have the event `library.message`. No log shows a statement of the database's owner, whatever its level.
 - What the exchange lines repeat before 09:00 no longer counts as traded today.
 - The product's name stands in `brand/` only. Settings start with `APP_`, and the program is called `app`.
+- A line of a list that people write is refused when it has more fields than the first line has names. Before, `1,50,000`
+  without quotation marks was read as 1.

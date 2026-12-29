@@ -5,7 +5,7 @@ use super::{FileProblem, Lines, bad};
 use crate::adapters::database::OtherName;
 
 pub fn other_names(bytes: &[u8]) -> Result<Lines<OtherName>, FileProblem> {
-    let t = Table::named(bytes)?;
+    let t = Table::by_hand(bytes)?;
     let (segment, name, symbol) = (t.column("segment")?, t.column("name")?, t.column("symbol")?);
     let mut lines = t.read(|row| {
         let Ok(segment) = row.need(segment, "the segment")?.to_uppercase().parse() else {

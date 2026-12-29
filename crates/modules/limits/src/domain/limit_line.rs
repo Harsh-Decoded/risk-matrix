@@ -7,7 +7,7 @@ use rust_decimal::{Decimal, dec};
 use crate::domain::limit::{Limit, Limited, Scope, USUAL_WARNING};
 
 /// More rupees than any client has, and what the database can hold.
-const LARGEST: Decimal = dec!(1_000_000_000_000_000);
+pub const LARGEST: Decimal = dec!(1_000_000_000_000_000);
 const PLACES: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,26 +29,29 @@ pub struct Fault {
     pub reason: String,
 }
 
-fn fault<T>(field: &'static str, reason: impl Into<String>) -> Result<T, Fault> {
+pub fn fault<T>(field: &'static str, reason: impl Into<String>) -> Result<T, Fault> {
     Err(Fault { field, reason: reason.into() })
 }
 
-impl LimitLine {
-    /// Reads what the desk wrote into the fields. Nothing and only spaces are the same.
-    pub fn read<'a>(field: impl Fn(&str) -> Option<&'a str>) -> Result<Self, Fault> {
-        let text = |name: &str| field(name).map(str::trim).filter(|t| !t.is_empty());
-        let scope = match (text("client"), text("broker_account")) {
+/// What the desk wrote into the fields of a line. Nothing and only spaces are the same.
+pub struct Fields<F>(pub F);
+
+impl<'a, F: Fn(&str) -> Option<&'a str>> Fields<F> {
+    pub fn text(&self, name: &str) -> Option<&'a str> {
+        (self.0)(name).map(str::trim).filter(|t| !t.is_empty())
+    }
+
+    pub fn scope(&self) -> Result<Scope, Fault> {
+        Ok(match (self.text("client"), self.text("broker_account")) {
             (Some(_), Some(_)) => return fault("broker_account", "a line is for a client or for a broker account"),
             (Some(code), None) => Scope::Client(code.to_uppercase()),
             (None, Some(code)) => Scope::BrokerAccount(code.to_uppercase()),
             (None, None) => Scope::Everyone,
-        };
-        let segment = match text("segment").map(|s| s.to_uppercase().parse()) {
-            Some(Err(_)) => return fault("segment", "it is not one of NSECM, NSEFO, NSECD, BSECM, BSEFO, MCX"),
-            Some(Ok(segment)) => Some(segment),
-            None => None,
-        };
-        let number = |name: &'static str, most: Decimal| match text(name).map(decimal) {
+        })
+    }
+
+    pub fn number(&self, name: &'static str, most: Decimal) -> Result<Option<Decimal>, Fault> {
+        match self.text(name).map(decimal) {
             None => Ok(None),
             Some(None) => fault(name, "it is not a number"),
             Some(Some(number)) if number < Decimal::ZERO => fault(name, "it is below zero"),
@@ -57,11 +60,23 @@ impl LimitLine {
                 fault(name, format!("it has more than {PLACES} decimal places"))
             }
             Some(found) => Ok(found),
+        }
+    }
+}
+
+impl LimitLine {
+    pub fn read<'a>(field: impl Fn(&str) -> Option<&'a str>) -> Result<Self, Fault> {
+        let fields = Fields(field);
+        let scope = fields.scope()?;
+        let segment = match fields.text("segment").map(|s| s.to_uppercase().parse()) {
+            Some(Err(_)) => return fault("segment", "it is not one of NSECM, NSEFO, NSECD, BSECM, BSEFO, MCX"),
+            Some(Ok(segment)) => Some(segment),
+            None => None,
         };
-        let warn_percent = number("warn_percent", Decimal::ONE_HUNDRED)?.unwrap_or(USUAL_WARNING);
+        let warn_percent = fields.number("warn_percent", Decimal::ONE_HUNDRED)?.unwrap_or(USUAL_WARNING);
         let mut amounts = Vec::new();
         for limited in Limited::ALL {
-            let Some(amount) = number(limited.field(), LARGEST)? else { continue };
+            let Some(amount) = fields.number(limited.field(), LARGEST)? else { continue };
             if segment.is_some() && !limited.is_for_segments() {
                 return fault(limited.field(), "it cannot be limited for one segment");
             }

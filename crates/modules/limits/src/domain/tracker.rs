@@ -11,10 +11,15 @@ use crate::domain::client::Checked;
 /// A figure that dances around its limit must not give an alert each time.
 const ENDS_AFTER: SignedDuration = SignedDuration::from_secs(30);
 
+/// See `Finding::weight`.
+type Weight = (Severity, bool);
+
 struct Open {
     alert: Alert,
+    /// What the desk was told last.
+    told: Weight,
     /// What the last check found. `None`: nothing.
-    now: Option<Severity>,
+    now: Option<Weight>,
     /// Since when it has been less than the alert says.
     less_since: Option<Timestamp>,
 }
@@ -34,8 +39,8 @@ impl Tracker {
     /// than `last_number`.
     pub fn resume(alerts: impl IntoIterator<Item = Alert>, last_number: i64) -> Self {
         let open = alerts.into_iter().map(|alert| {
-            let now = Some(alert.severity);
-            (alert.subject.clone(), Open { alert, now, less_since: None })
+            let told = (alert.severity, false);
+            (alert.subject.clone(), Open { alert, told, now: Some(told), less_since: None })
         });
         Self { open: open.collect(), unsure: HashMap::new(), last_number }
     }
@@ -57,13 +62,16 @@ impl Tracker {
         }
         let mut news = Vec::new();
         for finding in checked.findings {
-            let severity = finding.severity;
+            let (severity, weight) = (finding.severity, finding.weight());
             let breached_at = (severity == Severity::Breach).then_some(now);
             match self.open.get_mut(&finding.subject) {
                 Some(open) => {
-                    open.now = Some(severity);
+                    open.now = Some(weight);
+                    // what was traded is a record, so every new trade in it is told
+                    let is_record = area == Area::BothSides && open.alert.message != finding.message;
                     open.alert.message = finding.message;
-                    if severity > open.alert.severity {
+                    if weight > open.told || is_record {
+                        open.told = weight;
                         open.alert.severity = severity;
                         open.alert.breached_at = open.alert.breached_at.or(breached_at);
                         news.push(open.alert.clone());
@@ -81,18 +89,24 @@ impl Tracker {
                         ended_at: None,
                     };
                     news.push(alert.clone());
-                    self.open.insert(finding.subject, Open { alert, now: Some(severity), less_since: None });
+                    self.open
+                        .insert(finding.subject, Open { alert, told: weight, now: Some(weight), less_since: None });
                 }
             }
         }
         news
     }
 
+    /// Forgets who was unsure in this area. Its alerts stay as they are.
+    pub fn forget_unsure(&mut self, area: Area) {
+        self.unsure.retain(|(of, _), _| *of != area);
+    }
+
     /// Lowers and ends what has been gone for long enough. Gives the alerts that changed.
     pub fn settle(&mut self, now: Timestamp) -> Vec<Alert> {
         let mut changed = Vec::new();
         self.open.retain(|_, open| {
-            if open.now >= Some(open.alert.severity) {
+            if open.now >= Some(open.told) {
                 open.less_since = None;
                 return true;
             }
@@ -102,7 +116,7 @@ impl Tracker {
             }
             open.less_since = None;
             match open.now {
-                Some(severity) => open.alert.severity = severity,
+                Some(weight) => (open.told, open.alert.severity) = (weight, weight.0),
                 None => open.alert.ended_at = Some(now),
             }
             changed.push(open.alert.clone());
@@ -119,6 +133,12 @@ impl Tracker {
             last = Some(who);
             is_new
         })
+    }
+
+    /// Who has an open alert of this area or something missing in it.
+    pub fn knows(&self, area: Area) -> HashSet<Arc<str>> {
+        let unsure = self.unsure.keys().filter(|(of, _)| *of == area).map(|(_, who)| who);
+        self.who_has(area).chain(unsure).cloned().collect()
     }
 
     pub fn open(&self) -> impl Iterator<Item = &Alert> {
@@ -152,7 +172,7 @@ mod tests {
 
     fn finding(code: &str, reason: Reason, about: About, severity: Severity) -> Finding {
         let subject = Subject { who: who(code), reason, about };
-        Finding { subject, severity, message: severity.code().into() }
+        Finding { subject, severity, is_pressing: false, message: severity.code().into() }
     }
 
     fn found(findings: Vec<Finding>) -> Checked {
@@ -200,6 +220,25 @@ mod tests {
     }
 
     #[test]
+    fn r11_an_alert_that_becomes_pressing_is_news_too() {
+        let (mut tracker, client) = (Tracker::default(), who("C1"));
+        let warning = |is_pressing| {
+            let mut checked = loss(Severity::Warning);
+            checked.findings[0].is_pressing = is_pressing;
+            checked.findings[0].message = if is_pressing { "over" } else { "near" }.into();
+            checked
+        };
+        tracker.see(Area::Client, &client, warning(false), at(0));
+        assert_eq!(tracker.see(Area::Client, &client, warning(true), at(5))[0].message, "over");
+        assert_eq!(tracker.see(Area::Client, &client, warning(true), at(6)), []);
+        tracker.see(Area::Client, &client, warning(false), at(7));
+        assert_eq!(tracker.settle(at(7)), []);
+        let lower = tracker.settle(at(40)).remove(0);
+        assert_eq!((lower.message.as_str(), lower.ended_at), ("near", None));
+        assert_eq!(tracker.settle(at(80)), []);
+    }
+
+    #[test]
     fn r12_an_alert_ends_when_its_reason_has_been_gone_for_30_seconds() {
         let (mut tracker, client) = (Tracker::default(), who("C1"));
         tracker.see(Area::Client, &client, loss(Severity::Breach), at(0));
@@ -236,6 +275,16 @@ mod tests {
         assert_eq!(tracker.unsure(Area::Client), 0);
         tracker.settle(at(501));
         assert_eq!(tracker.settle(at(531)).len(), 1);
+    }
+
+    #[test]
+    fn it_knows_who_has_an_alert_or_something_missing() {
+        let mut tracker = Tracker::default();
+        tracker.see(Area::Client, &who("C1"), loss(Severity::Breach), at(0));
+        tracker.see(Area::Client, &who("C2"), Checked { unsure: vec![MARGIN], ..Checked::default() }, at(0));
+        tracker.see(Area::Client, &who("C3"), Checked::default(), at(0));
+        assert_eq!(tracker.knows(Area::Client), [who("C1"), who("C2")].into());
+        assert_eq!(tracker.knows(Area::Bans), [].into());
     }
 
     #[test]

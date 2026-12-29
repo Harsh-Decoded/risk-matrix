@@ -1,0 +1,36 @@
+DECISION 0052: How positions in index options are watched
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The exchanges look at a few moments of the day that nobody knows before. The checks look all the time and treat every
+   moment as one of them.
+2. The delta of an option is worked out with the exchanges' own formula: the volatility of the evening before from the
+   clearing corporation's file, whole minutes to the expiry, and the central bank's lending rate.
+3. That rate is a constant in the code, 6 %. Half a point changes the delta of an option of one month by less than 1 %.
+4. An index that the file does not have counts with our own delta, and the alert says that it is an estimate.
+5. A position over a limit has a warning with the moment by which it has to be back. Still over after 15 minutes, or over at
+   any time from 14:45, is a likely breach. Nothing is looked at from 15:30, when the closing auction of the shares begins.
+6. From 14:45 there is also a warning when more is held than may be left at the end of the day. Options that end that day are
+   not in this figure. The end itself is judged from 16:00 with the closing value of the index.
+7. The desk's own limits can only be lower than those of the exchanges. A higher one is refused as a mistake.
+8. Clients of one broker account are one, because they share its tax number. What they hold against each other in one contract
+   is no position.
+9. No looks are stored. The alerts say when a position was over a limit, and nothing reads more.
+
+OPTIONS CONSIDERED:
+Looking only every 15 minutes; our live deltas for all indices; the rate as a setting; storing a picture of all positions
+every 15 minutes.
+
+WHY:
+A position that is over a limit between two looks can be found by the exchange. Our live deltas follow the price of each
+option and differ from the exchanges', who use one volatility for the whole index. The file with the volatilities is public.
+
+CONSEQUENCES:
+The 15 minutes start again when core starts again. Cash and shares that cover a position, which the exchanges allow on top of
+the limits, are not counted (K-53).
+
+REVISIT WHEN:
+The central bank changes its rate by more than a point, the exchanges change the limits or their hours, or the exchange's
+list of a day differs from ours.

@@ -8,8 +8,9 @@ pub use adapters::database::{
     Disagreement, LineLeftOut, StoreError, changes, disagreements, gaps, last_change, left_out,
 };
 pub use application::follower::{Follower, Step, forget_other_files};
+pub use application::own_trades::OwnTrades;
 pub use domain::source::{Source, sources};
-pub use domain::trade::{Gaps, Side, Standing, TradeChange, WaitingLine};
+pub use domain::trade::{Gaps, OwnTrade, Side, Standing, TradeChange, WaitingLine};
 
 /// How the settings of the desk name the columns of a file. The broker's opening file is described with the same words.
 pub mod settings {

@@ -17,4 +17,5 @@ pub use application::receiving::CurrentMarket;
 pub use application::saving::Saving;
 pub use domain::feed_address::{AddressError, FeedAddress};
 pub use domain::news::{ContractName, Mark, News, Reading};
+pub use domain::option_price::{Moment, Moves};
 pub use domain::quote::{Greeks, NoGreeks, Quote, VolatilityFrom};

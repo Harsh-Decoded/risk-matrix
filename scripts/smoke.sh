@@ -187,18 +187,34 @@ step "a limit that is broken has one alert"
 printf 'client,broker_account,segment,margin_used_percent,loss_percent,gross_exposure,net_exposure,position,%s\n%s\n' \
     open_interest,delta_open_interest,warn_percent ,,,,,,,30,,, > "$work/shares/day-files/limits.csv"
 refuses "Limits .*loaded 1 of 1 lines" compose exec -T intake app load-day 2026-12-24
-expect web core "ok +Alerts +2 breaches and 0 warnings are open"
+expect web core "ok +Alerts +2 breaches and 2 warnings are open"
 alerts=$(compose exec -T web app alerts)
 grep -Eq "C1 +breach +NSE F&O NIFTY 29 Dec 2026 future: 35 bought, limit 30" <<<"$alerts" ||
     { echo "no alert of C1 in: $alerts"; exit 1; }
 
 step "a stock that the desk bans is watched"
 printf 'symbol\nNIFTY\n' > "$work/shares/day-files/own-bans.csv"
+printf 'client,broker_account,index,net_crore,gross_crore,end_of_day_net_crore,%s\nC8,,,100,,,\n' \
+    end_of_day_gross_crore > "$work/shares/day-files/index-limits.csv"
 refuses "Stocks banned by the desk .*loaded" compose exec -T intake app load-day 2026-12-24
 expect web core "warning +Banned stocks +1 banned, 0 near a ban; no list of the exchange is loaded"
+expect web core "warning +Own limits for index options +.*first client C8"
 alerts=$(compose exec -T web app alerts)
 grep -Eq "C1 +warning +NIFTY is banned by the desk: 35 bought in futures, up to 65 allowed" <<<"$alerts" ||
     { echo "no ban of C1 in: $alerts"; exit 1; }
+
+step "a rule of the desk finds what it is about"
+cat > "$work/shares/day-files/rules.csv" <<E
+name,figure,condition,severity,clients,broker_accounts,underlyings,message
+Too many futures,position_quantity,>= 65,breach,C2 C9,,NIFTY,Call the client
+E
+refuses "Rules of the desk .*loaded 1 of 1 lines" compose exec -T intake app load-day 2026-12-24
+expect web core "warning +Rules +they name 2 things that nobody knows, first client C2"
+expect web core "warning +Trades between clients +0 today; 2 trades have no number of the exchange"
+expect web core "ok +Alerts +4 breaches and 3 warnings are open"
+alerts=$(compose exec -T web app alerts)
+grep -Eq "C2 +breach +Too many futures: .*Call the client" <<<"$alerts" ||
+    { echo "no alert of the rule in: $alerts"; exit 1; }
 
 step "updating the database again changes nothing, and no log shows a password"
 compose run --rm --no-deps -e APP_LOG_LEVEL=trace migrate > "$work/migrate.log" 2>&1
@@ -251,7 +267,7 @@ if [ "$(id -u)" -eq 0 ]; then kill -9 "$before"; else sudo kill -9 "$before"; fi
 expect web core "MCX prices +receiving"
 expect web core "ok +Positions +24 Dec 2026: positions 2, clients 2, trades 2"
 [ "$(docker inspect -f '{{.State.Pid}}' smoke-core-1)" != "$before" ]
-expect web core "ok +Alerts +3 breaches and 1 warnings are open"
+expect web core "ok +Alerts +4 breaches and 3 warnings are open"
 [ "$(compose exec -T web app alerts)" = "$alerts" ] || { echo "the alerts are other ones after the restart"; exit 1; }
 
 step "every program stops cleanly when asked"

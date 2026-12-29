@@ -1,10 +1,12 @@
 //! The margins that the checks go by, and how far they can be trusted.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
-use margin::{ClientMargin, Margins, trading_day};
+use margin::{ClientMargin, Margins, Peak, PeakOf, trading_day};
+use rust_decimal::Decimal;
 
 use crate::domain::client::MarginInUse;
 
@@ -42,16 +44,40 @@ impl MarginsInUse {
         }
     }
 
+    /// The highest of the day up to now.
+    pub fn peak_of(&self, client: &str, has_positions: bool) -> Option<MarginInUse> {
+        self.margins.as_ref()?;
+        match self.peaks(client).iter().find(|(of, _)| *of == PeakOf::Everything) {
+            Some((_, peak)) => Some(MarginInUse { total: peak.margin, is_complete: self.are_sure && peak.is_complete }),
+            // a peak is kept from the first margin above zero
+            None => self.of_client(client, has_positions).filter(|margin| margin.total.is_zero()),
+        }
+    }
+
+    /// What each underlying needs in all segments together. `None` when nothing is known of the client.
+    pub fn by_underlying(&self, client: &str) -> Option<BTreeMap<i64, Decimal>> {
+        let mut out = BTreeMap::new();
+        for margin in self.of(client)?.now.segments.iter().flat_map(|s| &s.underlyings) {
+            *out.entry(margin.underlying).or_default() += margin.parts.total();
+        }
+        Some(out)
+    }
+
     /// Whether what is known of all clients is of another kind than `before`.
     pub fn differ_for_everybody(&self, before: &Self) -> bool {
         (self.margins.is_some(), self.are_sure) != (before.margins.is_some(), before.are_sure)
     }
 
     pub fn differ_for(&self, client: &str, before: &Self) -> bool {
-        match (self.of(client), before.of(client)) {
+        let is_other = match (self.of(client), before.of(client)) {
             (Some(now), Some(before)) => !Arc::ptr_eq(now, before),
             (now, before) => now.is_some() != before.is_some(),
-        }
+        };
+        is_other || self.peaks(client) != before.peaks(client)
+    }
+
+    fn peaks(&self, client: &str) -> &[(PeakOf, Peak)] {
+        self.margins.as_ref().and_then(|m| m.peaks.get(client)).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -97,6 +123,15 @@ mod tests {
         assert_eq!(known(margins(&[], vec![]), DAY, 0), None, "it has positions and is not in the margins yet");
         let now = MarginsInUse::new(of(vec![]), DAY, ist::at(DAY, 10, 0));
         assert_eq!(now.of_client("C2", false).map(|m| (m.total, m.is_complete)), Some((Decimal::ZERO, true)));
+    }
+
+    #[test]
+    fn e3_a_client_who_never_needed_a_margin_has_a_peak_of_zero() {
+        let nothing = Arc::new(ClientMargin { has_all_positions: true, ..ClientMargin::default() });
+        let now = MarginsInUse::new(margins(&[("C1", &nothing)], vec![]), DAY, ist::at(DAY, 10, 0));
+        let peak = |client| now.peak_of(client, true).map(|m| (m.total, m.is_complete));
+        assert_eq!(peak("C1"), Some((Decimal::ZERO, true)));
+        assert_eq!(peak("C2"), None, "it is not in the margins yet");
     }
 
     #[test]

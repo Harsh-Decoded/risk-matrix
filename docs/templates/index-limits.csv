@@ -1,0 +1,4 @@
+client,broker_account,index,net_crore,gross_crore,end_of_day_net_crore,end_of_day_gross_crore
+,,,4000,8000,1200,8000
+,HOUSE,,2000,,1000,
+C001,,NIFTY,500,1000,,

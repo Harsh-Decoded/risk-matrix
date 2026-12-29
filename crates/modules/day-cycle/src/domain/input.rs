@@ -12,6 +12,10 @@ pub enum Input {
     Clients,
     OtherNames,
     Limits,
+    /// What the desk allows in the options of an index.
+    IndexLimits,
+    /// What the desk wants to hear of besides the limits.
+    Rules,
     /// What the clients have with the broker.
     Funds,
     /// The exchange's stocks in the ban period.
@@ -22,6 +26,8 @@ pub enum Input {
     OpenInterest,
     /// Of every client, as a member gets it from the clearing corporation.
     DeltaOpenInterest(Member),
+    /// Of each index, for the deltas of its options.
+    Volatility,
     Contracts(Segment),
     ClosingPrices(Segment),
     IndexCloses(Exchange),
@@ -39,11 +45,14 @@ impl Input {
             Self::Clients => "clients".into(),
             Self::OtherNames => "other names".into(),
             Self::Limits => "limits".into(),
+            Self::IndexLimits => "index limits".into(),
+            Self::Rules => "rules".into(),
             Self::Funds => "funds".into(),
             Self::BanList => "ban list".into(),
             Self::OwnBans => "own bans".into(),
             Self::OpenInterest => "open interest".into(),
             Self::DeltaOpenInterest(m) => format!("delta open interest {}", m.code()),
+            Self::Volatility => "volatility".into(),
             Self::Contracts(s) => format!("contracts {}", s.code()),
             Self::ClosingPrices(s) => format!("closing prices {}", s.code()),
             Self::IndexCloses(e) => format!("index closes {}", e.code()),
@@ -59,11 +68,14 @@ impl Input {
             Self::Clients => "Clients".into(),
             Self::OtherNames => "Other names of contracts".into(),
             Self::Limits => "Limits".into(),
+            Self::IndexLimits => "Limits on index options".into(),
+            Self::Rules => "Rules of the desk".into(),
             Self::Funds => "Funds".into(),
             Self::BanList => "Stocks in the ban period".into(),
             Self::OwnBans => "Stocks banned by the desk".into(),
             Self::OpenInterest => "Market open interest".into(),
             Self::DeltaOpenInterest(m) => format!("Delta OI, {} member", m.code()),
+            Self::Volatility => "Volatility of the indices".into(),
             Self::Contracts(s) => format!("{s} contracts"),
             Self::ClosingPrices(s) => format!("{s} closing prices"),
             Self::IndexCloses(e) => format!("{} index closing values", e.code()),
@@ -75,7 +87,7 @@ impl Input {
     /// Lists that hold until a newer one comes. They lie next to the folders of the days and not in them.
     pub fn is_standing(self) -> bool {
         use Input::*;
-        matches!(self, Holidays | BrokerAccounts | Clients | OtherNames | Limits | OwnBans)
+        matches!(self, Holidays | BrokerAccounts | Clients | OtherNames | Limits | IndexLimits | Rules | OwnBans)
     }
 
     /// Whether one line that cannot be read stops the whole file. A client whose limit is left out would have none.
@@ -111,7 +123,7 @@ enum Order {
 }
 
 /// What stands before and after the date in a file's name, in small letters.
-const DATED: [(&str, &str, Order, Input); 15] = {
+const DATED: [(&str, &str, Order, Input); 16] = {
     use Order::{DayFirst, YearFirst};
     use Segment::*;
     [
@@ -130,6 +142,7 @@ const DATED: [(&str, &str, Order, Input); 15] = {
         ("dailyindexfile", ".csv", DayFirst, Input::IndexCloses(Exchange::Mcx)),
         ("fo_secban_", ".csv", DayFirst, Input::BanList),
         ("combineoi_", ".csv", DayFirst, Input::OpenInterest),
+        ("fovolt_", ".csv", DayFirst, Input::Volatility),
     ]
 };
 
@@ -142,6 +155,8 @@ pub fn recognise(file_name: &str) -> Option<(Input, Option<Date>)> {
         "clients.csv" => return Some((Input::Clients, None)),
         "other-names.csv" => return Some((Input::OtherNames, None)),
         "limits.csv" => return Some((Input::Limits, None)),
+        "index-limits.csv" => return Some((Input::IndexLimits, None)),
+        "rules.csv" => return Some((Input::Rules, None)),
         "funds.csv" => return Some((Input::Funds, None)),
         "own-bans.csv" => return Some((Input::OwnBans, None)),
         n if n.starts_with("holidays") && n.ends_with(".json") => return Some((Input::Holidays, None)),
@@ -196,6 +211,9 @@ mod tests {
             ("fo_secban_29122026.csv", Input::BanList, day),
             ("combineoi_29122026.csv", Input::OpenInterest, day),
             ("own-bans.csv", Input::OwnBans, None),
+            ("index-limits.csv", Input::IndexLimits, None),
+            ("rules.csv", Input::Rules, None),
+            ("FOVOLT_29122026.csv", Input::Volatility, day),
             ("F_CM_DELOI_29122026.csv", Input::DeltaOpenInterest(Member::Clearing), day),
             ("F_TM_DELOI_M1234_29122026.CSV", Input::DeltaOpenInterest(Member::Trading), day),
             ("C_VAR1_29122026_2.DAT", Input::Margin(DayFile { kind: margin::FileKind::CashRates, edition: 2 }), day),
