@@ -1,5 +1,15 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.15, P-6
+DONE: Day history shows the history of the clients: MTM with the sums of the month and of the financial year, highest margin,
+  funds, what they did not cover, short days. A trading day that nobody closed is named as soon as a later one is loaded. All
+  pages of phase 6 are built.
+IN PROGRESS: nothing half done.
+NEXT STEP: the owner looks at the choices of the phase.
+BLOCKERS / WAITING ON: real days for a look at real figures (Q-1, Q-20, Q-30, Q-40).
+DECISIONS MADE: 0083.
+NOTES: A column of a table whose figures do not add up over rows takes largest: true. A group then shows the largest one.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.14
 DONE: Scenario analysis: core calculates what each held contract would gain in the desk's scenarios, and the page adds it up by
   client and underlying with the worst case. Tried in a browser with the keyboard, as an administrator and as a trader, with

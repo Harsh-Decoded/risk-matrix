@@ -58,7 +58,7 @@ P-5.5 | Rules of the desk and the smaller checks | done | agent | 2026-12-28 | 2
         both_sides.rs; migration 0053; decision 0053
 P-5.6 | Messages by e-mail | dropped | agent | 2026-12-28 | 2026-12-29 | - | decision 0054
 P-5.7 | One real day against what the desk saw | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-30 and Q-40
-P-6   | Sign-in and screens | in progress | agent (web app thread) | 2026-12-28 | 2026-12-28 | .agent/briefs/P-6_WEB.txt |
+P-6   | Sign-in and screens | in review | agent (web app thread) | 2026-12-28 | 2026-12-28 | .agent/briefs/P-6_WEB.txt |
         branch claude/project-thread-h269dk, decision 0060
 P-6.1 | Users, sessions, rights, audit, saved layouts | done | agent | 2026-12-28 | 2026-12-28 | crates/modules/access
 P-6.2 | Crate web: sign-in, HTTPS, files, first requests | done | agent | 2026-12-28 | 2026-12-28 | crates/web
@@ -74,6 +74,7 @@ P-6.11 | Opening file against our own positions, contracts that ended | done | a
 P-6.12 | 50,000 positions with 20 pages: measured, live figures packed | done | agent | 2026-12-29 | 2026-12-29 | crates/web/src/live, ui/src/lib/live
 P-6.13 | Pages Day history and Company actions | done | agent | 2026-12-29 | 2026-12-29 | ui/src/pages/{day-history,company-actions}, crates/web/src/requests/{results,company_actions}.rs
 P-6.14 | Scenario analysis | done | agent | 2026-12-29 | 2026-12-29 | crates/modules/limits (scenario), market-data (shocks), ui/src/pages/scenarios; decision 0082; migration 0080
+P-6.15 | History of clients on the page Day history | done | agent | 2026-12-29 | 2026-12-29 | crates/web/src/requests/client_history.rs, ui/src/pages/day-history; decision 0083
 P-7   | Day cycle | in progress | agent (day cycle thread) | 2026-12-28 | 2026-12-29 | .agent/briefs/P-7_DAY_CYCLE.txt |
         branch claude/project-thread-pc03i9, decision 0070
 P-7.1 | Closed days: rows, results, commands | done | agent | 2026-12-29 | 2026-12-29 | pull request 20

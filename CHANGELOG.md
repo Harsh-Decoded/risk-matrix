@@ -80,6 +80,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   changed.
 - The page Scenario analysis: what every position, client and underlying would gain or lose if prices and volatilities moved at
   once, and the worst case. The desk enters up to 16 scenarios there, with own moves for single underlyings.
+- History of clients on the page Day history: for each client and day the MTM with the sums of the month and of the financial
+  year, the highest margin, the funds, what they did not cover, and the days short of funds.
 - A count of the alerts to review at the top of every page, and messages about new ones.
 - Special trading sessions are entered on the page Market calendar.
 - The page Contracts shows what one lot needs, bought and sold.
@@ -125,3 +127,5 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Live figures go to the browser packed, about a quarter of what they were. Twenty pages with 50,000 positions fit into an
   ordinary office network.
 - A sum in a table is empty when every figure in it is unknown. It was zero.
+- Day history names a trading day that nobody closed as soon as a later day is loaded. It was silent about it until a later
+  day was closed.

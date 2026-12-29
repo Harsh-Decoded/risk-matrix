@@ -50,6 +50,7 @@ NO. | DATE | TITLE | STATUS
 0080 | 2026-12-29 | Long messages with live figures go to the browser packed | accepted
 0081 | 2026-12-29 | What the pages Day history and Company actions show | accepted
 0082 | 2026-12-29 | Scenario analysis: what positions gain when prices and volatilities move | accepted
+0083 | 2026-12-29 | The history of clients on the page Day history | accepted
 
 Numbers 0013 to 0019 are not used. Phases 2, 3 and 4 were built at the same time: 0020 to 0029 belong to prices, 0030 to
 0039 to positions, 0040 to 0049 to margin. 0050 to 0059 belong to limits, 0060 to
