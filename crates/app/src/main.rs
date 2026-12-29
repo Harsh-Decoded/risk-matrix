@@ -9,6 +9,7 @@ mod core;
 mod database;
 mod day;
 mod day_results;
+mod downloads;
 mod intake;
 mod left_out;
 mod limits;

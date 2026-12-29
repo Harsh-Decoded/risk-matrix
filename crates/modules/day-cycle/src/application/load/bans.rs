@@ -4,14 +4,14 @@ use jiff::civil::Date;
 use limits::{Member, ban_files};
 use sqlx::Connection;
 
-use super::{LoadError, Run, end, some_of};
+use super::{LoadError, Run, end, newest, some_of};
 use crate::adapters::folder::FoundFile;
 use crate::domain::input::Input;
 
 impl Run<'_> {
     pub(super) async fn own_bans(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
         let input = Input::OwnBans;
-        let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
+        let Some(file) = newest(files, input) else { return Ok(()) };
         if let Some(list) = self.prepare(input, file, false, ban_files::own_bans).await? {
             let mut tx = self.db.begin().await?;
             let symbols = list.items.concat();

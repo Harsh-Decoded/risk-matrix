@@ -103,7 +103,8 @@ services:
       <<: *logs
       APP_LOG_LEVEL: ${APP_LOG_LEVEL_INTAKE:-${APP_LOG_LEVEL:-info}}
       APP_FOLDERS: ${APP_FOLDERS:-}
-    secrets: [db_app_password]
+      APP_DOWNLOADS: ${APP_DOWNLOADS:-false}
+    secrets: [db_app_password, nse_member, mcx_member]
     volumes:
       - db-socket:/run/postgresql
       - program-socket:/run/app
@@ -199,6 +200,8 @@ secrets:
   db_owner_password: { file: "${APP_SECRETS_DIR:-./secrets}/db_owner_password" }
   db_app_password: { file: "${APP_SECRETS_DIR:-./secrets}/db_app_password" }
   db_backup_password: { file: "${APP_SECRETS_DIR:-./secrets}/db_backup_password" }
+  nse_member: { file: "${APP_SECRETS_DIR:-./secrets}/nse_member" }
+  mcx_member: { file: "${APP_SECRETS_DIR:-./secrets}/mcx_member" }
 
 volumes:
   db-data:

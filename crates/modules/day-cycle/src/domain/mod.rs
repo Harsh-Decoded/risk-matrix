@@ -1,6 +1,8 @@
 pub mod acceptance;
 pub mod backup;
+pub mod downloads;
 pub mod input;
+pub mod logins;
 pub mod outlook;
 pub mod plan;
 pub mod report;

@@ -101,6 +101,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - The broker's opening file is compared with our own count of the evening before. The status page says how many positions
   differ, and `compare-opening` names them.
 - `open-from-own` opens a day from our own positions when the broker's file does not come. The file takes their place later.
+- The files of the exchanges are fetched by themselves, also those that only members get. The line `Downloads` of the status
+  page says what is late and why. A newer file placed by hand counts instead. `APP_DOWNLOADS` switches it on.
 
 ### Changed
 - The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in
@@ -109,6 +111,7 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   setting. A PAN in them shows its last four characters only.
 - Lines of libraries have the event `library.message`. No log shows a statement of the database's owner, whatever its level.
 - What the exchange lines repeat before 09:00 no longer counts as traded today.
+- NSE's contract files are for the trading day after the date in their name. One with the date of the day itself is refused.
 - The product's name stands in `brand/` only. Settings start with `APP_`, and the program is called `app`.
 - A line of a list that people write is refused when it has more fields than the first line has names. Before, `1,50,000`
   without quotation marks was read as 1.

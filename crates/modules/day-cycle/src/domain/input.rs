@@ -133,7 +133,11 @@ impl Input {
     /// The dates a file can be for, first and last. `previous` is the trading day before.
     pub fn dates(self, day: Date, previous: Date) -> (Date, Date) {
         match self {
-            // the exchanges publish the contracts of a day on the evening before, or in its early morning
+            // made after the close, for the trading day after: the contracts that end on that day are gone from it
+            Self::Contracts(Segment::NseCash | Segment::NseFo | Segment::NseCurrency) => {
+                (previous, day.yesterday().unwrap_or(previous))
+            }
+            // the other exchanges make them on the evening before or in the early morning
             Self::Contracts(_) => (previous, day),
             Self::Opening | Self::Funds | Self::BanList => (day, day),
             // the clearing corporation counts at the end of a day, and can do so during the day too
@@ -267,8 +271,16 @@ mod tests {
     #[test]
     fn contracts_belong_to_the_day_and_closing_prices_to_the_trading_day_before() {
         let (day, before) = (date(2026, 12, 28), date(2026, 12, 24));
-        assert_eq!(Input::Contracts(Segment::NseFo).dates(day, before), (before, day));
+        assert_eq!(Input::Contracts(Segment::BseFo).dates(day, before), (before, day));
         assert_eq!(Input::ClosingPrices(Segment::NseFo).dates(day, before), (before, before));
+    }
+
+    #[test]
+    fn nse_makes_the_contracts_of_a_day_before_it() {
+        let (monday, thursday) = (date(2026, 12, 28), date(2026, 12, 24));
+        for segment in [Segment::NseCash, Segment::NseFo, Segment::NseCurrency] {
+            assert_eq!(Input::Contracts(segment).dates(monday, thursday), (thursday, date(2026, 12, 27)), "{segment}");
+        }
     }
 
     #[test]

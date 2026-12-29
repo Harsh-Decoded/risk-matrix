@@ -81,9 +81,11 @@ P-7.3 | Backup container with restore tests | done | agent | 2026-12-29 | 2026-1
 P-7.4 | Expiry, settlement, comparison with the broker's file | done | agent | 2026-12-29 | 2026-12-29 |
         positions/src/domain/{ending,expected,comparison}.rs; migration 0073; decision 0072;
         pull request 27
-P-7.5 | Company actions | in review | agent | 2026-12-29 | 2026-12-29 |
-        reference/src/domain/{company_action,overnight,contract_changes}.rs; migration 0074; decision 0073; closed K-31
-P-7.6 | Downloads | todo | agent | 2026-12-29 | 2026-12-29 | - | the library aes is approved (Q-70)
+P-7.5 | Company actions | done | agent | 2026-12-29 | 2026-12-29 |
+        reference/src/domain/{company_action,overnight,contract_changes}.rs; migration 0074; decision 0073; closed K-31;
+        pull request 28
+P-7.6 | Downloads | in review | agent | 2026-12-29 | 2026-12-29 |
+        day-cycle/src/{domain/downloads.rs,application/downloads.rs,adapters/download}; decision 0074; K-75
 P-7.7 | Reports | todo | agent | 2026-12-29 | 2026-12-29 | -
 P-7.8 | Five trading days without a person | blocked | agent | 2026-12-29 | 2026-12-29 | - | needs the server and Q-1, Q-30
 P-8   | Switch-over | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief

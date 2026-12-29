@@ -5,9 +5,11 @@ mod adapters;
 mod application;
 mod domain;
 
+pub use adapters::download::Secured;
 pub use adapters::runs::{ask, reported_days, requests, runs, standing};
 pub use application::automatic::{Automatic, Folders, read_layout};
 pub use application::closing::{SegmentClosing, close_days};
+pub use application::downloads::{DownloadPlaces, Downloads};
 pub use application::load::{LoadError, Places, load_day};
 pub use application::own_opening::open_from_own;
 pub use domain::outlook::Standing;
