@@ -20,9 +20,16 @@ APP_BACKUP_DIR=$work/backups
 E2
 grep -q ' / / .* shared:' /proc/self/mountinfo || echo "APP_SHARES_PROPAGATION=rprivate" >> "$work/env"
 
-compose() { docker compose -p smoke-backup --env-file "$work/env" -f infra/compose.yaml "$@"; }
+# The backup looks around every second here and tries again after two, or this would take hours.
+cp -r infra/backup "$work/scripts"
+sed -i 's/^readonly LOOK_EVERY=.*/readonly LOOK_EVERY=1/; s/^readonly TRY_AGAIN_AFTER=.*/readonly TRY_AGAIN_AFTER=2/' "$work/scripts/backup.sh"
+printf 'services: { backup: { volumes: ["%s:/scripts:ro"] } }\n' "$work/scripts" > "$work/shorter.yaml"
+
+compose() { docker compose -p smoke-backup --env-file "$work/env" -f infra/compose.yaml -f "$work/shorter.yaml" "$@"; }
 # In the folder of the copies, as the user that they belong to.
 in_backups() { docker run --rm -u postgres -v "$work/backups:/backups" --entrypoint bash postgres:18.7-trixie -c "cd /backups; $1"; }
+# Beside the kept files, as root.
+in_files() { docker run --rm -v smoke-backup_files:/files --entrypoint bash postgres:18.7-trixie -c "cd /files; $1"; }
 sql() { compose exec -T -e PGPASSWORD="$(cat "$work/db_owner_password")" db psql -U app_owner -d app -AtqX -v ON_ERROR_STOP=1 -c "$1"; }
 
 finish() {
@@ -32,6 +39,7 @@ finish() {
         compose logs --tail 15 backup || true
         in_backups 'find . -maxdepth 2 | sort' || true
     fi
+    chmod 1777 "$work/backups"
     compose --profile restore down -v --timeout 20 >/dev/null 2>&1 || true
     in_backups 'find . -mindepth 1 -delete' || true
     rm -r -- "${work:?}"
@@ -53,6 +61,10 @@ expect() {
     return 1
 }
 runs() { echo "SELECT count(*) FROM day_cycle.run WHERE job = '$1' AND result <> 'failed'"; }
+# What the status page takes for the present state of a job: its result, and whether its text has these words.
+newest() { echo "SELECT result <> 'failed', summary LIKE '%$2%' FROM day_cycle.run WHERE job = '$1' ORDER BY id DESC LIMIT 1"; }
+readonly FOLLOWS="SELECT active FROM pg_replication_slots WHERE slot_name = 'backup'"
+copies() { in_backups 'ls -d 20*/20* | wc -l'; }
 start() { compose up -d --no-build "$@" >/dev/null 2>&1; }
 
 step "r30 the first copy is made and tried at once"
@@ -60,14 +72,39 @@ start backup
 expect 1 "$(runs backup)"
 expect 1 "$(runs restore_test)"
 
+step "e5 a folder of the copies that cannot be written is a fault, and it goes on by itself when it can"
+chmod 555 "$work/backups"
+compose restart backup >/dev/null 2>&1
+expect "f|t" "$(newest backup "cannot be written")"
+expect f "$FOLLOWS"
+chmod 1777 "$work/backups"
+expect t "$FOLLOWS"
+expect "t|t" "$(newest backup "1 copies are kept")"
+[ "$(copies)" -eq 1 ] || { echo "another full copy was made"; exit 1; }
+
+step "r30 a file that cannot be copied holds up neither the entry of the copy nor the test of it"
+compose stop backup >/dev/null 2>&1
+sql "DELETE FROM day_cycle.run"
+in_files 'mkdir -p downloads/2026-09-01 && echo contracts > downloads/2026-09-01/SCRIP.zip && chmod 600 downloads/2026-09-01/SCRIP.zip'
+in_backups 'cd 20*; mv 20* 2026-01-01_020000'
+start backup
+expect "f|t" "$(newest backup "SCRIP.zip")"
+expect 1 "$(runs backup)"
+expect 1 "$(runs restore_test)"
+in_files 'chmod 644 downloads/2026-09-01/SCRIP.zip'
+expect "t|t" "$(newest backup "2 copies are kept")"
+in_backups 'grep -q contracts files/downloads/2026-09-01/SCRIP.zip'
+[ "$(copies)" -eq 2 ] || { echo "another full copy was made"; exit 1; }
+
 step "r30 seven copies are kept, and the changes that they need"
 compose stop backup >/dev/null 2>&1
 # the copy becomes one of last night, and gets eight older ones beside it
-in_backups 'cd 20*; cp=$(ls -d 20*); for n in 1 2 3 4 5 6 7 8; do cp -r $cp 2026-01-0${n}_020000; done; mv $cp 2026-01-09_020000'
+in_backups 'cd 20*; rm -r 2026-01-01*; cp=$(ls -d 20*); for n in 1 2 3 4 5 6 7 8; do cp -r $cp 2026-01-0${n}_020000; done; mv $cp 2026-01-09_020000'
 sql "SELECT pg_switch_wal()" >/dev/null
 start backup
-expect 2 "$(runs backup)"
-[ "$(in_backups 'ls -d 20*/20* | wc -l')" -eq 7 ] || { echo "not seven copies"; exit 1; }
+expect 3 "$(runs backup)"
+expect "t|t" "$(newest backup "7 copies are kept")"
+[ "$(copies)" -eq 7 ] || { echo "not seven copies"; exit 1; }
 in_backups 'ls 20*/2026-01-04_020000 >/dev/null && ! ls 20*/2026-01-03_020000 2>/dev/null && ls 20*/changes/*.gz >/dev/null'
 expect 1 "$(runs restore_test)"
 
@@ -82,7 +119,7 @@ step "changes that nobody copied begin a new series with a full copy"
 compose stop backup >/dev/null 2>&1
 sql "SELECT pg_drop_replication_slot('backup')" >/dev/null
 start backup
-expect 4 "$(runs backup)"
+expect 5 "$(runs backup)"
 [ "$(in_backups 'ls -d 20* | wc -l')" -eq 2 ] || { echo "no second series"; exit 1; }
 
 step "the database comes back as it was at a moment"

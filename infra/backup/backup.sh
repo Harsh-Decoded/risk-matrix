@@ -7,6 +7,7 @@ set -uo pipefail
 readonly SLOT=backup
 readonly KEEP=7
 readonly HOUR=02:00
+readonly LOOK_EVERY=5
 readonly TRY_AGAIN_AFTER=600
 
 export PGHOST=/var/run/postgresql PGUSER=app_backup PGDATABASE=app PGCONNECT_TIMEOUT=5
@@ -16,6 +17,9 @@ export PGPASSWORD
 receiver=""
 last_problem=""
 not_before=0
+# the newest copy with which the folder of the copies was put in order, and the newest that was looked at for a test
+settled=""
+tried=""
 
 ask() { psql -AtqX -v ON_ERROR_STOP=1 "$@"; }
 
@@ -121,7 +125,7 @@ is_on_this_server() {
 }
 
 copy() {
-    local started current name target result=fine summary
+    local started current name target
     started=$(date -Iseconds)
     current=$(series | tail -1)
     # what a stop has left behind
@@ -138,18 +142,34 @@ copy() {
         return 1
     fi
     name=$current/$(name_now)
-    if ! quietly mv "$target" "/backups/$name" || ! quietly tidy || ! quietly copy_files; then
-        failed backup "$started" backup.failed "a copy was made, but the folder of the copies is not in order"
+    if ! quietly mv "$target" "/backups/$name"; then
+        failed backup "$started" backup.failed "a copy was made, but not put in place"
         return 1
     fi
-    summary="$(du -sh "/backups/$name" | cut -f1) in $(seconds_since "$started") seconds, $(copies | wc -l) copies are kept"
-    log INFO backup.made "a full copy was made: $summary"
+    log INFO backup.made "a full copy was made in $(seconds_since "$started") seconds"
+    # when this fails, look_after makes up for it
+    enter "$name" "$started"
+}
+
+# enter COPY [STARTED]: the row from which the status page takes how old the newest copy is.
+enter() {
+    local started=${2:-$(time_of "$1")} result=fine summary
+    summary="$(du -sh "/backups/$1" | cut -f1)${2:+ in $(seconds_since "$2") seconds}, $(copies | tail -n $KEEP | wc -l) copies are kept"
     if is_on_this_server; then
         result=look
         summary+="; they are on this server and would be lost with it"
     fi
-    entry=$(note backup "$started" $result "$summary") || return 1
+    note backup "$started" $result "$summary" > /dev/null || return 1
     last_problem=""
+}
+
+# Whether the newest row is a good one and about this copy. After a fault that is over it is not.
+is_entered() {
+    [ "$(ask -v copied="$(time_of "$1")" <<'SQL'
+SELECT coalesce((SELECT result <> 'failed' AND ended_at >= :'copied' FROM day_cycle.run WHERE job = 'backup'
+                 ORDER BY id DESC LIMIT 1), false)
+SQL
+    )" = t ]
 }
 
 # Half a day less than a week, so that it falls on the same night again.
@@ -172,8 +192,8 @@ catch_up() {
     return 1
 }
 
-# Reads every row of the restored copy, while the database checks every page. $entry was written after the copy was made,
-# so finding it shows that the changes since are there too.
+# Reads every row of the restored copy, while the database checks every page. $entry is the newest row of the jobs and was
+# written after the copy was made, so finding it shows that the changes since are there too.
 read_restored() {
     set -o pipefail
     [ "$(in_scratch -c "SELECT count(*) FROM day_cycle.run WHERE id = $entry")" = 1 ] ||
@@ -186,7 +206,8 @@ test_restore() {
     started=$(date -Iseconds)
     recovered=""
     rm -rf -- /var/lib/postgresql/test
-    if ! catch_up || ! recover "$(copies | tail -1)" /var/lib/postgresql/test; then
+    entry=$(ask -c "SELECT max(id) FROM day_cycle.run" 2> "$said")
+    if [ -z "$entry" ] || ! catch_up || ! recover "$(copies | tail -1)" /var/lib/postgresql/test; then
         failed restore_test "$started" restore_test.failed "the newest copy cannot be restored"
         result=1
     elif ! quietly read_restored; then
@@ -201,21 +222,49 @@ test_restore() {
         "the newest copy was restored and its $(tail -1 "$said") lines were read, in $(seconds_since "$started") seconds" > /dev/null
 }
 
+put_in_order() {
+    local problem=0
+    tidy || problem=1
+    copy_files || problem=1
+    return $problem
+}
+
+# A new file each time, because the time of an old one can be set also where nothing can be written.
+can_write() { rm -f /backups/can-be-written && echo yes > /backups/can-be-written; }
+
+# One look at everything. Fails when something has to be tried again later. A fault in one thing does not hold up the next.
+look_after() {
+    local newest problem=0
+    if ! quietly can_write; then
+        failed backup "$(date -Iseconds)" backup.failed "the folder of the copies cannot be written"
+        settled=""
+        return 1
+    fi
+    # while the database is away, this fails and is tried again at once
+    follow || return 0
+    if is_copy_due; then copy || return 1; fi
+    newest=$(copies | tail -1)
+    if [ "$settled" != "$newest" ]; then
+        if ! quietly put_in_order; then
+            failed backup "$(date -Iseconds)" backup.failed "the folder of the copies is not in order"
+            problem=1
+        elif is_entered "$newest" || enter "$newest"; then
+            settled=$newest
+        fi
+    fi
+    # a test that failed is repeated with the next copy, or when somebody restarts this
+    if [ "$tried" != "$newest" ]; then
+        if is_test_due; then test_restore; fi
+        tried=$newest
+    fi
+    return $problem
+}
+
 log INFO program.started "started"
 while true; do
     if [ "$(date +%s)" -ge "$not_before" ]; then
-        if ! quietly touch /backups/can-be-written; then
-            failed backup "$(date -Iseconds)" backup.failed "the folder of the copies cannot be written"
-            not_before=$(($(date +%s) + TRY_AGAIN_AFTER))
-        # while the database is away, this fails and is tried again
-        elif follow && is_copy_due; then
-            if ! copy; then
-                not_before=$(($(date +%s) + TRY_AGAIN_AFTER))
-            elif is_test_due; then
-                test_restore
-            fi
-        fi
+        look_after || not_before=$(($(date +%s) + TRY_AGAIN_AFTER))
     fi
-    sleep 5 &
+    sleep $LOOK_EVERY &
     wait $!
 done
