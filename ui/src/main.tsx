@@ -2,7 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { ApiError } from './lib/server/api'
+import { clientWindow } from './lib/clientWindow'
+import { ApiError, session } from './lib/server/api'
 import { router } from './router'
 import { theme } from './lib/theme'
 import { appearance } from './lib/appearance'
@@ -38,6 +39,13 @@ const queryClient = new QueryClient({
       retry: (n, err) => !(err instanceof ApiError && err.status < 500) && n < 2,
     },
   },
+})
+
+// the next user of this tab must not find what this one has read
+session.subscribe(() => {
+  if (session.get()) return
+  queryClient.clear()
+  clientWindow.close()
 })
 
 theme.init()

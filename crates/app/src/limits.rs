@@ -22,17 +22,20 @@ const VALID_FOR: Duration = Duration::from_secs(60);
 /// One for the checks, and one to read what is known of the banned stocks.
 const POOL: u32 = 2;
 
-pub fn watch(
+/// Nothing is checked or written before `run`.
+pub fn keeper(
     site: &Installation,
-    board: Arc<Board>,
     positions: Arc<Positions>,
     market: CurrentMarket,
     margins: CurrentMargins,
     own_trades: watch::Receiver<Option<Arc<ReportedTrades>>>,
-) -> Result<()> {
+) -> Result<Keeper> {
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
     let sources = Sources { positions, market, margins, own_trades, margin_files: site.paths.margin_files() };
-    let mut keeper = Keeper::new(db::pool(&login, POOL), sources);
+    Ok(Keeper::new(db::pool(&login, POOL), sources))
+}
+
+pub fn run(mut keeper: Keeper, board: Arc<Board>) {
     tokio::spawn(async move {
         loop {
             let checks = keeper.step(Timestamp::now()).await;
@@ -40,5 +43,4 @@ pub fn watch(
             tokio::time::sleep(EVERY).await;
         }
     });
-    Ok(())
 }

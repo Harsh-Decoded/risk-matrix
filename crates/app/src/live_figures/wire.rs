@@ -1,0 +1,142 @@
+//! How a figure is written on its way to the screens.
+
+use ::limits::{Alert, Severity, Usage};
+use jiff::Timestamp;
+use kernel::Segment;
+use positions::{Kind, PositionView};
+use reference::{Contract, Identity, Side, Snapshot};
+use rpc::live::{self, Greeks, Money, Parts, Position};
+use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
+
+/// The whole number of `parts` in an amount. One that does not fit is no amount that anybody has, and stands at the end.
+fn in_parts(amount: Decimal, parts: i64) -> i64 {
+    let end = if amount.is_sign_negative() { i64::MIN } else { i64::MAX };
+    amount.checked_mul(parts.into()).and_then(|a| a.round().to_i64()).unwrap_or(end)
+}
+
+pub fn paise(rupees: Decimal) -> i64 {
+    in_parts(rupees, 100)
+}
+
+pub fn price(price: Decimal) -> i64 {
+    in_parts(price, 10_000)
+}
+
+fn number(of: Decimal) -> f64 {
+    of.to_f64().unwrap_or_default()
+}
+
+pub fn contract(segment: Segment, contract: &Contract) -> live::Contract {
+    let (strike, side) = match &contract.identity {
+        Identity::Option { strike, side: Side::Call, .. } => (price(*strike), "CE"),
+        Identity::Option { strike, side: Side::Put, .. } => (price(*strike), "PE"),
+        _ => (0, ""),
+    };
+    let kind = match Kind::of(&contract.identity) {
+        Kind::Option => "option",
+        Kind::Future => "future",
+        Kind::Share => "share",
+    };
+    live::Contract {
+        id: contract.id,
+        segment: segment.code().into(),
+        underlying: contract.underlying_id,
+        kind: kind.into(),
+        series: contract.identity.series().unwrap_or_default().into(),
+        expiry: contract.identity.expiry().map(|d| d.to_string()).unwrap_or_default(),
+        strike,
+        side: side.into(),
+        lot_size: contract.terms.lot_size,
+        multiplier: number(contract.terms.multiplier),
+        previous: positions::previous_price(contract).map(|p| price(p.price)),
+    }
+}
+
+pub fn symbol(underlying: i64, day: &Snapshot) -> String {
+    day.underlyings.get(&underlying).map(|u| u.symbol.clone()).unwrap_or_default()
+}
+
+pub fn mark(view: &PositionView<'_>) -> live::Mark {
+    let greeks = view.mark.greeks.as_ref();
+    live::Mark {
+        contract: view.contract.id,
+        price: view.mark.price.map(|p| price(p.price)),
+        price_from: view.mark.price.map(|p| p.from.in_words()).unwrap_or_default().into(),
+        volatility: greeks.map(|g| round(g.volatility * 100.0, 100.0)),
+        volatility_from: greeks.map(|g| g.volatility_from.words()).unwrap_or_default().into(),
+    }
+}
+
+/// So that a change nobody could see is no change.
+fn round(figure: f64, parts: f64) -> f64 {
+    (figure * parts).round() / parts
+}
+
+pub fn position(view: &PositionView<'_>) -> Position {
+    let (holding, figures) = (view.holding, view.figures);
+    Position {
+        contract: view.contract.id,
+        carried: holding.carried,
+        bought: holding.bought,
+        sold: holding.sold,
+        average: view.average().map(price),
+        in_doubt: figures.in_doubt,
+        money: figures.money.map(|m| Money {
+            day_mtm: paise(m.day_mtm),
+            trades_mtm: paise(m.trades_mtm),
+            month_mtm: paise(m.month_mtm),
+            bought: paise(m.bought),
+            sold: paise(m.sold),
+            cost: paise(m.cost),
+            value: paise(m.value),
+            exposure: paise(m.exposure),
+        }),
+        greeks: figures.sensitivity.map(|s| Greeks {
+            delta: round(number(s.delta), 100.0),
+            gamma: round(number(s.gamma), 10_000.0),
+            theta: round(number(s.theta), 100.0),
+            vega: round(number(s.vega), 100.0),
+        }),
+    }
+}
+
+pub fn parts(of: &margin::Parts, total: Decimal) -> Parts {
+    Parts {
+        total: paise(total),
+        span: paise(of.span),
+        exposure: paise(of.exposure),
+        additional: paise(of.additional),
+        tender: paise(of.tender),
+        cash: paise(of.cash),
+        delivery: paise(of.delivery),
+    }
+}
+
+pub fn peak(of: &margin::Peak) -> live::Peak {
+    live::Peak { margin: paise(of.margin), at: of.at.as_millisecond(), complete: of.is_complete }
+}
+
+pub fn usage(of: &Usage, about: String) -> live::Usage {
+    live::Usage {
+        limited: of.limited.code().into(),
+        about,
+        figure: of.figure.map(|f| round(number(f), 100.0)),
+        limit: number(of.limit),
+        share: of.share().map(|s| round(number(s), 10.0)),
+        severity: of.severity.map(Severity::code).unwrap_or_default().into(),
+    }
+}
+
+pub fn alert(of: &Alert, about: String) -> live::Alert {
+    live::Alert {
+        number: of.number,
+        who: of.subject.who.to_string(),
+        severity: of.severity.code().into(),
+        reason: of.subject.reason.code().into(),
+        about,
+        message: of.message.clone(),
+        raised_at: of.raised_at.as_millisecond(),
+        breached_at: of.breached_at.map(Timestamp::as_millisecond),
+    }
+}

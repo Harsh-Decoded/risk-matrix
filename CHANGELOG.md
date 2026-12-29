@@ -48,6 +48,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   change. `infra/add-admin.sh` makes the first administrator.
 - The screens: sign-in, users and roles, the audit log and health. Every table can be sorted, filtered, grouped, saved as a
   layout and exported to Excel or CSV, also with the keyboard alone, and works on a phone.
+- Live pages: the client portfolio, all positions, and a window with everything about one client. Figures change every second,
+  a client in breach stands out with the reason, and the page says when the figures stand still.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only
   be opened on the server itself.
 - One pull request a week with newer versions of libraries, images and actions.

@@ -1,7 +1,7 @@
 // The shell: on a computer the page list runs the full height on the left (a rail of page groups, the full list or
 // hidden); beside it the top bar, the page and the status bar. On a phone the top bar keeps the brand and the profile, and
 // the page groups sit in a bottom bar. One grey ground and no lines: the pages' own cards stand on it.
-import { useEffect, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
 import { useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { SidebarProvider, useSidebar } from '@/components/ui/sidebar'
@@ -10,6 +10,7 @@ import { PagePanel } from '@/components/app/surfaces'
 import { cn } from '@/lib/utils'
 import { useLatest } from '@/hooks/use-latest'
 import { PRODUCT } from '@/lib/brand'
+import { useClientWindow } from '@/lib/clientWindow'
 import { useUser } from '@/lib/server/session'
 import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
 import { toast } from '@/lib/toast'
@@ -21,11 +22,26 @@ import { BottomBar } from './BottomBar'
 import { useCommands, type Command } from './commands'
 import { chord, isTyping, matches } from './keys'
 import { PageSidebar } from './PageSidebar'
+import { LiveNotice } from './LiveNotice'
 import { cycleRegion } from './regions'
 import { SearchDialog } from './SearchDialog'
 import { ShortcutsSheet } from './ShortcutsSheet'
 import { StatusBar } from './StatusBar'
 import { TopBar } from './TopBar'
+
+const ClientWindow = lazy(() => import('@/pages/client/ClientWindow').then((m) => ({ default: m.ClientWindow })))
+
+/** The window of one client is loaded when somebody opens the first one, and stays then. */
+function ClientWindowSlot() {
+  const isOpen = useClientWindow() !== null
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  if (isOpen && !wasOpen) setWasOpen(true)
+  return (
+    <Suspense fallback={null}>
+      {wasOpen && <ClientWindow />}
+    </Suspense>
+  )
+}
 
 /**
  * F6 and Shift F6 are taken before anything else sees them: the messages' own list (Base UI) also listens for F6 on the
@@ -109,6 +125,7 @@ function ShellBody() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar">
         <TopBar />
         <PagePanel className={cn('min-h-0 min-w-0', isMobile ? 'mx-1' : shown ? 'mr-2' : 'mx-2', !isMobile && !statusBar && 'mb-2')}>
+          <LiveNotice />
           <div className="min-h-0 flex-1">
             {page ? (
               <Workspace page={page} />
@@ -130,6 +147,7 @@ function ShellBody() {
       <SearchDialog pages={pages} commands={commands} />
       <ShortcutsSheet commands={commands} />
       <AppearanceSheet />
+      <ClientWindowSlot />
     </>
   )
 }

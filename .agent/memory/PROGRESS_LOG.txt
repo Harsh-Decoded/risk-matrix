@@ -22,6 +22,17 @@ DECISIONS MADE: 0052.
 NOTES: Standing.index_options has every holder with the use of each limit. limits::save_index_limits, remove_index_limits and
   read_index_limits are for the pages; a change counts at the next look.
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.4
+DONE: Core tells web every second what changed in positions, margins and limits (rpc live/v1), web passes it on over one
+  connection for each page, and the page keeps the figures. Pages: client portfolio, all positions, window of one client;
+  tried in a browser with the keyboard and with made-up figures of up to 50,000 positions.
+IN PROGRESS: P-6.5, Risk control and alerts.
+NEXT STEP: requests for limits, ad hoc funds, own bans and alerts in crates/web/src/requests, then the page.
+BLOCKERS / WAITING ON: nothing.
+DECISIONS MADE: none new.
+NOTES: crates/rpc/examples/made_up_figures.rs stands in for core. A client counts as in breach with a breached limit or with
+  more margin than funds, also when no limit is set.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (web app)   TASKS: P-6.1 to P-6.3
 DONE: Users with four roles, sessions, rights and the audit record (module access); sign-in, HTTPS, the files of the screens
   and the first requests (crates/web); the screens for sign-in, users, audit log and health (ui/). scripts/check.sh,

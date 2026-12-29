@@ -42,7 +42,7 @@ pub const FRAME: [(&str, Option<&[&str]>); 6] = [
     ("platform", Some(&["kernel"])),
     ("rpc", Some(&["kernel"])),
     ("architecture", Some(&[])),
-    ("web", Some(&["kernel", "platform", "rpc", "access", "reference"])),
+    ("web", Some(&["kernel", "platform", "rpc", "access", "limits", "reference"])),
     ("app", None),
 ];
 

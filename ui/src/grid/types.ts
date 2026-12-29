@@ -28,7 +28,10 @@ export type DataGridProps<T> = {
   rowKey?: (row: T) => string
   /** Enter on the row or a double click */
   onRowClick?: (row: T) => void
-  /** whole-row tint and its reason: a client in breach gets the loss tint and a ! marker that says why */
+  /**
+   * whole-row tint and its reason: a client in breach gets the loss tint and a ! marker that says why; a group that is one
+   * entity has the mark that all its rows have
+   */
   rowTone?: (row: T) => RowMark | undefined
   /** the kinds of marks `rowTone` sets, each with an on / off switch in Settings (one choice per user, every grid) */
   rowMarkKinds?: readonly { id: string; label: string }[]

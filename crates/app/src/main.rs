@@ -7,6 +7,7 @@ mod day;
 mod intake;
 mod left_out;
 mod limits;
+mod live_figures;
 mod live_margins;
 mod load_day;
 mod margin_of;

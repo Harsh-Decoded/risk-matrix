@@ -18,7 +18,9 @@ use tonic::service::Routes;
 use crate::live_margins::Sources;
 use crate::node::{self, Role};
 use crate::settings::Installation;
-use crate::{day, limits, live_margins, margins, own_trades, positions, show_margins, show_positions, show_prices};
+use crate::{
+    day, limits, live_figures, live_margins, margins, own_trades, positions, show_margins, show_positions, show_prices,
+};
 
 const CYCLE: Duration = Duration::from_secs(1);
 const HANGS_AFTER: Duration = Duration::from_secs(30);
@@ -43,17 +45,25 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let market = day::watch(site, Arc::clone(&board), saved)?;
     let positions = positions::watch(site, Arc::clone(&board), market.clone())?;
     let (newest_margins, margins) = watch::channel(None);
-    let for_limits = margins.clone();
+    let own_trades = own_trades::watch(site, Arc::clone(&board), Arc::clone(&positions))?;
+    let limits = limits::keeper(site, Arc::clone(&positions), market.clone(), margins.clone(), own_trades)?;
+    let live = live_figures::Sources {
+        positions: Arc::clone(&positions),
+        market: market.clone(),
+        margins: margins.clone(),
+        standing: limits.standing(),
+        funds: live_figures::watch_funds(site, Arc::clone(&positions))?,
+    };
     let services = Routes::new(rpc::prices::server(show_prices::source(market.clone())))
         .add_service(rpc::positions::server(show_positions::source(Arc::clone(&positions))))
-        .add_service(rpc::margins::server(show_margins::source(margins)));
+        .add_service(rpc::margins::server(show_margins::source(margins)))
+        .add_service(rpc::live::server(live_figures::source(live)));
     // Fails when another core answers. Nothing may be written before that.
     let answers = node::start(site, Role::Core, Arc::clone(&board), services, stop.clone())?;
     let bases = margins::watch(site, Arc::clone(&board), market.clone())?;
     let sources = Sources { bases, market: market.clone(), book: positions.book() };
     let margins_saved = live_margins::start(site, Arc::clone(&board), sources, newest_margins, stop.clone())?;
-    let own_trades = own_trades::watch(site, Arc::clone(&board), Arc::clone(&positions))?;
-    limits::watch(site, Arc::clone(&board), positions, market.clone(), for_limits, own_trades)?;
+    limits::run(limits, Arc::clone(&board));
     let saving = Saving::start(store, market.clone()).context("saving prices")?;
     let no_feeds = site.feeds.is_empty();
     let formats = ExchangeFormats::new(mcx_list(site));
