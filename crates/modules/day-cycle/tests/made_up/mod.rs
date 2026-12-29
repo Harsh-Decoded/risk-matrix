@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use day_cycle::Places;
-use jiff::civil::Date;
+use jiff::civil::{Date, Weekday};
 use positions::Layout;
 
 /// A folder of made-up files that is gone when the test is over.
@@ -22,6 +22,15 @@ impl Drop for Files {
 const CLOSING_COLUMNS: &str = "TradDt,Sgmt,Src,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,StrkPric,OptnTp,ClsPric,\
                                PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst";
 
+/// NSE makes the contracts of a day on the evening before. `kind` is `FO_contract` or the like.
+pub fn nse(kind: &str, day: Date) -> String {
+    let mut made_on = day.yesterday().unwrap();
+    while matches!(made_on.weekday(), Weekday::Saturday | Weekday::Sunday) {
+        made_on = made_on.yesterday().unwrap();
+    }
+    format!("NSE_{kind}_{}.csv", made_on.strftime("%d%m%Y"))
+}
+
 impl Files {
     pub fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -32,7 +41,7 @@ impl Files {
     }
 
     pub fn places<'a>(&'a self, margin_files: &'a Path, opening: Option<&'a Layout>) -> Places<'a> {
-        Places { folder: &self.0, margin_files, opening }
+        Places { folder: &self.0, downloads: Path::new("/no/downloads"), margin_files, opening }
     }
 
     pub fn list(&self, name: &str, text: &str) {
@@ -72,7 +81,7 @@ impl Files {
         for n in 0..options {
             text += &format!("{},1,OPTIDX,NIFTY,1483021800,{},CE,{lot},5\n", 100 + n, (25000 + 50 * n) * 100);
         }
-        self.put(day, &format!("NSE_FO_contract_{}.csv", day.strftime("%d%m%Y")), &text);
+        self.put(day, &nse("FO_contract", day), &text);
     }
 
     pub fn closing(&self, day: Date, source: (&str, &str), of: Date, lines: &[&str]) {
@@ -87,7 +96,7 @@ impl Files {
         let dmy = |d: Date| d.strftime("%d%m%Y").to_string();
         self.put(
             day,
-            &format!("NSE_CM_security_{}.csv", dmy(day)),
+            &nse("CM_security", day),
             "FinInstrmId,TckrSymb,SctySrs,FinInstrmNm,ISIN,NewBrdLotQty,BidIntrvl,DelFlg\n\
              2885,ACME,EQ,ACME LTD,INE002A01018,1,10,N\n\
              2886,GONE,EQ,GONE LTD,INE000A01010,1,10,Y\n",
@@ -95,7 +104,7 @@ impl Files {
         self.nse_fo(day, 3, 65);
         self.put(
             day,
-            &format!("NSE_CD_contract_{}.csv", dmy(day)),
+            &nse("CD_contract", day),
             "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl,Mltplr\n\
              1200,1,FUTCUR,USDINR,1483021800,-1,XX,1,25000,1000\n",
         );

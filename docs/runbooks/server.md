@@ -26,6 +26,8 @@ with test packets.
    can read. Put each below `APP_SHARES_DIR` and name it in `APP_FOLDERS`. The programs read them and never write.
 6. Describe the files of the order systems and the broker's opening file:
    [trades and positions](trades-and-positions.md).
+   For the files that the exchanges give only to members, fill in `infra/secrets/nse_member` and `infra/secrets/mcx_member`:
+   [downloads](loading-a-day.md#downloads).
 7. Start:
 
    ```sh

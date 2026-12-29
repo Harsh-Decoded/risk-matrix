@@ -7,7 +7,7 @@ use day_cycle::{Automatic, Folders, Job, LoadError, Report, Wish, ask, close_day
 use jiff::civil::{Date, date};
 use kernel::Segment::{NseCash, NseFo};
 use kernel::{Check, State, ist};
-use made_up::{Files, OPENING};
+use made_up::{Files, OPENING, nse};
 use positions::{Becomes, Comparison, Layout, OpenedBy, opened_by, read_opening, settlements};
 use rust_decimal::{Decimal, dec};
 use sqlx::{PgConnection, PgPool};
@@ -24,7 +24,7 @@ async fn tuesday(db: &mut PgConnection) -> Files {
     // expires at 14:30 UTC on Tuesday
     files.put(
         TUESDAY,
-        "NSE_FO_contract_29122026.csv",
+        &nse("FO_contract", TUESDAY),
         "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl\n\
          10,1,FUTIDX,NIFTY,1483021800,-1,XX,65,5\n\
          20,2885,FUTSTK,ACME,1483021800,-1,XX,5,5\n\
@@ -65,7 +65,7 @@ fn on_acme(files: &Files, day: Date, first: u32, lot: u32, strikes: [u32; 3]) {
     for (token, strike) in (first..).zip(strikes) {
         text += &format!("{token},2885,OPTSTK,ACME,1485613800,{strike},CE,{lot},5\n");
     }
-    files.put(day, &format!("NSE_FO_contract_{}.csv", day.strftime("%d%m%Y")), &text);
+    files.put(day, &nse("FO_contract", day), &text);
 }
 
 /// Over the night after Tuesday one share of ACME becomes two. Nobody has loaded Wednesday yet.
@@ -169,8 +169,12 @@ async fn r17_r18_the_status_page_says_who_opened_the_day_and_what_differs(pool: 
     let files = tuesday(&mut db).await;
     let settings = files.0.join("opening-file.txt");
     std::fs::write(&settings, OPENING).unwrap();
-    let mut automatic =
-        Automatic::new(Folders { days: files.0.clone(), margin_files: files.0.join("kept"), opening: settings });
+    let mut automatic = Automatic::new(Folders {
+        days: files.0.clone(),
+        downloads: files.0.join("downloads"),
+        margin_files: files.0.join("kept"),
+        opening: settings,
+    });
     let nine = ist::at(WEDNESDAY, 9, 0);
     let line = |checks: Vec<Check>| checks.into_iter().find(|c| c.name == "Opening positions");
     let mut step = async |seconds: i64| {

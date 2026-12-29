@@ -1,7 +1,7 @@
 # Loading a trading day
 
-A trading day is loaded from files. Until the downloads are built, somebody puts them into the folder of the day, the
-evening before or early in the morning, once the exchanges have published them:
+A trading day is loaded from files. The program [fetches those of the exchanges by itself](#downloads). The broker's files and
+the lists of the desk are put into the folder of the day, and so is every other file that did not come:
 
 ```sh
 # on the server, in infra/
@@ -16,6 +16,7 @@ order, and a corrected file replaces what the wrong one gave. What is still miss
 | Line | What it says |
 |---|---|
 | `Files of today`, `Files of 30 Dec 2026` | What is loaded, still to come, refused or worth a look. From 08:45 on, contracts of today that are missing are a fault. |
+| `Downloads` | What has not come yet, what is late and why, and whether a login was refused. See [below](#downloads). |
 | `Days to close` | Days that ended and wait for their closing prices or never had opening positions. |
 | `Opening positions` | Whether the broker's file says the same as [our own count](trades-and-positions.md#the-brokers-file-against-our-own-count), or that the day was opened without it. |
 | `Holiday lists` | From 15 December on it asks for the list of the next year. |
@@ -31,6 +32,55 @@ no contracts or a file was refused, and files that have not changed are skipped:
 ```sh
 docker compose exec intake app load-day 2026-12-29
 ```
+
+## Downloads
+
+With `APP_DOWNLOADS=true` in `infra/.env`, intake asks for every file of the exchanges from the hour on in which it can be
+out, again and again until it is there: contracts, closing prices, margin files, the lists of bans, open interest and
+volatilities, the holidays and the company actions. What it has fetched is in its own folder:
+
+```sh
+docker compose exec intake ls /files/downloads/2026-12-29
+```
+
+A file that you put into `shares/day-files` counts instead when it is newer. So when a download is missing or wrong, place
+the right file there, and nothing else is needed.
+
+**What only members get.** `F_AEL_OPT_CONTRACTS` and `CDSael` come from NSE's site for members, and everything of MCX from
+its file server. Both need the member's own login, in `infra/secrets/nse_member` and `infra/secrets/mcx_member`:
+
+```text
+member code =                  server =
+login =                        user =
+password =                     password =
+key =
+```
+
+The key is the one that NSE sends by e-mail when a member registers for the interface of this site, and login and password
+are those of this registration too. The files are read again before each look, so no restart is needed. A login that is left
+empty means that its files are placed by hand. Ask both exchanges whether they must know the server's address in the internet.
+
+| It says | What to do |
+|---|---|
+| `… not there yet` | Nothing. The exchange has not published them. |
+| `late: …` | Look on the exchange's website. If the file is there, place it by hand. |
+| `… refused the sign-in …: tried again at …` | Nothing at first. If it stays, check the login on the website. |
+| `… not tried again until the login is changed` | The password is wrong or has ended. Write the new one into the file. More tries would lock the login. |
+| `nobody we know has signed its certificate` | See below. |
+| `its certificate has ended`, `… is for another server` | The mistake is on the other side. Place the files by hand until it is put right. |
+
+**A certificate that nobody we know has signed.** The program checks that the other side is the exchange. When an exchange
+moves to a new authority, get the authority's root certificate from the authority's own website, compare its fingerprint with
+the one that the exchange has published, and put the file into `infra/settings/certificates`. Then
+`docker compose restart intake`. Never add a certificate that came over the connection which failed.
+
+MCX's website keeps programs out, so nothing is fetched there. To see what was fetched and why something failed:
+
+```sh
+docker compose logs --no-log-prefix intake | grep '"event":"download\.'
+```
+
+Nobody has tried the downloads against the real sites yet, see K-75 in `.agent/memory/KNOWN_ISSUES.txt`.
 
 ## Folders
 
@@ -62,9 +112,9 @@ all sessions of the page**.
 
 ## Company actions
 
-Bonus, split and rights change what a client holds and what yesterday's price is worth today. NSE lists them on its website
-under Corporate Filings, Corporate Actions, Equities. Download the file for today and the next two weeks, `CF-CA-equities-….csv`,
-and put it beside the folders of the days, about once a week. Each list takes the place of the earlier ones for the time
+Bonus, split and rights change what a client holds and what yesterday's price is worth today. The program fetches NSE's list
+every day. If that fails, it is on NSE's website under Corporate Filings, Corporate Actions, Equities. Download the file for
+today and the next two weeks, `CF-CA-equities-….csv`, and put it beside the folders of the days. Each list takes the place of the earlier ones for the time
 between its first and its last ex-date, and older files may stay.
 
 What it says is applied on the ex-date. The strikes and lots of futures and options need no list: the exchange's contract
@@ -105,18 +155,20 @@ leaves them as they are. The page also lists trade IDs that no client has.
 
 Files keep the names the exchanges give them. `.gz` and `.zip` need no unpacking.
 
-| Segment | Contracts, of the day itself | Closing prices, of the trading day before |
+| Segment | Contracts of the day | Closing prices, of the trading day before |
 |---|---|---|
-| NSE cash | `NSE_CM_security_29122026.csv` | `BhavCopy_NSE_CM_0_0_0_20261228_F_0000.csv` |
-| NSE F&O | `NSE_FO_contract_29122026.csv` | `BhavCopy_NSE_FO_0_0_0_20261228_F_0000.csv` |
-| NSE currency | `NSE_CD_contract_29122026.csv` | `BhavCopy_NSE_CD_0_0_0_20261228_F_0000.csv` |
+| NSE cash | `NSE_CM_security_28122026.csv` | `BhavCopy_NSE_CM_0_0_0_20261228_F_0000.csv` |
+| NSE F&O | `NSE_FO_contract_28122026.csv` | `BhavCopy_NSE_FO_0_0_0_20261228_F_0000.csv` |
+| NSE currency | `NSE_CD_contract_28122026.csv` | `BhavCopy_NSE_CD_0_0_0_20261228_F_0000.csv` |
 | BSE cash | `BSE_EQ_SCRIP_29122026.csv` | `BhavCopy_BSE_CM_0_0_0_20261228_F_0000.csv` |
 | BSE F&O | `BSE_EQD_CONTRACT_29122026.csv` | `BhavCopy_BSE_FO_0_0_0_20261228_F_0000.csv` |
 | MCX | `MCXScrips.bcp` | `BhavCopy_MCX_CO_0_0_0_20261228_F_0000.csv` |
 
 Closing values of indices: `ind_close_all_28122026.csv` (NSE) and `DailyIndexFile28122026.csv` (MCX).
 
-A contract file named after the evening before, or after a day since the last trading day, is accepted too.
+NSE makes its contract files after the close, for the trading day after. So the ones of 29 December carry the date of the
+evening before, and a file with the date of the day itself is refused: the contracts that end on that day are gone from it.
+BSE's may carry the date of the evening before, of the day itself or of a day between them.
 
 Stocks in the ban period and the open interest behind it: `fo_secban_29122026.csv` and `combineoi_28122026.csv`, see
 [limits and alerts](limits-and-alerts.md#banned-stocks).
@@ -151,7 +203,7 @@ margins of that segment start again from the start of the day.
 Until the first file of the day is there, the last ones of the trading day before are used, so put those into the folder
 too if they were never loaded. `app status core` then says that the files are old.
 
-Without `F_AEL_OPT_CONTRACTS`, which NSE gives only to its members, sold options pay the rates of the general rule.
+Without `F_AEL_OPT_CONTRACTS`, sold options pay the rates of the general rule.
 
 The two files for cross margin are on BSE's download page as `IW_281226.zip` and `IB_281226.Zip`. Put in what is inside
 them. They say which shares an index stands for, and which indices offset each other. Only broker accounts with `yes` in
@@ -207,7 +259,7 @@ Every night between 01:00 and 06:00:
 | After | What |
 |---|---|
 | 30 days | Lines of the order systems' files that did not become a trade. |
-| 90 days | The record of loaded files, lines of the opening file without a contract, closing values of indices, the clearing corporation's open interest, and kept margin files. The last SPAN file of each day and segment stays. |
+| 90 days | The record of loaded files, lines of the opening file without a contract, closing values of indices, the clearing corporation's open interest, downloads, and kept margin files. The last SPAN file of each day and segment stays, and so do the contract files of BSE and MCX. |
 
 Trades, positions, prices, contracts, margins, funds, alerts, results and the audit record are never deleted by the program.
 Files in `shares/day-files` are yours: delete old folders when you like.

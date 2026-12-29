@@ -9,6 +9,7 @@ mkdir -p "$work/https" "$work/shares/backoffice" "$work/shares/oms-1" "$work/sha
 for name in db_owner db_app db_backup sign_in; do
     printf 'Smoke-%s' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')" > "$work/${name}_password"
 done
+touch "$work/nse_member" "$work/mcx_member"
 mkdir -m 1777 "$work/backups"
 echo '<templates><template name="Test" id="1"><uInt32 name="Number"/></template></templates>' \
     > "$work/settings/mcx/MDIFastTemplates-1.1.xml"
@@ -139,7 +140,7 @@ ask http://127.0.0.1:18080/users | grep -q "<title>$(cat brand/name.txt)</title>
 refuses "without a certificate" compose run --rm --no-deps -e APP_WEB_ADDRESS=192.0.2.10 web
 
 step "a trading day is loaded and reaches core"
-cat > "$work/shares/day-files/2026-12-24/NSE_FO_contract_24122026.csv" <<E
+cat > "$work/shares/day-files/2026-12-24/NSE_FO_contract_23122026.csv" <<E
 FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl
 100,1,FUTIDX,NIFTY,1483021800,-1,XX,65,5
 E

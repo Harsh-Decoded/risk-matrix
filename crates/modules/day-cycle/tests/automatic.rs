@@ -8,7 +8,7 @@ use jiff::SignedDuration;
 use jiff::civil::{Date, date};
 use kernel::Segment::{self, Mcx, NseCash, NseCurrency, NseFo};
 use kernel::{Check, State, ist};
-use made_up::{Files, OPENING, mcx};
+use made_up::{Files, OPENING, mcx, nse};
 use positions::{client_days, closed_segments};
 use rust_decimal::{Decimal, dec};
 use sqlx::{PgConnection, PgPool};
@@ -39,7 +39,12 @@ impl Desk {
 
     fn folders(files: &Files) -> Folders {
         let of = |name: &str| files.0.join(name);
-        Folders { days: files.0.clone(), margin_files: of("kept"), opening: of("opening-file.txt") }
+        Folders {
+            days: files.0.clone(),
+            downloads: of("downloads"),
+            margin_files: of("kept"),
+            opening: of("opening-file.txt"),
+        }
     }
 
     async fn db(&self) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
@@ -68,12 +73,11 @@ impl Desk {
 
     fn contracts_of_january(&self, day: Date) {
         let columns = "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl";
-        let name = |segment: &str| format!("{segment}_contract_{}.csv", day.strftime("%d%m%Y"));
         // about as many as before, because a file with far fewer is refused
         let future: String = (11..15).map(|n| format!("{n},1,FUTIDX,NIFTY{n},1485441000,-1,XX,65,5\n")).collect();
-        self.files.put(day, &name("NSE_FO"), &format!("{columns}\n{future}"));
+        self.files.put(day, &nse("FO_contract", day), &format!("{columns}\n{future}"));
         let dollar = "1201,1,FUTCUR,USDINR,1485441000,-1,XX,1,25000,1000\n";
-        self.files.put(day, &name("NSE_CD"), &format!("{columns},Mltplr\n{dollar}"));
+        self.files.put(day, &nse("CD_contract", day), &format!("{columns},Mltplr\n{dollar}"));
     }
 
     fn prices_of_futures(&self, day: Date, of: Date, price: Decimal) {
@@ -126,8 +130,8 @@ async fn a4_five_trading_days_with_a_holiday_an_expiry_and_a_late_file_run_witho
     let monday = standing(&mut db, MONDAY).await.unwrap().unwrap().report.to_string();
     assert!(monday.contains("MCX           not ready: 25 Dec 2026 comes first"), "{monday}");
     desk.files.put(FRIDAY, "MCXScrips.bcp", &mcx("7"));
-    let currencies = std::fs::read_to_string(desk.files.0.join("2026-12-28/NSE_CD_contract_28122026.csv")).unwrap();
-    desk.files.put(FRIDAY, "NSE_CD_contract_25122026.csv", &currencies);
+    let currencies = std::fs::read_to_string(desk.files.0.join("2026-12-28").join(nse("CD_contract", MONDAY))).unwrap();
+    desk.files.put(FRIDAY, &nse("CD_contract", FRIDAY), &currencies);
     let (gold, dollar) = ("7,,GOLD,,2026-12-31,0,,149000,148000,,149000,5", "1200,,USDINR,,2026-12-29,,,90,90,,90,5");
     desk.files.closing(FRIDAY, ("MCX", "CO"), THURSDAY, &[gold]);
     desk.files.closing(FRIDAY, ("NSE", "CD"), THURSDAY, &[dollar]);
@@ -246,7 +250,7 @@ async fn r7_a_listed_session_on_a_weekend_is_a_trading_day(pool: PgPool) {
     desk.files.list("special-sessions.csv", text);
     let contracts = "FinInstrmId,TckrSymb,SctySrs,FinInstrmNm,ISIN,NewBrdLotQty,BidIntrvl,DelFlg\n\
                      2885,ACME,EQ,ACME LTD,INE002A01018,1,10,N\n";
-    desk.files.put(sunday, "NSE_CM_security_27122026.csv", contracts);
+    desk.files.put(sunday, &nse("CM_security", sunday), contracts);
     let checks = desk.at(sunday, 7, 30).await;
     assert_eq!(state(&checks, "Files of today"), State::Waiting, "the list has just made it a trading day: {checks:?}");
     desk.at(sunday, 7, 35).await;
@@ -326,4 +330,38 @@ async fn r28_old_rows_and_files_go_at_night_and_what_is_in_use_stays(pool: PgPoo
     desk.at(date(2027, 3, 29), 7, 30).await;
     let now = count(&mut db, "SELECT count(*) FROM day_cycle.input_file WHERE input = 'other names'").await;
     assert_eq!((version, now), (1, 1));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r28_r29_downloads_go_after_ninety_days_except_what_no_exchange_gives_twice(pool: PgPool) {
+    let mut desk = Desk::new(pool);
+    let downloads = desk.files.0.join("downloads");
+    let names = |folder: &str| {
+        let Ok(files) = std::fs::read_dir(downloads.join(folder)) else { return vec![] };
+        let mut names: Vec<_> = files.map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    let put = |folder: &str, name: &str| {
+        std::fs::create_dir_all(downloads.join(folder)).unwrap();
+        std::fs::write(downloads.join(folder).join(name), "x").unwrap();
+    };
+    put("2026-12-24", "ind_close_all_23122026.csv");
+    for name in ["BSE_EQ_SCRIP_28122026.csv", "MCXScrips.bcp", "NSE_FO_contract_24122026.csv", "fo_secban_28122026.csv"]
+    {
+        put("2026-12-28", name);
+    }
+    put("2026-12-29", "fo_secban_29122026.csv");
+    put("certificates", "0.der");
+    put("", "holidays-downloaded.json");
+
+    desk.at(date(2027, 3, 29), 2, 0).await;
+    assert_eq!(names("2026-12-28"), ["BSE_EQ_SCRIP_28122026.csv", "MCXScrips.bcp"]);
+    assert_eq!(names("2026-12-29"), ["fo_secban_29122026.csv"], "ninety days are not over");
+    assert_eq!(names(""), ["2026-12-28", "2026-12-29", "certificates", "holidays-downloaded.json"]);
+    assert_eq!(names("certificates"), ["0.der"]);
+    let all = runs(&mut *desk.db().await, 5).await.unwrap();
+    let cleaned = all.iter().find(|r| r.job == Job::CleanUp).unwrap();
+    assert!(cleaned.summary.contains("3 downloads"), "{}", cleaned.summary);
 }

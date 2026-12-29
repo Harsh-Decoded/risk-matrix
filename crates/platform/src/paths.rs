@@ -45,6 +45,11 @@ impl Paths {
         self.files().join("margin")
     }
 
+    /// What was fetched from the exchanges, as they packed it, with a folder for each day.
+    pub fn downloads(&self) -> PathBuf {
+        self.files().join("downloads")
+    }
+
     /// Folders of other machines, one below this for each.
     pub fn shares(&self) -> PathBuf {
         self.root.join("shares")

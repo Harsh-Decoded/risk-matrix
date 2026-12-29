@@ -10,7 +10,7 @@ use jiff::civil::Date;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
-use crate::domain::input::Input;
+use crate::domain::input::{Input, recognise};
 
 /// Many times the largest file of an exchange. A packed file can unpack to any size.
 const LARGEST: u64 = 1 << 30;
@@ -49,28 +49,61 @@ pub fn list(folder: &Path, recognise: &impl Fn(&str) -> Option<(Input, Option<Da
         if about.is_dir() || name.starts_with('.') {
             continue;
         }
-        let modified = about.modified()?;
-        let found = |name: String, inner: &str, packing| FoundFile {
-            name,
-            input: recognise(inner),
-            modified,
-            path: path.clone(),
-            packing,
-        };
-        match name.rsplit_once('.').map(|(stem, end)| (stem, end.to_lowercase())) {
-            Some((stem, end)) if end == "gz" => out.push(found(name.clone(), stem, Packing::Gzip)),
-            Some((_, end)) if end == "zip" => match members(&path) {
-                Ok(members) => out.extend(members.into_iter().enumerate().filter_map(|(at, member)| {
-                    let inner = member.rsplit('/').next().filter(|n| !n.is_empty())?;
-                    Some(found(format!("{inner} in {name}"), inner, Packing::Zip(at)))
-                })),
-                Err(e) => out.push(found(format!("{name}, which cannot be opened: {e}"), "", Packing::None)),
-            },
-            _ => out.push(found(name.clone(), &name, Packing::None)),
-        }
+        out.extend(look_into(&path, &name, about.modified()?, recognise));
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
+}
+
+/// What a file is, or every file in it when it is an archive. `name` tells how it is packed.
+pub fn look_into(
+    path: &Path,
+    name: &str,
+    modified: SystemTime,
+    recognise: &impl Fn(&str) -> Option<(Input, Option<Date>)>,
+) -> Vec<FoundFile> {
+    let found = |name: String, inner: &str, packing| FoundFile {
+        name,
+        input: recognise(inner),
+        modified,
+        path: path.to_path_buf(),
+        packing,
+    };
+    match name.rsplit_once('.').map(|(stem, end)| (stem, end.to_lowercase())) {
+        Some((stem, end)) if end == "gz" => vec![found(name.into(), stem, Packing::Gzip)],
+        Some((_, end)) if end == "zip" => match members(path) {
+            Ok(members) => {
+                let one = |(at, member): (usize, String)| {
+                    let inner = member.rsplit('/').next().filter(|n| !n.is_empty())?;
+                    Some(found(format!("{inner} in {name}"), inner, Packing::Zip(at)))
+                };
+                members.into_iter().enumerate().filter_map(one).collect()
+            }
+            Err(e) => vec![found(format!("{name}, which cannot be opened: {e}"), "", Packing::None)],
+        },
+        _ => vec![found(name.into(), name, Packing::None)],
+    }
+}
+
+/// Deletes the files of a folder, except archives and others with something in them that shall stay. The folder goes with
+/// its last file. Gives how many files are gone.
+pub fn delete(folder: &Path, may_go: impl Fn(&FoundFile) -> bool) -> io::Result<u64> {
+    let mut gone = 0;
+    let mut is_empty = true;
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if path.is_file() && look_into(&path, &name, SystemTime::UNIX_EPOCH, &recognise).iter().all(&may_go) {
+            fs::remove_file(&path)?;
+            gone += 1;
+        } else {
+            is_empty = false;
+        }
+    }
+    if is_empty {
+        fs::remove_dir(folder)?;
+    }
+    Ok(gone)
 }
 
 /// What tells whether anything in a folder has changed: name, size and time of every file.

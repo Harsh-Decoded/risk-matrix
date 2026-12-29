@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
 mkdir -p "$work/shares" "$work/settings" "$work/https"
+touch "$work/nse_member" "$work/mcx_member"
 mkdir -m 1777 "$work/backups"
 for name in owner app backup; do od -An -N8 -tx1 /dev/urandom | tr -d ' \n' > "$work/db_${name}_password"; done
 chmod 755 "$work"

@@ -48,6 +48,8 @@ pub enum LoadError {
 pub struct Places<'a> {
     /// The standing lists lie in it, and the files of a day in its folder of that name.
     pub folder: &'a Path,
+    /// The same, with what the program has fetched by itself. Of the same file in both, the newer one counts.
+    pub downloads: &'a Path,
     /// Where margin files are kept.
     pub margin_files: &'a Path,
     /// How the broker writes the opening positions. Without it there are none.
@@ -124,7 +126,13 @@ async fn load(
     let (standing, of_day) = (list(places.folder.to_path_buf())?, list(places.folder.join(day.to_string()))?);
     let is_standing = |f: &FoundFile| f.input.is_some_and(|(i, _)| i.is_standing());
     let (standing, elsewhere): (Vec<_>, Vec<_>) = standing.into_iter().partition(is_standing);
-    let (misplaced, of_day): (Vec<_>, Vec<_>) = of_day.into_iter().partition(is_standing);
+    let (misplaced, by_hand): (Vec<_>, Vec<_>) = of_day.into_iter().partition(is_standing);
+    let mut standing = standing;
+    standing.extend(list(places.downloads.to_path_buf())?.into_iter().filter(is_standing));
+    // so that the newest has the last word where several count
+    standing.sort_by_key(|f| f.modified);
+    let mut of_day = by_hand.clone();
+    of_day.extend(list(places.downloads.join(day.to_string()))?);
 
     let mut run = Run {
         db,
@@ -169,7 +177,8 @@ async fn load(
 
     *clients_are_new = run.clients_are_new;
     let mut report = run.report;
-    let unused = of_day.iter().filter(|f| !used.contains(&f.name)).map(|f| match f.input {
+    // nobody can do anything about what else an exchange packs into its archives
+    let unused = by_hand.iter().filter(|f| !used.contains(&f.name)).map(|f| match f.input {
         Some((input, _)) => format!("{}: not needed for {}", f.name, input.label()),
         None => format!("{}: not a file we know", f.name),
     });
@@ -224,7 +233,7 @@ impl Run<'_> {
 
     async fn special_sessions(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
         let input = Input::SpecialSessions;
-        let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
+        let Some(file) = newest(files, input) else { return Ok(()) };
         if let Some(list) = self.prepare(input, file, false, files::special_sessions::special_sessions).await? {
             let mut tx = self.db.begin().await?;
             let stored = reference::store_special_sessions(&mut tx, &list.items).await;
@@ -236,14 +245,12 @@ impl Run<'_> {
 
     /// The two lists are stored in one step, because they can move a PAN from one to the other.
     async fn clients(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
-        let newest =
-            |input| files.iter().filter(move |f| f.input.is_some_and(|(i, _)| i == input)).max_by_key(|f| f.modified);
         let mut accounts: Option<Prepared<BrokerAccount>> = None;
         let mut clients: Option<Prepared<Client>> = None;
-        if let Some(file) = newest(Input::BrokerAccounts) {
+        if let Some(file) = newest(files, Input::BrokerAccounts) {
             accounts = self.prepare(Input::BrokerAccounts, file, false, files::clients::broker_accounts).await?;
         }
-        if let Some(file) = newest(Input::Clients) {
+        if let Some(file) = newest(files, Input::Clients) {
             clients = self.prepare(Input::Clients, file, false, files::clients::clients).await?;
         }
         if accounts.is_none() && clients.is_none() {
@@ -286,7 +293,7 @@ impl Run<'_> {
 
     async fn other_names(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
         let input = Input::OtherNames;
-        let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
+        let Some(file) = newest(files, input) else { return Ok(()) };
         if let Some(list) = self.prepare(input, file, false, files::other_names::other_names).await? {
             let mut tx = self.db.begin().await?;
             let stored = reference::store_other_names(&mut tx, &list.items).await;
@@ -298,7 +305,7 @@ impl Run<'_> {
 
     async fn limits(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
         let input = Input::Limits;
-        let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
+        let Some(file) = newest(files, input) else { return Ok(()) };
         if let Some(list) = self.prepare(input, file, false, limits::read_limit_list).await? {
             let mut tx = self.db.begin().await?;
             limits::store_limits(&mut tx, &list.items).await?;
@@ -575,7 +582,12 @@ impl Run<'_> {
         let (outcome, file_name, notes) = match mine().max_by_key(|f| date(f)) {
             Some(file) => {
                 used.push(file.name.clone());
-                let note = date(file).map(|is_for| not_for(is_for, last));
+                let note = date(file).map(|of| match input {
+                    Input::Contracts(_) if of == self.day => {
+                        format!("NSE made it after the close of {}, so it is for the trading day after", in_words(of))
+                    }
+                    _ => not_for(of, last),
+                });
                 (Outcome::Refused, Some(&file.name[..]), note.into_iter().collect())
             }
             None => (Outcome::Missing, None, vec![]),
@@ -666,6 +678,10 @@ impl Run<'_> {
             Err(other) => Err(sqlx::Error::Protocol(other.to_string()).into()),
         }
     }
+}
+
+fn newest(files: &[FoundFile], input: Input) -> Option<&FoundFile> {
+    files.iter().filter(|f| f.input.is_some_and(|(i, _)| i == input)).max_by_key(|f| f.modified)
 }
 
 fn not_for(found: Date, wanted: Date) -> String {

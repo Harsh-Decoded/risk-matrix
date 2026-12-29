@@ -1,0 +1,42 @@
+DECISION 0074: How the files of the exchanges are fetched
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the owner on 2026-12-29 for the library aes. The rest is the agent's recommendation. The owner asked on
+2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. Intake asks for each file from the hour on in which it can be out, every ten minutes, and every five for those that come
+   again and again during the day. It stops when the best file is there. That a file is not out yet is no fault. It is late
+   from a set hour on, 08:30 for most, and the status page then names it.
+2. What is fetched goes into a folder of the program, files/downloads, and never into the folder in which people put files.
+   Of the same file in both, the newer one counts. A file that is the same as the last one is not touched.
+3. The certificate of the other side is always checked, with its name and dates. When a server leaves out a certificate
+   between its own and the root, the program fetches it from the address in the certificate and believes it only when it
+   leads to a root that is known. The desk can add a root as a file in infra/settings/certificates.
+4. NSE's open files come from its website, and what only members get from its site for members. MCX's come from its file
+   server for members, over FTP with TLS on both connections. MCX's website keeps programs out and is not asked.
+5. A refused sign-in is tried again after ten minutes, then after twice as long each time, up to six hours. When the site
+   says that the login is wrong, it is not tried again until somebody changes the login.
+6. The logins stand in two files beside the other passwords. Without a login its files are placed by hand, and the status
+   page says so.
+7. APP_DOWNLOADS switches all of it. The setup of a server switches it on, and a program without settings leaves it off.
+8. The library aes, licence MIT or Apache-2.0, encrypts the password for NSE's sign-in the way that NSE asks for.
+9. Placed by hand as before: the broker's files, the lists of the desk, and the clearing corporation's open interest of the
+   clients.
+
+OPTIONS CONSIDERED:
+Taking any certificate, as many tools for these sites do; a fixed list of certificates; one folder for people and program;
+fetching at fixed hours; a separate container for downloads; other programs such as curl for the transfer.
+
+WHY:
+A password goes over these connections, and wrong margin files give wrong margins, so the other side must be the exchange.
+Fixed certificates break when an exchange changes its own. In one folder a download could replace what a person has put
+right. The hours at which files come out differ from day to day, so asking again is safer than a clock. A few wrong
+passwords lock a member's login, and only the exchange can open it again.
+
+CONSEQUENCES:
+When an exchange changes to a root that no system knows, its files stay away until somebody adds the root or places them by
+hand. The addresses stand in the code, so a change of one needs a new version, and the folder for people until then.
+
+REVISIT WHEN:
+The first downloads on the server show other hours or addresses, or an exchange gives an interface for these files.
