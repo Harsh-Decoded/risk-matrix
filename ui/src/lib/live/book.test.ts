@@ -84,6 +84,19 @@ describe('the book of positions', () => {
     expect(told({ funds: null })).toEqual([null, null])
   })
 
+  it('keeps the margin files and the broker accounts until there are others', () => {
+    const book = filled()
+    expect(book.picture().marginFiles).toEqual([])
+    const all = [{ segment: 'NSEFO', name: 'one.spn', old: true }, { segment: 'MCX', name: '', old: false }]
+    book.take(news({ margin_files: { all } }))
+    book.take(news({ at: 2 }))
+    const { marginFiles, accounts, underlyings } = book.picture()
+    expect(marginFiles).toEqual([{ segment: 'NSEFO', name: 'one.spn', isOld: true }, { segment: 'MCX', name: null, isOld: false }])
+    expect([accounts.get('A1')?.margin, underlyings.get(7)?.price]).toEqual([5, 101.5])
+    book.take(news({ whole: true }))
+    expect(book.picture()).toMatchObject({ marginFiles: [], accounts: new Map(), underlyings: new Map() })
+  })
+
   it('counts positions without a price', () => {
     const book = filled()
     book.take(news({ clients: [{ code: 'C1', positions: [position(2, -50, 0, 0, null)], gone: [], state: null }] }))

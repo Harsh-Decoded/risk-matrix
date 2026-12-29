@@ -5,7 +5,7 @@ use std::sync::Arc;
 use jiff::civil::{Date, date};
 use jiff::{Timestamp, ToSpan};
 use kernel::{Segment, ist};
-use margin::{Parts, Peak, PeakOf, Sample, SampleKind, SampleMargin, day_record};
+use margin::{Parts, Peak, PeakOf, Sample, SampleKind, SampleMargin, SampledMargin, day_record, read_kept_margins};
 use rust_decimal::{Decimal, dec};
 use sqlx::PgPool;
 
@@ -91,4 +91,38 @@ async fn a_row_that_somebody_holds_ends_a_save_after_a_few_seconds(pool: PgPool)
     assert!(started.elapsed().as_secs() < 10);
     other.rollback().await.unwrap();
     day_record::save_peaks(&mut db, DAY, &peaks).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r13_the_peak_and_the_moments_of_a_day_are_read_for_one_segment_or_all_together(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let fo = PeakOf::Segment(Segment::NseFo);
+    let peaks = [(Arc::from("C1"), vec![peak(PeakOf::Everything, dec!(900), 5), peak(fo, dec!(700), 5)])];
+    day_record::save_peaks(&mut db, DAY, &peaks).await.unwrap();
+    let moment = Sample { number: 1, kind: SampleKind::Random, at: at(30), taken_at: None };
+    day_record::samples(&mut db, DAY, |_| vec![moment]).await.unwrap();
+    let margin = |client: &str, segment, span, cash, is_complete| SampleMargin {
+        client: client.into(),
+        of: PeakOf::Segment(segment),
+        parts: Parts { span, cash, delivery: dec!(50), ..Parts::default() },
+        is_complete,
+        file: None,
+    };
+    let margins = [
+        margin("C1", Segment::NseFo, dec!(-300), dec!(0), true),
+        margin("C1", Segment::NseCash, dec!(0), dec!(40), false),
+        margin("C2", Segment::NseFo, dec!(200), dec!(0), true),
+    ];
+    day_record::save_sample(&mut db, DAY, 1, at(31), &margins).await.unwrap();
+
+    let sampled = |margin, is_complete| vec![SampledMargin { number: 1, margin, is_complete }];
+    let all = read_kept_margins(&mut db, DAY, PeakOf::Everything).await.unwrap();
+    assert_eq!(all.moments, [Sample { taken_at: Some(at(31)), ..moment }]);
+    assert_eq!(all.clients["C1"].peak.as_ref().map(|p| p.margin), Some(dec!(900)));
+    assert_eq!(all.clients["C1"].samples, sampled(dec!(40), false), "a credit in one segment lowers no other");
+    assert_eq!((&all.clients["C2"].peak, &all.clients["C2"].samples), (&None, &sampled(dec!(200), true)));
+    let one = read_kept_margins(&mut db, DAY, fo).await.unwrap();
+    assert_eq!(one.clients["C1"].peak.as_ref().map(|p| p.margin), Some(dec!(700)));
+    assert_eq!(one.clients["C1"].samples, sampled(dec!(0), true));
 }

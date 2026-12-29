@@ -84,6 +84,7 @@ impl Page {
             day: update.day.clone(),
             at: update.at,
             missing_sources: update.missing_sources.clone(),
+            margin_files: update.margin_files.clone(),
             ..Update::default()
         };
         if update.whole {

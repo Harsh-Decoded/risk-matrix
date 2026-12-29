@@ -2,12 +2,23 @@
 // object for as long as nothing in it changes, so a table draws only what is new.
 import type { LiveUsage } from '@/lib/server/types'
 
+export type Underlying = { id: number; symbol: string; price: number | null }
+
+/** The SPAN file that the margins of a segment are calculated with. */
+export type MarginFile = {
+  segment: string
+  /** null while there is none */
+  name: string | null
+  /** of the trading day before, because the day has none yet */
+  isOld: boolean
+}
+
 /** A contract with what it costs now. */
 export type Instrument = {
   id: number
   /** such as NSEFO */
   segment: string
-  underlying: { id: number; symbol: string; price: number | null }
+  underlying: Underlying
   kind: 'option' | 'future' | 'share'
   name: string
   series: string | null
@@ -74,6 +85,8 @@ export type ClientRow = {
   monthMtm: number
   /** gained this month in contracts that have expired */
   booked: number
+  /** how many there are */
+  positions: number
   /** positions without a price or a rate */
   inDoubt: number
   ledger: number | null

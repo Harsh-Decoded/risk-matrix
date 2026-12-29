@@ -17,12 +17,16 @@ import type {
   Contracts,
   DayAlerts,
   DayTrades,
+  Deliveries,
   DeskLines,
   Health,
   IndexOptions,
+  KeptMargins,
   Layouts,
   ListResult,
   LiveMessages,
+  LotMargins,
+  MarginSteps,
   OrderSystems,
   Preferences,
   ProblemBody,
@@ -525,6 +529,89 @@ export const contractDay = {
   ]
 } satisfies ContractDay
 
+export const lotMargins = {
+  "day": "2026-12-29",
+  "found": 2,
+  "contracts": [
+    {
+      "id": 1,
+      "segment": "NSECM",
+      "contract": "ONE EQ",
+      "kind": "Share",
+      "symbol": "ONE",
+      "series": "EQ",
+      "underlying": "ONE",
+      "isin": "INE000A01010",
+      "name": "A company",
+      "token": 7,
+      "expiry": null,
+      "strike": null,
+      "side": null,
+      "lot_size": 1,
+      "multiplier": "1",
+      "tick_size": "0.05",
+      "close": "100.5",
+      "settlement": null,
+      "open_interest": null,
+      "value": null,
+      "bought": {
+        "missing": "the calculation does not have this contract",
+        "total": null,
+        "span": null,
+        "exposure": null,
+        "additional": null,
+        "cash": null
+      },
+      "sold": {
+        "missing": "the calculation does not have this contract",
+        "total": null,
+        "span": null,
+        "exposure": null,
+        "additional": null,
+        "cash": null
+      }
+    },
+    {
+      "id": 2,
+      "segment": "NSEFO",
+      "contract": "ONE 29 Dec 2026 100 call",
+      "kind": "Option",
+      "symbol": "ONE",
+      "series": null,
+      "underlying": "ONE",
+      "isin": null,
+      "name": null,
+      "token": 7,
+      "expiry": "2026-12-29",
+      "strike": "100",
+      "side": "Call",
+      "lot_size": 1,
+      "multiplier": "1",
+      "tick_size": null,
+      "close": null,
+      "settlement": "2.5",
+      "open_interest": 1000,
+      "value": "1000",
+      "bought": {
+        "missing": null,
+        "total": "150",
+        "span": "100",
+        "exposure": "50",
+        "additional": "",
+        "cash": ""
+      },
+      "sold": {
+        "missing": "the contract has no price",
+        "total": null,
+        "span": null,
+        "exposure": null,
+        "additional": null,
+        "cash": null
+      }
+    }
+  ]
+} satisfies LotMargins
+
 export const contracts = {
   "found": 2,
   "contracts": [
@@ -595,6 +682,116 @@ export const calendar = {
     }
   ]
 } satisfies Calendar
+
+export const marginSteps = {
+  "text": "C001: margin 150.00\n"
+} satisfies MarginSteps
+
+export const deliveries = {
+  "deliveries": [
+    {
+      "client": "C001",
+      "name": "A client",
+      "segment": "NSEFO",
+      "underlying": "ONE",
+      "expiry": "2026-12-29",
+      "trading_days_left": 3,
+      "shares": "-100",
+      "charged": "100",
+      "price": "250.5",
+      "rate": "20",
+      "step": "20",
+      "margin": "1002"
+    },
+    {
+      "client": "C001",
+      "name": null,
+      "segment": "NSEFO",
+      "underlying": "ONE",
+      "expiry": "2026-12-29",
+      "trading_days_left": 3,
+      "shares": null,
+      "charged": null,
+      "price": null,
+      "rate": null,
+      "step": "20",
+      "margin": null
+    }
+  ]
+} satisfies Deliveries
+
+export const keptMargins = {
+  "days": [
+    "2026-12-29"
+  ],
+  "day": "2026-12-29",
+  "moments": [
+    {
+      "at": "1970-01-01T00:00:00Z",
+      "is_close": false,
+      "is_missed": true
+    },
+    {
+      "at": "1970-01-01T00:00:00Z",
+      "is_close": true,
+      "is_missed": false
+    }
+  ],
+  "clients": [
+    {
+      "who": "C001",
+      "is_account": false,
+      "name": "A client",
+      "peak": {
+        "margin": "1000.5",
+        "at": "1970-01-01T00:00:00Z",
+        "is_complete": true,
+        "file": "one.spn"
+      },
+      "funds": "700",
+      "shortfall": "300.5",
+      "samples": [
+        {
+          "margin": "900",
+          "is_complete": false
+        },
+        null
+      ]
+    },
+    {
+      "who": "C001",
+      "is_account": false,
+      "name": null,
+      "peak": {
+        "margin": null,
+        "at": "1970-01-01T00:00:00Z",
+        "is_complete": false,
+        "file": null
+      },
+      "funds": null,
+      "shortfall": null,
+      "samples": [
+        {
+          "margin": null,
+          "is_complete": false
+        },
+        null
+      ]
+    },
+    {
+      "who": "C001",
+      "is_account": false,
+      "name": null,
+      "peak": null,
+      "funds": null,
+      "shortfall": null,
+      "samples": [
+        null,
+        null
+      ]
+    }
+  ]
+} satisfies KeptMargins
 
 export const auditEntries = {
   "entries": [
@@ -841,6 +1038,15 @@ export const liveMessages = [
           "complete": true,
           "saved_by_netting": 1,
           "saved_by_cross_margin": 1
+        }
+      ]
+    },
+    "margin_files": {
+      "all": [
+        {
+          "segment": "NSEFO",
+          "name": "one.spn",
+          "old": true
         }
       ]
     }
