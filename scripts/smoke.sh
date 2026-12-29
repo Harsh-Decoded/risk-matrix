@@ -263,7 +263,7 @@ if [ "$(id -u)" -eq 0 ]; then kill -9 "$before"; else sudo kill -9 "$before"; fi
 expect web core "MCX prices +receiving"
 expect web core "ok +Positions +24 Dec 2026: positions 2, clients 2, trades 2"
 [ "$(docker inspect -f '{{.State.Pid}}' smoke-core-1)" != "$before" ]
-expect web core "ok +Alerts +3 breaches and 1 warnings are open"
+expect web core "ok +Alerts +4 breaches and 1 warnings are open"
 [ "$(compose exec -T web app alerts)" = "$alerts" ] || { echo "the alerts are other ones after the restart"; exit 1; }
 
 step "every program stops cleanly when asked"
