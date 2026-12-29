@@ -1,18 +1,30 @@
 // Controls of a toolbar, on stock shadcn components, with a state that shows on any toolbar ground: the stock "on" look is
 // the grey the row itself is painted with.
+// - ToolbarToggle: an on or off filter (Only open). On = the soft primary tint of a selected row, with a tick.
 // - ToolbarChoice + ToolbarChoiceItem: pick one of a few (the Segment row). One joined box on the page ground, the
 //   picked item tinted. It does not wrap its arrows: Right on the last item goes on to the next toolbar item.
 // - RefreshButton: asks the server for the page's rows again, for pages without live updates.
 // - ToolbarToolButton: a grid toolbar's tool with its word (Group by, Columns, Look …), on a ground mixed from the text
 //   colour onto the card, so it shows on the card in light and dark alike; no border.
 // - ToolbarExportButton: a grid's Export in the success green, icon only or with its word (`withText`).
-import { RefreshCwIcon } from 'lucide-react'
+import { CheckIcon, RefreshCwIcon } from 'lucide-react'
 import type { ComponentProps } from 'react'
 import { Button } from '@/components/ui/button'
+import { Toggle } from '@/components/ui/toggle'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 /** The picked or on look: primary 15 % (the selected row's tint), primary text. */
 const TINT = 'aria-pressed:bg-primary/15 aria-pressed:text-primary'
+
+/** An on or off filter in a toolbar: tinted with a tick while on. */
+export function ToolbarToggle({ pressed, children, ...props }: Omit<ComponentProps<typeof Toggle>, 'variant' | 'size' | 'className'> & { pressed: boolean }) {
+  return (
+    <Toggle variant="outline" size="sm" pressed={pressed} className={`${TINT} aria-pressed:border-primary/60`} {...props}>
+      {pressed && <CheckIcon data-icon="inline-start" />}
+      {children}
+    </Toggle>
+  )
+}
 
 /** Pick one of a few in a toolbar (the Segment row): one joined box. */
 export function ToolbarChoice(props: Omit<ComponentProps<typeof ToggleGroup>, 'variant' | 'size' | 'spacing' | 'loopFocus' | 'className'>) {

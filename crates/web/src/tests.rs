@@ -19,25 +19,25 @@ use crate::router::Needs;
 
 const PASSWORD: &str = "Abcdefg1";
 
-struct Office {
-    shared: Arc<Shared>,
-    router: Router,
+pub struct Office {
+    pub shared: Arc<Shared>,
+    pub router: Router,
 }
 
 /// A browser window that keeps its cookie.
-struct Browser {
+pub struct Browser {
     router: Router,
-    cookie: String,
+    pub cookie: String,
 }
 
-struct Reply {
-    status: StatusCode,
+pub struct Reply {
+    pub status: StatusCode,
     headers: HeaderMap,
     body: Vec<u8>,
 }
 
 impl Reply {
-    fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&self.body)))
     }
 
@@ -47,14 +47,15 @@ impl Reply {
 }
 
 impl Office {
-    async fn new(db: PgPool) -> Self {
+    pub async fn new(db: PgPool) -> Self {
         Self::with_screens(db, "/nowhere".into()).await
     }
 
     async fn with_screens(db: PgPool, screens: PathBuf) -> Self {
         let access = Access::new(db.clone());
         access.make_admin("boss", PASSWORD.into(), Timestamp::now()).await.unwrap();
-        let shared = Arc::new(Shared { database: db, access, programs: Vec::new(), is_https: false });
+        let shared =
+            Arc::new(Shared { database: db, access, programs: Vec::new(), live: Arc::default(), is_https: false });
         Self { router: crate::router(shared.clone(), screens), shared }
     }
 
@@ -62,14 +63,24 @@ impl Office {
         Browser { router: self.router.clone(), cookie: String::new() }
     }
 
-    async fn signed_in(&self, name: &str) -> Browser {
+    pub async fn signed_in(&self, name: &str) -> Browser {
         let mut browser = self.browser();
         let reply = browser.sign_in(name, PASSWORD).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
         browser
     }
 
-    async fn with_role(&self, role: Role) -> Browser {
+    /// As an administrator does it on the page of the users.
+    pub async fn give_clients(&self, name: &str, codes: &[&str]) {
+        let boss = self.signed_in("boss").await;
+        let users = boss.get("/api/users").await.json();
+        let user = users["users"].as_array().unwrap().iter().find(|u| u["username"] == name).unwrap().clone();
+        let change = json!({ "version": user["version"], "change": { "clients": codes } });
+        let address = format!("/api/users/{}", user["id"]);
+        assert_eq!(boss.ask(Method::PUT, &address, Some(change)).await.status, 200);
+    }
+
+    pub async fn with_role(&self, role: Role) -> Browser {
         let name = format!("one.{}", role.code().replace('_', "-"));
         let new = json!({ "username": name, "display_name": "One", "role": role.code(), "password": PASSWORD });
         let reply = self.signed_in("boss").await.ask(Method::POST, "/api/users", Some(new)).await;
@@ -97,11 +108,11 @@ impl Browser {
         Reply { status: head.status, headers: head.headers, body: to_bytes(body, usize::MAX).await.unwrap().to_vec() }
     }
 
-    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Reply {
+    pub async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Reply {
         self.send(self.request(method, path, body)).await
     }
 
-    async fn get(&self, path: &str) -> Reply {
+    pub async fn get(&self, path: &str) -> Reply {
         self.ask(Method::GET, path, None).await
     }
 
@@ -224,6 +235,23 @@ async fn an_administrator_adds_and_changes_a_user(db: PgPool) {
     let damaged = boss.ask(Method::PUT, &path, Some(json!({}))).await;
     assert_eq!(damaged.code(), "unusable");
     assert!(!damaged.json()["message"].as_str().unwrap().contains("change"), "no code names reach a user");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn x3_a_trader_finds_only_the_own_clients_by_name(db: PgPool) {
+    sqlx::query("INSERT INTO reference.client (code, name, status) VALUES ('C1', 'First', 'pending'), ('C2', 'Second', 'pending')")
+        .execute(&db)
+        .await
+        .unwrap();
+    let office = Office::new(db).await;
+    let trader = office.with_role(Role::Trader).await;
+    assert_eq!(trader.get("/api/client-names").await.json(), json!({ "clients": [] }));
+    office.give_clients("one.trader", &["C2", "GONE"]).await;
+    let own = json!({ "clients": [{ "code": "C2", "name": "Second" }] });
+    assert_eq!(trader.get("/api/client-names").await.json(), own);
+    let all = office.with_role(Role::RiskManager).await.get("/api/client-names").await.json();
+    assert_eq!(all["clients"].as_array().unwrap().len(), 2);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

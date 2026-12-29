@@ -1,12 +1,15 @@
 // The list of pages: the sidebar, the phone's bottom bar, the search and the router all read it. A page is in the list
 // when it can be opened, and shows only for a role that has one of its rights.
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
-import { ActivityIcon, FileClockIcon, Settings2Icon, UserCogIcon, type LucideIcon } from 'lucide-react'
+import { ActivityIcon, BriefcaseIcon, FileClockIcon, LayersIcon, ListIcon, Settings2Icon, UserCogIcon, type LucideIcon } from 'lucide-react'
 import { may } from '@/lib/server/api'
 import type { Right, SignedInUser } from '@/lib/server/types'
 
 /** The groups of pages, in this order. */
-const GROUPS = [{ id: 'admin', label: 'Admin', icon: Settings2Icon }] as const
+const GROUPS = [
+  { id: 'positions', label: 'Positions', icon: LayersIcon },
+  { id: 'admin', label: 'Admin', icon: Settings2Icon },
+] as const
 type GroupId = (typeof GROUPS)[number]['id']
 
 export type Page = {
@@ -22,6 +25,24 @@ export type Page = {
 }
 
 export const PAGES: readonly Page[] = [
+  {
+    path: '/portfolio',
+    label: 'Client portfolio',
+    group: 'positions',
+    icon: BriefcaseIcon,
+    rights: ['positions.read.own'],
+    keywords: 'clients margin funds mtm underlying',
+    component: lazy(() => import('@/pages/positions/PositionsPage').then((m) => ({ default: m.PortfolioPage }))),
+  },
+  {
+    path: '/positions',
+    label: 'All positions',
+    group: 'positions',
+    icon: ListIcon,
+    rights: ['positions.read.own'],
+    keywords: 'net quantity contracts scrip greeks delta mtm',
+    component: lazy(() => import('@/pages/positions/PositionsPage').then((m) => ({ default: m.AllPositionsPage }))),
+  },
   {
     path: '/health',
     label: 'Health',
@@ -61,4 +82,4 @@ export const pagesByGroup = (pages: readonly Page[]): PageGroup[] =>
   GROUPS.map((g) => ({ ...g, pages: pages.filter((p) => p.group === g.id) })).filter((g) => g.pages.length > 0)
 
 /** The pages with a key of their own: Ctrl 1 to 9 and Alt 1 to 9, by their place here. */
-export const NUMBERED: readonly string[] = []
+export const NUMBERED: readonly string[] = ['/portfolio', '/positions']

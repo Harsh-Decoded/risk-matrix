@@ -1,6 +1,5 @@
 // Every command of the app in one list. The search (Ctrl K), the keys and the sheet of shortcuts all read it, so a
 // command, its keys and its words are written once.
-import { useQueryClient } from '@tanstack/react-query'
 import { useSidebar } from '@/components/ui/sidebar'
 import { session } from '@/lib/server/api'
 import { isBool, useDensity, usePref } from '@/lib/prefs'
@@ -28,17 +27,7 @@ export type Command = {
   keywords?: string
 }
 
-/** Signs out, and forgets everything read for this user. */
-export function useSignOut() {
-  const qc = useQueryClient()
-  return () => {
-    session.signOut()
-    qc.clear()
-  }
-}
-
 export function useCommands(pages: readonly Page[]): Command[] {
-  const signOut = useSignOut()
   const { toggleSidebar, isMobile } = useSidebar()
   const { resolved } = useTheme()
   const [, setDensity] = useDensity('normal')
@@ -62,6 +51,6 @@ export function useCommands(pages: readonly Page[]): Command[] {
     }),
     { id: 'shortcuts', label: 'Keyboard shortcuts', keys: ['F1', 'Ctrl /'], keyGroup: 'Anywhere', run: () => overlay.open('shortcuts') },
     { id: 'print', label: 'Print', keys: ['Ctrl P'], keyGroup: 'Anywhere', keysShownOnly: true, run: () => window.print() },
-    { id: 'sign-out', label: 'Sign out', keys: ['Ctrl Q'], keyGroup: 'Anywhere', run: signOut },
+    { id: 'sign-out', label: 'Sign out', keys: ['Ctrl Q'], keyGroup: 'Anywhere', run: session.signOut },
   ]
 }

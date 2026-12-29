@@ -1,14 +1,21 @@
-// Ctrl K, the search: recent pages while the box is empty, the pages with their keys, the actions with theirs (one that
-// cannot run says why), and a line of the keys that work here. Enter opens the page in place of the current one.
+// Ctrl K, the search: recent pages while the box is empty, the pages with their keys, the clients as soon as something is
+// typed, the actions with their keys (one that cannot run says why), and a line of the keys that work here. Enter opens
+// the page in place of the current one, or the window of the client.
 import { useState } from 'react'
+import { UserIcon } from 'lucide-react'
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command'
 import { Separator } from '@/components/ui/separator'
 import { Keys } from '@/components/app/text'
+import { clientWindow } from '@/lib/clientWindow'
+import { useClientNames } from '@/lib/server/clients'
 import { overlay, useOverlay } from '@/lib/shellState'
 import { workspace } from '@/workspace/controller'
 import { NUMBERED, type Page } from '@/workspace/pages'
 import type { Command as AppCommand } from './commands'
 import { searchScore } from './search'
+
+/** More than these nobody reads: typing one more letter is faster. */
+const CLIENTS_SHOWN = 20
 
 export function SearchDialog({ pages, commands }: { pages: readonly Page[]; commands: readonly AppCommand[] }) {
   const { open, onOpenChange } = useOverlay('search')
@@ -19,6 +26,14 @@ export function SearchDialog({ pages, commands }: { pages: readonly Page[]; comm
     setWasOpen(open)
     if (open) setQ('')
   }
+  const names = useClientNames(open)
+  const clients = q
+    ? (names.data?.clients ?? [])
+        .map((c) => ({ ...c, score: searchScore(`${c.code} ${c.name}`, q) }))
+        .filter((c) => c.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, CLIENTS_SHOWN)
+    : []
   const go = (path: string) => {
     overlay.close()
     workspace.open(path)
@@ -45,13 +60,23 @@ export function SearchDialog({ pages, commands }: { pages: readonly Page[]; comm
   )
 
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description="Pages and actions">
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description="Pages, clients and actions">
       <Command filter={searchScore}>
-        <CommandInput placeholder="Search pages and actions" value={q} onValueChange={setQ} />
+        <CommandInput placeholder="Search pages, clients and actions" value={q} onValueChange={setQ} />
         <CommandList>
           <CommandEmpty>Nothing matches.</CommandEmpty>
           {recent.length > 0 && <CommandGroup heading="Recent">{recent.map((p) => pageItem(p, 'recent '))}</CommandGroup>}
           <CommandGroup heading="Pages">{pages.map((p) => pageItem(p, ''))}</CommandGroup>
+          {clients.length > 0 && (
+            <CommandGroup heading="Clients">
+              {clients.map((c) => (
+                <CommandItem key={c.code} value={`${c.code} ${c.name}`} onSelect={() => run(() => clientWindow.open(c.code))}>
+                  <UserIcon />
+                  {c.code} <span className="text-muted-foreground">{c.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
           <CommandGroup heading="Actions">
             {actions.map((c) => (
               <CommandItem key={c.id} value={`${c.label} ${c.keywords ?? ''}`} disabled={!!c.disabled} onSelect={() => run(c.run)}>

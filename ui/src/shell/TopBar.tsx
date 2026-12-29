@@ -18,11 +18,11 @@ import {
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Keys } from '@/components/app/text'
+import { session } from '@/lib/server/api'
 import { useUser } from '@/lib/server/session'
 import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
 import { overlay } from '@/lib/shellState'
 import { AppBrand } from '@/components/app/brand'
-import { useSignOut } from './commands'
 
 const initials = (name: string) =>
   name
@@ -34,7 +34,6 @@ const initials = (name: string) =>
 
 function ProfileMenu() {
   const user = useUser()
-  const signOut = useSignOut()
   const [statusBar, setStatusBar] = usePref<boolean>('shell.statusbar', true, isBool)
   const name = user?.display_name ?? ''
   return (
@@ -76,7 +75,7 @@ function ProfileMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem variant="destructive" onClick={signOut}>
+          <DropdownMenuItem variant="destructive" onClick={session.signOut}>
             <LogOutIcon />
             Sign out
             <DropdownMenuShortcut>Ctrl Q</DropdownMenuShortcut>
