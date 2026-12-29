@@ -10,6 +10,9 @@ pub enum Right {
     SeeOwnPositions,
     /// Everything about every client.
     SeeAllClients,
+    /// Limits, funds that are added by hand, and stocks that the desk bans.
+    SetLimits,
+    AcknowledgeAlerts,
     SeeHealth,
     SeeAudit,
     ManageUsers,
@@ -18,9 +21,11 @@ pub enum Right {
 }
 
 impl Right {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::SeeOwnPositions,
         Self::SeeAllClients,
+        Self::SetLimits,
+        Self::AcknowledgeAlerts,
         Self::SeeHealth,
         Self::SeeAudit,
         Self::ManageUsers,
@@ -32,6 +37,8 @@ impl Right {
         match self {
             Self::SeeOwnPositions => "positions.read.own",
             Self::SeeAllClients => "positions.read.all",
+            Self::SetLimits => "limits.write",
+            Self::AcknowledgeAlerts => "alerts.acknowledge",
             Self::SeeHealth => "health.read",
             Self::SeeAudit => "audit.read",
             Self::ManageUsers => "users.manage",
@@ -41,8 +48,10 @@ impl Right {
 
     pub fn in_words(self) -> &'static str {
         match self {
-            Self::SeeOwnPositions => "See the positions of the own clients",
-            Self::SeeAllClients => "See the positions of all clients",
+            Self::SeeOwnPositions => "See the positions and alerts of the own clients",
+            Self::SeeAllClients => "See positions, limits and alerts of all clients",
+            Self::SetLimits => "Set limits, ad hoc funds and bans",
+            Self::AcknowledgeAlerts => "Acknowledge alerts",
             Self::SeeHealth => "See the state of the system",
             Self::SeeAudit => "Read the audit log",
             Self::ManageUsers => "Manage users and their roles",

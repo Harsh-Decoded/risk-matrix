@@ -20,6 +20,8 @@ export type ProblemBody = {
 export type Right =
   | 'positions.read.own'
   | 'positions.read.all'
+  | 'limits.write'
+  | 'alerts.acknowledge'
   | 'health.read'
   | 'audit.read'
   | 'users.manage'
@@ -70,9 +72,11 @@ export type Changed = { version: number }
 export type ClientOfUser = { code: string; name: string | null }
 export type ClientsOfUser = { clients: ClientOfUser[] }
 
-/** Every client of the client list. */
+/** Every client of the client list, or every broker account. */
 export type ClientName = { code: string; name: string }
 export type ClientNames = { clients: ClientName[] }
+
+export type BrokerAccountNames = { accounts: ClientName[] }
 
 /** One change of a user, as the server takes it. */
 export type UserChange =
@@ -84,6 +88,59 @@ export type UserChange =
   | 'enable'
   | 'unlock'
   | 'sign_out'
+
+// ───────────────────────────── limits, funds and alerts ─────────────────────────────
+/** What stands in the fields of a line, by name: whom it is for, the limits and `warn_percent`. Nothing empty is in it. */
+export type LimitFields = Partial<Record<string, string>>
+export type Limits = { lines: LimitFields[] }
+
+/** Amounts are in rupees. */
+export type ClientFunds = {
+  code: string
+  name: string
+  /** nothing when nobody has entered any funds */
+  ledger: string | null
+  ad_hoc: string | null
+  /** the ad hoc amount that somebody set on the page, in place of the one in the list */
+  by_hand: string | null
+}
+export type ClientFundsList = {
+  /** the day that the amounts are for; nothing when no day is loaded */
+  day: string | null
+  /** the day of the list that is in use */
+  list_of: string | null
+  clients: ClientFunds[]
+}
+
+export type Severity = 'breach' | 'warning'
+export type DayAlert = {
+  number: number
+  /** the code of a client, or of a broker account whose clients count as one */
+  who: string
+  name: string | null
+  /** what was checked, as a heading */
+  kind: string
+  severity: Severity
+  segment: string | null
+  underlying: string | null
+  contract: string | null
+  message: string
+  raised_at: string
+  /** when a warning became a breach */
+  breached_at: string | null
+  ended_at: string | null
+  acknowledged_at: string | null
+  acknowledged_by: string | null
+  comment: string | null
+  /** nobody has seen it as bad as it is */
+  is_unseen: boolean
+}
+export type DayAlerts = { day: string | null; alerts: DayAlert[] }
+export type Acknowledged = {
+  acknowledged: number
+  /** somebody else was faster */
+  already: number
+}
 
 // ───────────────────────────── the audit log ─────────────────────────────
 export type AuditEntry = {

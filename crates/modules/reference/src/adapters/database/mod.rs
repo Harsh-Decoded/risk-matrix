@@ -1,20 +1,20 @@
 //! The module's tables in PostgreSQL.
 
-mod client_names;
 mod clients;
 mod codes;
 mod contracts;
 mod days;
 mod funds;
+mod names;
 mod other_names;
 mod prices;
 mod snapshot;
 
-pub use client_names::{all_client_names, client_names};
 pub use clients::{ClientsStored, store_clients};
 pub use contracts::{ContractsStored, store_contracts};
-pub use days::{calendar, close_day, data_version, finish_day, has_contracts, store_holidays};
-pub use funds::{funds_version, read_funds, set_ad_hoc_funds, store_funds};
+pub use days::{calendar, close_day, data_version, finish_day, has_contracts, newest_day, store_holidays};
+pub use funds::{change_ad_hoc_funds, funds_version, read_ad_hoc_funds, read_funds, set_ad_hoc_funds, store_funds};
+pub use names::{ContractName, all_client_names, broker_account_names, client_names, contract_names, underlying_names};
 pub use other_names::{OtherName, store_other_names};
 pub use prices::{
     ClosesStored, closing_prices, has_closing_prices, has_index_closes, store_closing_prices, store_index_closes,

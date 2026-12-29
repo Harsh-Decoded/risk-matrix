@@ -5,6 +5,7 @@ mod application;
 mod domain;
 
 pub use adapters::ban_files;
+pub use adapters::database::{LimitChange, change_limits};
 pub use adapters::database::{acknowledge, read_alerts, read_limits, remove_limits, save_limits, store_limits};
 pub use adapters::database::{read_own_bans, remove_own_ban, save_own_ban, store_ban_list, store_own_bans};
 pub use adapters::database::{store_delta_open_interest, store_open_interest};

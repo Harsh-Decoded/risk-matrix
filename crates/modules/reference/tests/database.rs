@@ -353,3 +353,19 @@ async fn o4_expired_contracts_are_found_with_the_prices_of_their_last_day(pool: 
     assert_eq!(expired.day().days[&NseFo].contracts().len(), 1);
     assert!(read_expired(&mut db, next_day, next_day, [].into()).await.unwrap().days[&NseFo].contracts().is_empty());
 }
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn contracts_have_a_name_after_they_have_left_the_file_too(pool: PgPool) {
+    load(&pool, NseFo, THURSDAY, &[future("NIFTY", 7, 65), option(8, dec!(26000), Side::Call)]).await;
+    load(&pool, NseFo, MONDAY, &[future("NIFTY", 7, 65)]).await;
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM reference.contract").fetch_all(&pool).await.unwrap();
+    let mut db = pool.acquire().await.unwrap();
+    let names = contract_names(&mut db, &ids).await.unwrap();
+    let mut texts: Vec<_> = names.values().map(|n| (n.segment, &*n.underlying, &*n.contract)).collect();
+    texts.sort_unstable();
+    assert_eq!(texts, [(NseFo, "NIFTY", "NIFTY 05 Jan 2027 26000 call"), (NseFo, "NIFTY", "NIFTY 29 Dec 2026 future")]);
+    assert_eq!(contract_names(&mut db, &[-1]).await.unwrap(), HashMap::new());
+    assert_eq!(newest_day(&mut db, MONDAY).await.unwrap(), Some(MONDAY));
+    assert_eq!(newest_day(&mut db, date(2026, 12, 27)).await.unwrap(), Some(THURSDAY), "a later day is not here yet");
+}
