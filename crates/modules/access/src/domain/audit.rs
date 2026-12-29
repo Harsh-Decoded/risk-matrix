@@ -41,12 +41,13 @@ pub enum Action {
     StockBanRemoved,
     LoadAsked,
     DoubtfulLoadAsked,
+    OwnOpeningAsked,
     SpecialSessionSet,
     SpecialSessionRemoved,
 }
 
 impl Action {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::SignedIn,
         Self::SignInFailed,
         Self::SignInWhileLocked,
@@ -80,6 +81,7 @@ impl Action {
         Self::StockBanRemoved,
         Self::LoadAsked,
         Self::DoubtfulLoadAsked,
+        Self::OwnOpeningAsked,
         Self::SpecialSessionSet,
         Self::SpecialSessionRemoved,
     ];
@@ -119,6 +121,7 @@ impl Action {
             Self::StockBanRemoved => "bans.removed",
             Self::LoadAsked => "days.load_asked",
             Self::DoubtfulLoadAsked => "days.doubtful_load_asked",
+            Self::OwnOpeningAsked => "days.own_opening_asked",
             Self::SpecialSessionSet => "days.session_set",
             Self::SpecialSessionRemoved => "days.session_removed",
         }
@@ -159,6 +162,7 @@ impl Action {
             Self::StockBanRemoved => "Ban of the desk removed",
             Self::LoadAsked => "Load of a day asked for",
             Self::DoubtfulLoadAsked => "Load asked for with doubtful files",
+            Self::OwnOpeningAsked => "Opening from our own positions asked for",
             Self::SpecialSessionSet => "Special session set",
             Self::SpecialSessionRemoved => "Special session removed",
         }

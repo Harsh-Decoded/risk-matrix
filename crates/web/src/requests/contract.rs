@@ -23,7 +23,7 @@ use serde_json::json;
 
 use super::{
     alerts, audit, bans, calendar, client_list, clients, contracts, day_load, funds, health, holders, index_options,
-    margins, order_systems, quotes, results, saved, session, trades, underlyings, users,
+    margins, opening, order_systems, quotes, results, saved, session, trades, underlyings, users,
 };
 use crate::live::Message;
 use crate::problem::ProblemBody;
@@ -598,8 +598,8 @@ fn day_samples(out: &mut Samples) {
         unused: vec!["two.csv".into()],
         warnings: vec!["A warning".into()],
     };
-    let request =
-        Request { id: 1, day: DAY, wish: Wish::Load, asked: AT, started: Some(AT), ended: None, answer: None };
+    let wish = Wish::OpenFromOwn;
+    let request = Request { id: 1, day: DAY, wish, asked: AT, started: Some(AT), ended: None, answer: None };
     out.add(
         "DayLoad",
         day_load::DayLoad {
@@ -610,6 +610,7 @@ fn day_samples(out: &mut Samples) {
             request: Some(request.into()),
         },
     );
+    opening_samples(out);
     let result = results::DayResult { day: DAY, mtm: Some("-125.5".into()), missing: vec!["MCX"], is_complete: true };
     let open = results::DayResult { day: DAY, mtm: None, missing: vec!["NSEFO", "MCX"], is_complete: false };
     out.add("MonthResults", results::MonthResults { days: vec![result, open] });
@@ -618,6 +619,41 @@ fn day_samples(out: &mut Samples) {
         Run { job: Job::Load, day, started: AT, ended: AT, result, summary: "loaded: Funds".into() }.into()
     };
     out.add("Runs", day_load::Runs { runs: RunResult::ALL.map(run).into() });
+}
+
+fn opening_samples(out: &mut Samples) {
+    use positions::{Becomes, Compared, Difference, OpenedBy, Settlement, Side};
+    let segment = |segment: Segment| opening::SegmentDay { segment: segment.code(), day: DAY };
+    let name = a_future();
+    let difference = |difference| {
+        let (ours, broker) = (Side { quantity: 50, cost: dec!(1000.5) }, Side { quantity: 75, cost: dec!(1500) });
+        let compared = Compared { client: "C001".into(), contract: 5, ours, broker, difference };
+        opening::OpeningDifference::new(compared, (difference != Difference::OnlyBroker).then_some(&name))
+    };
+    let kinds = [Difference::OnlyOurs, Difference::OnlyBroker, Difference::Quantity, Difference::Cost];
+    let check = opening::OpeningCheck {
+        day: DAY,
+        opened_by: Some(opening::opener_code(OpenedBy::Broker)),
+        can_open_from_own: false,
+        closed: vec![segment(Segment::NseFo)],
+        not_closed: vec![segment(Segment::Mcx)],
+        left_out: 2,
+        compared: Some(900),
+        differences: kinds.map(difference).into(),
+    };
+    out.add("OpeningCheck", check);
+    let becomes = [
+        Becomes::Cash(dec!(24000.5)),
+        Becomes::Nothing,
+        Becomes::Delivery { contract: 5, quantity: -50, price: dec!(100) },
+        Becomes::Unknown("the final price is missing"),
+    ];
+    let names = [(5, a_future())].into();
+    let line = |becomes| {
+        let ended = Settlement { client: "C001".into(), segment: Segment::NseFo, contract: 5, quantity: -50, becomes };
+        opening::EndingLine::new(ended, &names)
+    };
+    out.add("Endings", opening::Endings { days: vec![DAY], day: Some(DAY), lines: becomes.map(line).into() });
 }
 
 fn margin_samples(out: &mut Samples) {

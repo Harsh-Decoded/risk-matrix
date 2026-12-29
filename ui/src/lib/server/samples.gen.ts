@@ -20,6 +20,7 @@ import type {
   DayTrades,
   Deliveries,
   DeskLines,
+  Endings,
   Health,
   IndexOptions,
   KeptMargins,
@@ -29,6 +30,7 @@ import type {
   LotMargins,
   MarginSteps,
   MonthResults,
+  OpeningCheck,
   OrderSystems,
   Preferences,
   ProblemBody,
@@ -939,12 +941,135 @@ export const dayLoad = {
   },
   "request": {
     "asked_at": "1970-01-01T00:00:00Z",
-    "is_doubtful": false,
+    "wish": "open_from_own",
     "started_at": "1970-01-01T00:00:00Z",
     "ended_at": null,
     "answer": null
   }
 } satisfies DayLoad
+
+export const openingCheck = {
+  "day": "2026-12-29",
+  "opened_by": "broker",
+  "can_open_from_own": false,
+  "closed": [
+    {
+      "segment": "NSEFO",
+      "day": "2026-12-29"
+    }
+  ],
+  "not_closed": [
+    {
+      "segment": "MCX",
+      "day": "2026-12-29"
+    }
+  ],
+  "left_out": 2,
+  "compared": 900,
+  "differences": [
+    {
+      "client": "C001",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "segment": "NSEFO",
+      "kind": "only_ours",
+      "ours": 50,
+      "brokers": 75,
+      "our_cost": "1000.5",
+      "brokers_cost": "1500"
+    },
+    {
+      "client": "C001",
+      "contract_id": 5,
+      "contract": null,
+      "segment": null,
+      "kind": "only_brokers",
+      "ours": 50,
+      "brokers": 75,
+      "our_cost": "1000.5",
+      "brokers_cost": "1500"
+    },
+    {
+      "client": "C001",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "segment": "NSEFO",
+      "kind": "quantity",
+      "ours": 50,
+      "brokers": 75,
+      "our_cost": "1000.5",
+      "brokers_cost": "1500"
+    },
+    {
+      "client": "C001",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "segment": "NSEFO",
+      "kind": "cost",
+      "ours": 50,
+      "brokers": 75,
+      "our_cost": "1000.5",
+      "brokers_cost": "1500"
+    }
+  ]
+} satisfies OpeningCheck
+
+export const endings = {
+  "days": [
+    "2026-12-29"
+  ],
+  "day": "2026-12-29",
+  "lines": [
+    {
+      "client": "C001",
+      "segment": "NSEFO",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "quantity": -50,
+      "becomes": "money",
+      "delivered": null,
+      "delivered_quantity": null,
+      "price": "24000.5",
+      "why": null
+    },
+    {
+      "client": "C001",
+      "segment": "NSEFO",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "quantity": -50,
+      "becomes": "nothing",
+      "delivered": null,
+      "delivered_quantity": null,
+      "price": null,
+      "why": null
+    },
+    {
+      "client": "C001",
+      "segment": "NSEFO",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "quantity": -50,
+      "becomes": "delivery",
+      "delivered": "INDEX 29 Dec 2026 future",
+      "delivered_quantity": -50,
+      "price": "100",
+      "why": null
+    },
+    {
+      "client": "C001",
+      "segment": "NSEFO",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "quantity": -50,
+      "becomes": "unknown",
+      "delivered": null,
+      "delivered_quantity": null,
+      "price": null,
+      "why": "the final price is missing"
+    }
+  ]
+} satisfies Endings
 
 export const monthResults = {
   "days": [
