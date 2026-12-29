@@ -10,7 +10,7 @@ use reference::{files as readers, in_words};
 use super::{Key, MOST, key};
 use crate::adapters::download::{Fault, Secured, mcx_members, nse_members, web};
 use crate::adapters::folder;
-use crate::domain::downloads::{Source, Wanted};
+use crate::domain::downloads::{Missing, Source, Wanted};
 use crate::domain::input::{Input, recognise};
 use crate::domain::logins::{McxLogin, NseLogin};
 
@@ -38,7 +38,7 @@ pub struct Fetcher {
 }
 
 impl Fetcher {
-    pub async fn fetch(&self, site: String, login: Login, due: Vec<Wanted>) -> Fetched {
+    pub async fn fetch(&self, site: String, login: Login, due: Vec<Missing>) -> Fetched {
         let (signed_in, files) = match &login {
             Login::NotNeeded => (Ok(()), self.open_files(&due).await),
             Login::Nse(login) => self.files_of_nse(login, &due).await,
@@ -47,9 +47,9 @@ impl Fetcher {
         Fetched { site, login, signed_in, files }
     }
 
-    async fn open_files(&self, due: &[Wanted]) -> Results {
+    async fn open_files(&self, due: &[Missing]) -> Results {
         let mut out = Results::new();
-        for wanted in due {
+        for Missing { wanted, .. } in due {
             let Source::Web(url) = &wanted.source else { continue };
             let result = self.store(wanted, &wanted.name, async |to| web::fetch(&self.secured, url, to).await).await;
             out.push((key(wanted), result));
@@ -57,13 +57,13 @@ impl Fetcher {
         out
     }
 
-    async fn files_of_nse(&self, login: &NseLogin, due: &[Wanted]) -> (Result<(), Fault>, Results) {
+    async fn files_of_nse(&self, login: &NseLogin, due: &[Missing]) -> (Result<(), Fault>, Results) {
         let session = match nse_members::Session::sign_in(&self.secured, login).await {
             Ok(session) => session,
             Err(problem) => return (Err(problem.clone()), all_of(due, &problem)),
         };
         let mut out = Results::new();
-        for wanted in due {
+        for Missing { wanted, .. } in due {
             let Source::NseMembers { segment, folder, file } = &wanted.source else { continue };
             let fetch = async |to: &Path| session.fetch(segment, folder, file, to).await;
             out.push((key(wanted), self.store(wanted, &wanted.name, fetch).await));
@@ -72,19 +72,19 @@ impl Fetcher {
         (Ok(()), out)
     }
 
-    async fn files_of_mcx(&self, login: &McxLogin, due: &[Wanted]) -> (Result<(), Fault>, Results) {
+    async fn files_of_mcx(&self, login: &McxLogin, due: &[Missing]) -> (Result<(), Fault>, Results) {
         let mut session = match mcx_members::Session::sign_in(&self.secured, login).await {
             Ok(session) => session,
             Err(problem) => return (Err(problem.clone()), all_of(due, &problem)),
         };
         let mut out = Results::new();
-        for (at, wanted) in due.iter().enumerate() {
-            let result = self.fetch_from_mcx(&mut session, wanted).await;
+        for (at, missing) in due.iter().enumerate() {
+            let result = self.fetch_from_mcx(&mut session, missing).await;
             let broken = match &result {
                 Err(Fault::Broken(why)) => Some(Fault::NotAsked(why.clone())),
                 _ => None,
             };
-            out.push((key(wanted), result));
+            out.push((key(&missing.wanted), result));
             // after a break nobody knows whose answer comes next
             if let Some(problem) = broken {
                 out.extend(all_of(&due[at + 1..], &problem));
@@ -95,7 +95,8 @@ impl Fetcher {
         (Ok(()), out)
     }
 
-    async fn fetch_from_mcx(&self, session: &mut mcx_members::Session<'_>, wanted: &Wanted) -> Result<(), Fault> {
+    async fn fetch_from_mcx(&self, session: &mut mcx_members::Session<'_>, missing: &Missing) -> Result<(), Fault> {
+        let wanted = &missing.wanted;
         let Source::McxMembers { folder, file } = &wanted.source else { return Ok(()) };
         if !wanted.has_several() {
             return self.store(wanted, file, async |to| session.fetch(folder, file, to).await).await;
@@ -106,7 +107,7 @@ impl Fetcher {
         }
         let mut out = Ok(());
         for name in names {
-            if self.folder_of(wanted).join(&name).exists() {
+            if missing.has(&name) {
                 continue;
             }
             match self.store(wanted, &name, async |to| session.fetch(folder, &name, to).await).await {
@@ -159,8 +160,8 @@ impl Fetcher {
     }
 }
 
-fn all_of(due: &[Wanted], problem: &Fault) -> Results {
-    due.iter().map(|w| (key(w), Err(problem.clone()))).collect()
+fn all_of(due: &[Missing], problem: &Fault) -> Results {
+    due.iter().map(|m| (key(&m.wanted), Err(problem.clone()))).collect()
 }
 
 /// Whether what has come is the file that was asked for, and whole.

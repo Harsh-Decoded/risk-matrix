@@ -1,9 +1,11 @@
 //! The record of every file that was loaded or refused.
 
+use jiff::Timestamp;
 use jiff::civil::Date;
 use sqlx::PgConnection;
 
 use crate::domain::acceptance::Size;
+use crate::domain::downloads::{Said, Verdict};
 use crate::domain::input::Input;
 
 pub struct Entry<'a> {
@@ -15,6 +17,14 @@ pub struct Entry<'a> {
     /// How many lines were loaded, or `None` when the file was refused.
     pub loaded: Option<usize>,
     pub remarks: &'a [String],
+}
+
+fn unreadable() -> sqlx::Error {
+    sqlx::Error::Decode("a date of the database cannot be read".into())
+}
+
+fn date(text: &str) -> Result<Date, sqlx::Error> {
+    text.parse().map_err(|_| unreadable())
 }
 
 fn to_i64(count: usize) -> i64 {
@@ -78,7 +88,7 @@ pub async fn earlier_day_of(
     day: Date,
     hash: &str,
 ) -> Result<Option<Date>, sqlx::Error> {
-    let date: Option<String> = sqlx::query_scalar(
+    let found: Option<String> = sqlx::query_scalar(
         "SELECT max(trading_day)::text FROM day_cycle.input_file
          WHERE input = $1 AND result = 'loaded' AND content_hash = $2 AND trading_day < $3::date",
     )
@@ -87,7 +97,33 @@ pub async fn earlier_day_of(
     .bind(day.to_string())
     .fetch_one(db)
     .await?;
-    date.map(|d| d.parse().map_err(|_| sqlx::Error::Decode("a date of the database cannot be read".into()))).transpose()
+    found.as_deref().map(date).transpose()
+}
+
+/// What the load has said last about each file of these days.
+pub async fn verdicts(db: &mut PgConnection, days: &[Date]) -> Result<Vec<Verdict>, sqlx::Error> {
+    let days: Vec<String> = days.iter().map(Date::to_string).collect();
+    let rows: Vec<(String, String, bool, bool, i64)> = sqlx::query_as(
+        "SELECT DISTINCT ON (trading_day, file_name) trading_day::text, file_name, result = 'refused',
+             EXISTS (SELECT FROM day_cycle.input_file e WHERE e.input = f.input AND e.trading_day < f.trading_day
+                     AND e.result = 'loaded' AND e.content_hash = f.content_hash),
+             (extract(epoch FROM created_at) * 1000000)::bigint
+         FROM day_cycle.input_file f WHERE trading_day = ANY ($1::text[]::date[])
+         ORDER BY trading_day, file_name, id DESC",
+    )
+    .bind(days)
+    .fetch_all(db)
+    .await?;
+    let read = |(day, file_name, is_refused, is_old, at): (String, String, bool, bool, i64)| {
+        let said = match (is_refused, is_old) {
+            (true, _) => Said::Refused,
+            (_, true) => Said::Old,
+            _ => Said::New,
+        };
+        let at = Timestamp::from_microsecond(at).map_err(|_| unreadable())?;
+        Ok(Verdict { day: date(&day)?, file_name, said, at })
+    };
+    rows.into_iter().map(read).collect()
 }
 
 /// Forgets the entries of the days before `day`, and says how many they were. The last file that was loaded stays: for a

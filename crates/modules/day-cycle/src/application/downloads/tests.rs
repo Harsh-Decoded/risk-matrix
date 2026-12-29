@@ -19,6 +19,7 @@ struct Desk {
     folder: Folder,
     downloads: Downloads,
     calendar: Calendar,
+    verdicts: Vec<Verdict>,
 }
 
 impl Desk {
@@ -30,7 +31,7 @@ impl Desk {
         });
         let calendar = Calendar::new(closed);
         let downloads = Self::downloads(&exchanges, &folder);
-        Self { exchanges, folder, downloads, calendar }
+        Self { exchanges, folder, downloads, calendar, verdicts: vec![] }
     }
 
     fn downloads(exchanges: &Exchanges, folder: &Folder) -> Downloads {
@@ -49,7 +50,16 @@ impl Desk {
     }
 
     async fn at(&mut self, day: Date, hour: i8, minute: i8) -> Check {
-        self.downloads.step(&self.calendar, ist::at(day, hour, minute)).await.unwrap()
+        self.downloads.step(&self.calendar, &self.verdicts, ist::at(day, hour, minute)).await.unwrap()
+    }
+
+    /// The load has looked at a file of Tuesday, as it is now.
+    fn says(&mut self, name: &str, said: Said) {
+        // some clocks of files go a little slow
+        std::thread::sleep(Duration::from_millis(20));
+        self.verdicts.retain(|v| v.file_name != name);
+        self.verdicts.push(Verdict { day: TUESDAY, file_name: name.into(), said, at: Timestamp::now() });
+        std::thread::sleep(Duration::from_millis(20));
     }
 
     fn has(&self, name: &str) -> bool {
@@ -127,7 +137,7 @@ async fn r24_the_same_fault_is_logged_once() {
         let logged: Vec<_> = desk.downloads.logged.keys().cloned().collect();
         assert_eq!(logged, ["the site says 503"]);
     }
-    let new = desk.downloads.log(&desk.downloads.missing(&desk.calendar, ist::at(MONDAY, 17, 10)).unwrap());
+    let new = desk.downloads.log(&desk.downloads.missing(&desk.calendar, &[], ist::at(MONDAY, 17, 10)).unwrap());
     assert_eq!(new, 0);
     desk.exchanges.publish(CONTRACTS, packed("x"));
     desk.at(MONDAY, 17, 20).await;
@@ -169,11 +179,139 @@ async fn r24_contracts_of_bse_are_asked_for_until_the_ones_of_the_day_come() {
 }
 
 #[tokio::test]
+async fn r24_contracts_of_bse_that_come_late_in_the_morning_are_fetched_too() {
+    let mut desk = Desk::new(Segment::BseCash).await;
+    let place = "www.bseindia.com/downloads/Help/file/SCRIP.zip";
+    let file = "BSE_EQ_SCRIP_28122026.csv in SCRIP.zip";
+    desk.exchanges.publish(place, archive("BSE_EQ_SCRIP_28122026.csv"));
+    desk.at(TUESDAY, 8, 0).await;
+
+    // Monday has traded with the same file
+    desk.says(file, Said::Old);
+    let check = desk.at(TUESDAY, 8, 20).await;
+    assert_eq!((desk.times(place), check.state), (2, State::Warning));
+    let late = format!("BSE cash contracts (SCRIP.zip): {file} is the same as on an earlier day");
+    assert!(check.detail.contains(&late), "{check:?}");
+
+    // it is new, so BSE can have made it for Tuesday
+    desk.says(file, Said::New);
+    let check = desk.at(TUESDAY, 9, 0).await;
+    assert_eq!(desk.times(place), 1);
+    let in_use = format!("in use until a newer one comes: BSE cash contracts ({file})");
+    assert!(check.detail.contains(&in_use) && !check.detail.contains("SCRIP.zip):"), "{check:?}");
+
+    desk.exchanges.publish(place, archive("BSE_EQ_SCRIP_29122026.csv"));
+    let check = desk.at(TUESDAY, 9, 10).await;
+    assert_eq!(desk.times(place), 1);
+    assert!(!check.detail.contains("SCRIP"), "{check:?}");
+    desk.at(TUESDAY, 9, 20).await;
+    assert_eq!(desk.times(place), 0);
+}
+
+#[tokio::test]
+async fn r24_contracts_of_mcx_are_asked_for_until_they_are_not_those_of_the_day_before() {
+    let mut desk = Desk::new(Segment::Mcx).await;
+    desk.write("mcx", &mcx_login());
+    let (file, place) = ("MCXScrips.bcp", "Common/Contract Master/CTCLContractMaster/MCXScrips.bcp");
+    let retrieved = |desk: &Desk| desk.times(&format!("RETR {place}"));
+    desk.exchanges.publish(place, "of Monday");
+    desk.at(TUESDAY, 7, 0).await;
+    desk.says(file, Said::Old);
+    let check = desk.at(TUESDAY, 8, 40).await;
+    assert_eq!((retrieved(&desk), check.state), (2, State::Warning));
+    let late = "MCX contracts (MCXScrips.bcp): MCXScrips.bcp is the same as on an earlier day";
+    assert!(check.detail.contains(late), "{check:?}");
+
+    desk.exchanges.publish(place, "of Tuesday");
+    let check = desk.at(TUESDAY, 8, 50).await;
+    assert_eq!(retrieved(&desk), 1);
+    assert!(check.detail.contains("MCX contracts (MCXScrips.bcp): the load has not looked at it yet"), "{check:?}");
+    desk.says(file, Said::New);
+    let check = desk.at(TUESDAY, 9, 0).await;
+    assert_eq!(retrieved(&desk), 0);
+    assert!(!check.detail.contains("MCXScrips"), "{check:?}");
+}
+
+#[tokio::test]
+async fn r24_a_file_that_the_load_has_refused_is_asked_for_again_and_named() {
+    let mut desk = Desk::new(Segment::NseFo).await;
+    let name = "NSE_FO_contract_28122026.csv.gz";
+    desk.exchanges.publish(CONTRACTS, packed("x"));
+    desk.at(MONDAY, 17, 0).await;
+    desk.says(name, Said::Refused);
+    let check = desk.at(MONDAY, 17, 5).await;
+    assert_eq!((desk.times(CONTRACTS), check.state), (1, State::Warning), "asked for once until now");
+    let named = format!("refused by the load, and asked for again: NSE F&O contracts ({name})");
+    assert!(check.detail.contains(&named), "{check:?}");
+
+    // the site still has the same one, which stays as it is, or the load would refuse it again and again
+    let time = |desk: &Desk| {
+        let path = desk.folder.0.join("downloads/2026-12-29").join(name);
+        std::fs::metadata(path).unwrap().modified().unwrap()
+    };
+    let first = time(&desk);
+    let check = desk.at(MONDAY, 17, 10).await;
+    assert_eq!((desk.times(CONTRACTS), time(&desk)), (1, first));
+    assert!(check.detail.contains(&named), "{check:?}");
+
+    desk.exchanges.publish(CONTRACTS, packed("the right one"));
+    let check = desk.at(MONDAY, 17, 20).await;
+    assert_eq!(desk.times(CONTRACTS), 1);
+    assert!(!check.detail.contains("refused"), "{check:?}");
+    desk.at(MONDAY, 17, 30).await;
+    assert_eq!(desk.times(CONTRACTS), 0);
+}
+
+#[tokio::test]
+async fn r24_an_edition_of_mcx_that_was_only_half_there_comes_again() {
+    let mut desk = Desk::new(Segment::Mcx).await;
+    desk.write("mcx", &mcx_login());
+    let name = "MCXRPF-20261229-0930-01-i.spn";
+    let place = format!("Common/RPFFile/{name}");
+    desk.exchanges.publish(&place, "<spanFile><a>");
+    desk.at(TUESDAY, 9, 35).await;
+    desk.says(name, Said::Refused);
+    let check = desk.at(TUESDAY, 9, 36).await;
+    assert_eq!(check.state, State::Warning);
+    assert!(
+        check.detail.contains(&format!("refused by the load, and asked for again: MCX SPAN ({name})")),
+        "{check:?}"
+    );
+    desk.exchanges.publish(&place, "<spanFile><a></a></spanFile>");
+    desk.exchanges.heard();
+    let check = desk.at(TUESDAY, 9, 40).await;
+    assert_eq!(desk.times(&format!("RETR {place}")), 1);
+    let stored = desk.folder.0.join("downloads/2026-12-29").join(name);
+    assert_eq!(std::fs::read_to_string(stored).unwrap(), "<spanFile><a></a></spanFile>");
+    assert!(!check.detail.contains("refused by the load"), "{check:?}");
+}
+
+#[tokio::test]
 async fn r27_what_a_person_has_placed_is_not_fetched() {
     let mut desk = Desk::new(Segment::NseFo).await;
     desk.write("by-hand/2026-12-29/NSE_FO_contract_28122026.csv", "x");
     desk.at(MONDAY, 17, 0).await;
     assert_eq!(desk.times(CONTRACTS), 0);
+
+    // except when it is of no use
+    desk.says("NSE_FO_contract_28122026.csv", Said::Refused);
+    desk.exchanges.publish(CONTRACTS, packed("x"));
+    desk.at(MONDAY, 17, 10).await;
+    assert!(desk.has("2026-12-29/NSE_FO_contract_28122026.csv.gz"));
+}
+
+#[tokio::test]
+async fn r27_an_edition_of_mcx_that_a_person_has_placed_is_not_fetched() {
+    let mut desk = Desk::new(Segment::Mcx).await;
+    desk.write("mcx", &mcx_login());
+    let edition = |name: &str| format!("MCXRPF-20261229-{name}-i.spn");
+    for name in ["0930-01", "1130-02"] {
+        desk.exchanges.publish(&format!("Common/RPFFile/{}", edition(name)), "x");
+    }
+    desk.write(&format!("by-hand/2026-12-29/{}", edition("0930-01")), "x");
+    desk.at(TUESDAY, 11, 40).await;
+    assert!(!desk.has(&format!("2026-12-29/{}", edition("0930-01"))));
+    assert!(desk.has(&format!("2026-12-29/{}", edition("1130-02"))));
 }
 
 #[tokio::test]
@@ -229,7 +367,7 @@ async fn a_certificate_of_the_desk_that_cannot_be_used_is_named() {
         let (closure, occasion) = (Closure::Full, "x".into());
         Holiday { segment, date: MONDAY, closure, occasion }
     }));
-    let check = desk.downloads.step(&sunday, ist::at(MONDAY, 5, 0)).await.unwrap();
+    let check = desk.downloads.step(&sunday, &[], ist::at(MONDAY, 5, 0)).await.unwrap();
     assert_eq!(check.state, State::Failed);
     let named = "certificate page.crt: there is no certificate in it, so it is not used";
     assert!(check.detail.contains(named), "{check:?}");
@@ -389,11 +527,11 @@ async fn r24_every_edition_of_mcx_comes_as_soon_as_it_is_out_and_only_once() {
     desk.exchanges.publish(&edition("1130-02"), "x");
     desk.exchanges.heard();
     let start = ist::at(TUESDAY, 11, 40);
-    desk.downloads.step(&desk.calendar, start).await.unwrap();
+    desk.downloads.step(&desk.calendar, &[], start).await.unwrap();
     let heard = desk.exchanges.heard();
     assert!(heard.contains(&format!("RETR {}", edition("1130-02"))), "{heard:?}");
     assert!(!heard.contains(&format!("RETR {}", edition("0930-01"))), "{heard:?}");
-    desk.downloads.step(&desk.calendar, start + SignedDuration::from_mins(5)).await.unwrap();
+    desk.downloads.step(&desk.calendar, &[], start + SignedDuration::from_mins(5)).await.unwrap();
     assert!(!desk.exchanges.heard().iter().any(|h| h.contains("RETR Common/RPFFile")));
     assert!(desk.has("2026-12-29/MCXRPF-20261229-0930-01-i.spn"));
 }

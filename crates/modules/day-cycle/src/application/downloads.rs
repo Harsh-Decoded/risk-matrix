@@ -20,7 +20,7 @@ use self::fetch::{Fetched, Fetcher, Login};
 use self::site::Site;
 use crate::adapters::download::{Fault, Secured};
 use crate::adapters::folder;
-use crate::domain::downloads::{Kept, MCX_MEMBERS, NSE_MEMBERS, Source, Wanted, files, lists};
+use crate::domain::downloads::{Kept, MCX_MEMBERS, Missing, NSE_MEMBERS, Said, Source, Verdict, Wanted, files, lists};
 use crate::domain::input::{Input, recognise};
 use crate::domain::logins::{McxLogin, NseLogin};
 use crate::domain::plan::days_to_load;
@@ -79,48 +79,44 @@ impl Downloads {
         }
     }
 
-    /// Fetches everything that is due, and gives what the status page says about it.
-    pub async fn step(&mut self, calendar: &Calendar, now: Timestamp) -> io::Result<Check> {
+    /// Fetches everything that is due, and gives what the status page says about it. `verdicts` are those of the load.
+    pub async fn step(&mut self, calendar: &Calendar, verdicts: &[Verdict], now: Timestamp) -> io::Result<Check> {
         self.nse.read(&self.places.nse_login, NseLogin::read);
         self.mcx.read(&self.places.mcx_login, McxLogin::read);
         // what has come since the last look
         while let Some(done) = self.running.try_join_next() {
             self.take(done, now);
         }
-        let wanted = self.missing(calendar, now)?;
-        self.start(&wanted, now);
+        self.start(self.missing(calendar, verdicts, now)?, now);
         let until = Instant::now() + self.patience;
         while let Ok(Some(done)) = timeout_at(until, self.running.join_next()).await {
             self.take(done, now);
         }
         self.nse.remember();
         self.mcx.remember();
-        let still: Vec<Key> = wanted.iter().map(key).collect();
-        // a list that has come is not wanted any more, and its entry is what says so
-        self.asked.retain(|key, _| key.0.is_none() || still.contains(key));
-        let missing = self.missing(calendar, now)?;
+        let days = days_to_load(calendar, now);
+        self.asked.retain(|(day, _), _| day.is_none_or(|day| days.contains(&day)));
+        let missing = self.missing(calendar, verdicts, now)?;
         self.log(&missing);
-        let newest = self.newest_edition(&missing)?;
-        Ok(self.describe(&missing, newest, now))
+        Ok(self.describe(&missing, now))
     }
 
     /// Asks every site for what is due, except the ones that are at work and those whose login may not be used now.
-    fn start(&mut self, wanted: &[Wanted], now: Timestamp) {
-        let mut due: BTreeMap<&str, Vec<&Wanted>> = BTreeMap::new();
-        for wanted in wanted.iter().filter(|w| self.is_due(w, now)) {
-            due.entry(wanted.source.site()).or_default().push(wanted);
+    fn start(&mut self, missing: Vec<Missing>, now: Timestamp) {
+        let mut due: BTreeMap<String, Vec<Missing>> = BTreeMap::new();
+        for missing in missing.into_iter().filter(|m| self.is_due(&m.wanted, now)) {
+            due.entry(missing.wanted.source.site().into()).or_default().push(missing);
         }
         for (site, mut files) in due {
-            let login = match site {
+            let login = match &site[..] {
                 NSE_MEMBERS => self.nse.usable(now).map(Login::Nse),
                 MCX_MEMBERS => self.mcx.usable(now).map(Login::Mcx),
                 _ => Some(Login::NotNeeded),
             };
-            let Some(login) = login.filter(|_| !self.busy.contains(site)) else { continue };
-            files.sort_by_key(|w| !matches!(self.asked.get(&key(w)), Some((_, Err(Fault::NotAsked(_))))));
-            self.busy.insert(site.into());
-            let (fetcher, site) = (Arc::clone(&self.fetcher), site.to_string());
-            let files = files.into_iter().cloned().collect();
+            let Some(login) = login.filter(|_| !self.busy.contains(&site)) else { continue };
+            files.sort_by_key(|m| !matches!(self.last(&m.wanted), Some(Err(Fault::NotAsked(_)))));
+            self.busy.insert(site.clone());
+            let fetcher = Arc::clone(&self.fetcher);
             self.running.spawn(async move { fetcher.fetch(site, login, files).await });
         }
     }
@@ -136,18 +132,28 @@ impl Downloads {
         self.asked.extend(done.files.into_iter().map(|(key, result)| (key, (now, result))));
     }
 
-    /// What can be out by now and is not there.
-    fn missing(&self, calendar: &Calendar, now: Timestamp) -> io::Result<Vec<Wanted>> {
+    /// What can be out by now, and is not there or not good enough.
+    fn missing(&self, calendar: &Calendar, verdicts: &[Verdict], now: Timestamp) -> io::Result<Vec<Missing>> {
         let today = ist::from_utc(now).date();
-        let mut out: Vec<Wanted> = lists(today).into_iter().filter(|w| !self.has_come(w, today)).collect();
+        let lists = lists(today).into_iter().filter(|w| !self.has_come(w, today));
+        let mut out: Vec<Missing> = lists.map(|wanted| Missing { wanted, kept: vec![] }).collect();
         for day in days_to_load(calendar, now) {
-            let kept = self.kept(day)?;
-            out.extend(files(calendar, day).into_iter().filter(|wanted| {
-                !kept.iter().any(|(input, kept)| wanted.is_for(*input) && wanted.is_done_with(kept, now))
-            }));
+            let all = self.kept(day, verdicts)?;
+            for wanted in files(calendar, day) {
+                let kept: Vec<Kept> =
+                    all.iter().filter(|(input, _)| wanted.is_for(*input)).map(|(_, kept)| kept.clone()).collect();
+                if !kept.iter().any(|k| wanted.is_done_with(k)) {
+                    out.push(Missing { wanted, kept });
+                }
+            }
         }
-        out.retain(|w| w.from <= now);
+        out.retain(|m| m.wanted.from <= now);
         Ok(out)
+    }
+
+    /// What came of it when the file was asked for last.
+    fn last(&self, wanted: &Wanted) -> Option<&Result<(), Fault>> {
+        self.asked.get(&key(wanted)).map(|(_, result)| result)
     }
 
     /// Whether a list was fetched today. Its file does not tell, because it is the same on most days.
@@ -156,23 +162,21 @@ impl Downloads {
     }
 
     /// The files of a day that are there, whoever has put them there.
-    fn kept(&self, day: Date) -> io::Result<Vec<(Input, Kept)>> {
+    fn kept(&self, day: Date, verdicts: &[Verdict]) -> io::Result<Vec<(Input, Kept)>> {
         let mut out = Vec::new();
         for (root, by_hand) in [(&self.places.by_hand, true), (&self.places.downloads, false)] {
             for found in folder::list(&root.join(day.to_string()), &recognise)? {
                 let Some((input, date)) = found.input else { continue };
-                out.push((input, Kept { name: found.name, date, by_hand }));
+                let is_about = |v: &&Verdict| {
+                    v.day == day
+                        && v.file_name == found.name
+                        && Timestamp::try_from(found.modified).is_ok_and(|written| written <= v.at)
+                };
+                let said = verdicts.iter().find(is_about).map(|v| v.said);
+                out.push((input, Kept { name: found.name, date, by_hand, said }));
             }
         }
         Ok(out)
-    }
-
-    /// Nobody knows when MCX makes the next edition, so a person has to see which one is the newest.
-    fn newest_edition(&self, missing: &[Wanted]) -> io::Result<Option<String>> {
-        let Some(wanted) = missing.iter().rfind(|w| w.has_several()) else { return Ok(None) };
-        let kept = wanted.day.map(|day| self.kept(day)).transpose()?.unwrap_or_default();
-        let newest = kept.into_iter().filter(|(input, _)| wanted.is_for(*input)).map(|(_, kept)| kept.name).max();
-        Ok(newest.map(|name| format!("the newest {} is {name}", wanted.input.label())))
     }
 
     fn is_due(&self, wanted: &Wanted, now: Timestamp) -> bool {
@@ -180,10 +184,10 @@ impl Downloads {
     }
 
     /// The same fault is logged once. That a file is not there yet is none. Gives how many were new.
-    fn log(&mut self, missing: &[Wanted]) -> usize {
+    fn log(&mut self, missing: &[Missing]) -> usize {
         let mut faults = BTreeMap::new();
-        for wanted in missing {
-            if let Some((_, Err(problem))) = self.asked.get(&key(wanted))
+        for Missing { wanted, .. } in missing {
+            if let Some(Err(problem)) = self.last(wanted)
                 && !matches!(problem, Fault::NotThere(_) | Fault::NotAsked(_))
             {
                 faults.entry(problem.to_string()).or_insert_with(|| wanted.name.clone());
@@ -198,36 +202,53 @@ impl Downloads {
         new
     }
 
-    fn describe(&self, missing: &[Wanted], newest_edition: Option<String>, now: Timestamp) -> Check {
-        let has_login = |w: &&Wanted| match w.source {
-            Source::Web(_) => true,
-            Source::NseMembers { .. } => self.nse.login.is_some(),
-            Source::McxMembers { .. } => self.mcx.login.is_some(),
-        };
-        // of those that come all day long, the ones that are out are there
-        let has_all = |w: &&Wanted| w.has_several() && matches!(self.asked.get(&key(w)), Some((_, Ok(()))));
-        let mine: Vec<&Wanted> = missing.iter().filter(has_login).filter(|w| !has_all(w)).collect();
-        let late: Vec<&&Wanted> = mine.iter().filter(|w| now >= w.by).collect();
+    fn describe(&self, missing: &[Missing], now: Timestamp) -> Check {
         let mut state = State::Ok;
         let mut parts = Vec::new();
+        let (mut refused, mut late, mut early, mut in_use) = (vec![], vec![], vec![], vec![]);
+        for m in missing.iter().filter(|m| self.has_login(&m.wanted)) {
+            let before = refused.len();
+            refused.extend(m.refused().map(|name| (m, name)));
+            // of those that come all day long, the ones that are out are there
+            let has_all = m.wanted.has_several() && self.last(&m.wanted) == Some(&Ok(()));
+            if refused.len() > before || has_all {
+                continue;
+            }
+            match m.in_use() {
+                _ if now < m.wanted.by => early.push(m),
+                Some(name) if !m.wanted.has_several() => in_use.push((m, name)),
+                _ => late.push((m, &m.wanted.name[..])),
+            }
+        }
+        if !refused.is_empty() {
+            state = State::Warning;
+            parts.push(format!("refused by the load, and asked for again: {}", self.by_reason(&refused)));
+        }
         if !late.is_empty() {
             state = State::Warning;
             parts.push(format!("late: {}", self.by_reason(&late)));
         }
-        let early = mine.len() - late.len();
-        if early > 0 {
-            let broken = mine.iter().filter(|w| now < w.by).filter_map(|w| match self.asked.get(&key(w)) {
-                Some((_, Err(problem @ (Fault::Broken(_) | Fault::Unusable(_))))) => Some(problem.to_string()),
+        if !early.is_empty() {
+            let broken = early.iter().filter_map(|m| match self.last(&m.wanted) {
+                Some(Err(problem @ (Fault::Broken(_) | Fault::Unusable(_)))) => Some(problem.to_string()),
                 _ => None,
             });
             let why = broken.min().map(|p| format!(", the last fault: {p}")).unwrap_or_default();
             state = state.max(State::Waiting);
-            parts.push(format!("{early} not there yet{why}"));
+            parts.push(format!("{} not there yet{why}", early.len()));
+        }
+        if !in_use.is_empty() {
+            parts.push(format!("in use until a newer one comes: {}", named(&in_use)));
         }
         if parts.is_empty() {
             parts.push("everything that can be out has come".into());
         }
-        parts.extend(newest_edition);
+        // nobody knows when MCX makes the next edition, so a person has to see which one is the newest
+        if let Some(m) = missing.iter().rfind(|m| m.wanted.has_several())
+            && let Some(name) = m.newest()
+        {
+            parts.push(format!("the newest {} is {name}", m.wanted.input.label()));
+        }
         for problem in self.fetcher.secured.problems() {
             state = State::Failed;
             parts.push(format!("{problem}, so it is not used"));
@@ -239,29 +260,47 @@ impl Downloads {
         Check::new(NAME, state, parts.join("; "))
     }
 
+    /// Without one the files are placed by hand, and the load says what is missing.
+    fn has_login(&self, wanted: &Wanted) -> bool {
+        match wanted.source {
+            Source::Web(_) => true,
+            Source::NseMembers { .. } => self.nse.login.is_some(),
+            Source::McxMembers { .. } => self.mcx.login.is_some(),
+        }
+    }
+
     /// When a site is away, all its files are late for one reason, and that is said once.
-    fn by_reason(&self, late: &[&&Wanted]) -> String {
-        let mut reasons: Vec<(String, Vec<String>)> = Vec::new();
-        for wanted in late {
-            let reason = match self.asked.get(&key(wanted)) {
-                Some((_, Err(problem))) => format!(": {problem}"),
-                None if self.busy.contains(wanted.source.site()) => ": the site has not answered yet".into(),
-                _ => String::new(),
-            };
-            let file = format!("{} ({})", wanted.input.label(), wanted.name);
+    fn by_reason(&self, files: &[(&Missing, &str)]) -> String {
+        let mut reasons: Vec<(String, Vec<(&Missing, &str)>)> = Vec::new();
+        for (missing, name) in files {
+            let reason = self.why(missing).map(|why| format!(": {why}")).unwrap_or_default();
             match reasons.iter_mut().find(|(r, _)| *r == reason) {
-                Some((_, files)) => files.push(file),
-                None => reasons.push((reason, vec![file])),
+                Some((_, files)) => files.push((missing, name)),
+                None => reasons.push((reason, vec![(missing, name)])),
             }
         }
-        let one = |(reason, files): &(String, Vec<String>)| {
-            let more = files.len().saturating_sub(MOST);
-            let named = files[..files.len() - more].join(", ");
-            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-            format!("{named}{more}{reason}")
-        };
-        reasons.iter().map(one).collect::<Vec<_>>().join("; ")
+        reasons.iter().map(|(reason, files)| format!("{}{reason}", named(files))).collect::<Vec<_>>().join("; ")
     }
+
+    fn why(&self, missing: &Missing) -> Option<String> {
+        let kept = missing.kept.last();
+        match self.last(&missing.wanted) {
+            Some(Err(problem)) => Some(problem.to_string()),
+            None if self.busy.contains(missing.wanted.source.site()) => Some("the site has not answered yet".into()),
+            _ => match kept?.said {
+                Some(Said::Old) => Some(format!("{} is the same as on an earlier day", kept?.name)),
+                None => Some("the load has not looked at it yet".into()),
+                Some(Said::New | Said::Refused) => None,
+            },
+        }
+    }
+}
+
+fn named(files: &[(&Missing, &str)]) -> String {
+    let one = |(missing, name): &(&Missing, &str)| format!("{} ({name})", missing.wanted.input.label());
+    let more = files.len().saturating_sub(MOST);
+    let named = files[..files.len() - more].iter().map(one).collect::<Vec<_>>().join(", ");
+    if more > 0 { format!("{named} and {more} more") } else { named }
 }
 
 #[cfg(test)]

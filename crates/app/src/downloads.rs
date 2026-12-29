@@ -65,8 +65,12 @@ async fn keep_going(mut downloads: Downloads, login: Login, board: Arc<Board>) {
 }
 
 async fn step(downloads: &mut Downloads, pool: &PgPool) -> Result<Check> {
-    let calendar = reference::calendar(&mut *pool.acquire().await?).await?;
-    Ok(downloads.step(&calendar, Timestamp::now()).await?)
+    let now = Timestamp::now();
+    let mut db = pool.acquire().await?;
+    let calendar = reference::calendar(&mut db).await?;
+    let verdicts = day_cycle::verdicts(&mut db, &day_cycle::days_to_load(&calendar, now)).await?;
+    drop(db);
+    Ok(downloads.step(&calendar, &verdicts, now).await?)
 }
 
 #[cfg(test)]
