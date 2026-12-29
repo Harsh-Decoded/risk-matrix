@@ -11,6 +11,8 @@ readonly LOOK_EVERY=5
 readonly TRY_AGAIN_AFTER=600
 # The weekly test unpacks a second database onto the disk of the running one, which must not get full from it.
 readonly PERCENT_LEFT_BY_A_TEST=5
+# Intake deletes kept files of earlier days than this, and no others.
+readonly DAYS_OF_KEPT_FILES=90
 
 export PGHOST=/var/run/postgresql PGUSER=app_backup PGDATABASE=app PGCONNECT_TIMEOUT=5
 PGPASSWORD=$(cat /run/secrets/db_backup_password)
@@ -79,8 +81,9 @@ follow() {
 }
 
 is_copy_due() {
-    local newest due
-    newest=$(copies | grep "^$(series | tail -1)/" | tail -1)
+    local all newest due
+    all=$(copies) || return 1
+    newest=$(grep "^$(series | tail -1)/" <<< "$all" | tail -1)
     [ -n "$newest" ] || return 0
     due=$(date -d "today $HOUR" +%s)
     [ "$(date +%s)" -ge "$due" ] || due=$((due - 86400))
@@ -94,30 +97,68 @@ first_needed() {
     [ -n "${low:-}" ] && printf '%08X%08X%08X' "$timeline" "0x$high" $((0x$low >> 24))
 }
 
-# Deletes what is older than the copies that are kept, and packs the rest.
-tidy() {
-    local one oldest file
-    copies | head -n -$KEEP | while read -r one; do rm -rf -- "/backups/${one:?}"; done
-    series | head -n -1 | while read -r one; do
-        [ -n "$(copies | grep "^$one/")" ] || rm -rf -- "/backups/${one:?}"
-    done
-    for one in $(series); do
-        oldest=$(copies | grep "^$one/" | head -1)
-        file=$(first_needed "$oldest") || { echo "the list of contents of $oldest cannot be read"; return 1; }
-        pg_archivecleanup -x .gz "/backups/$one/changes" "$file" || return 1
-        for file in "/backups/$one"/changes/????????????????????????; do
-            [ ! -f "$file" ] || gzip -1 -f "$file" || return 1
-        done
+# The copies of the database that runs now.
+own_copies() {
+    local all one this
+    all=$(copies) || return 1
+    this=$(database_of "$(series | tail -1)")
+    [ -n "$this" ] || { echo "the list of contents of the newest copy cannot be read" >&2; return 1; }
+    for one in $all; do
+        [ "$(database_of "${one%/*}")" != "$this" ] || echo "$one"
     done
 }
 
-# The kept margin files are not in the database, and its rows name them.
-copy_files() {
-    local file
-    mkdir -p /backups/files && cp -ru --preserve=timestamps /files/. /backups/files/ || return 1
-    (cd /backups/files && find . -type f -print0) | while IFS= read -r -d '' file; do
-        [ -e "/files/$file" ] || rm -f -- "/backups/files/${file:?}"
+# Deletes what is older than the copies that are kept, and packs the rest. Copies of another database may be all that is left
+# of it, so they do not count, and only a person deletes them.
+tidy() {
+    local all one oldest file problem=0
+    all=$(own_copies) || return 1
+    for one in $(head -n -$KEEP <<< "$all"); do rm -rf -- "/backups/${one:?}"; done
+    all=$(copies) || return 1
+    for one in $(series | head -n -1); do
+        grep -q "^$one/" <<< "$all" || rm -rf -- "/backups/${one:?}"
     done
+    oldest=$(sed 's|.*/||' <<< "$all" | sort | head -1)
+    for one in /backups/files-before/20*; do
+        [[ ! ${one##*/} < $oldest ]] || rm -rf -- "${one:?}"
+    done
+    for one in $(series); do
+        oldest=$(grep "^$one/" <<< "$all" | head -1)
+        file=$(first_needed "$oldest") || { echo "the list of contents of $oldest cannot be read"; problem=1; continue; }
+        pg_archivecleanup -x .gz "/backups/$one/changes" "$file" || problem=1
+        for file in "/backups/$one"/changes/????????????????????????; do
+            [ ! -f "$file" ] || gzip -1 -f --synchronous "$file" || return 1
+        done
+    done
+    return $problem
+}
+
+# The kept files are not in the database, and its rows name them. One that intake deleted or replaced is set aside, because
+# the copies until then still need it. One that was lost here stays where it is, and is a fault.
+copy_files() {
+    local file day from aside lost=0 example problem=0
+    from=$(date -d "$DAYS_OF_KEPT_FILES days ago" +%Y-%m-%d)
+    aside=/backups/files-before/$(name_now)
+    mkdir -p /backups/files && list_files /files > /tmp/here && list_files /backups/files > /tmp/copied || return 1
+    while read -r _ _ file; do
+        # such as margin/2026-12-29/NAME
+        day=${file#*/}
+        day=${day%%/*}
+        if [ ! -e "/files/$file" ] && [[ ! $day < $from ]]; then
+            lost=$((lost + 1)) example=$file
+        else
+            mkdir -p "$(dirname "$aside/$file")" && mv "/backups/files/$file" "$aside/$file" || return 1
+        fi
+    done < <(LC_ALL=C comm -13 /tmp/here /tmp/copied)
+    while read -r _ _ file; do
+        # a file can be deleted after the list was made
+        bring /files /backups/files "$file" || [ ! -e "/files/$file" ] || problem=1
+    done < <(LC_ALL=C comm -23 /tmp/here /tmp/copied)
+    if [ $lost -gt 0 ]; then
+        echo "$lost kept files are gone here and stand in the copies only, such as $example"
+        problem=1
+    fi
+    return $problem
 }
 
 is_on_this_server() {
@@ -155,8 +196,13 @@ copy() {
 
 # enter COPY [STARTED]: the row from which the status page takes how old the newest copy is.
 enter() {
-    local started=${2:-$(time_of "$1")} result=fine summary
-    summary="$(du -sh "/backups/$1" | cut -f1)${2:+ in $(seconds_since "$2") seconds}, $(copies | tail -n $KEEP | wc -l) copies are kept"
+    local started=${2:-$(time_of "$1")} result=fine summary others
+    summary="$(du -sh "/backups/$1" | cut -f1)${2:+ in $(seconds_since "$2") seconds}, $(own_copies | tail -n $KEEP | wc -l) copies are kept"
+    others=$(($(copies | wc -l) - $(own_copies | wc -l)))
+    if [ $others -gt 0 ]; then
+        result=look
+        summary+="; $others copies of another database stay until somebody deletes them"
+    fi
     if is_on_this_server; then
         result=look
         summary+="; they are on this server and would be lost with it"

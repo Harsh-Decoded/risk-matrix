@@ -1,9 +1,10 @@
 # What the backup and the restore share. Both run in the image of the database, because its tools must have its version.
 #
-# /backups/SERIES/COPY      a full copy, named after its time
-# /backups/SERIES/changes   every change since the series began. A new one begins whenever changes may be missing, so the
-#                           changes of a series always belong to its copies.
-# /backups/files            the kept margin files
+# /backups/SERIES/COPY         a full copy, named after its time
+# /backups/SERIES/changes      every change since the series began. A new one begins whenever changes may be missing, and for
+#                              another database, so everything in a series belongs together.
+# /backups/files               the kept files: margin files and downloads
+# /backups/files-before/TIME   those that were replaced or deleted at that time, for as long as a copy may need them
 
 here=$(dirname "${BASH_SOURCE[0]}")
 trace=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -31,8 +32,31 @@ name_now() { date +%Y-%m-%d_%H%M%S; }
 time_of() { local n=${1##*/}; echo "${n:0:10} ${n:11:2}:${n:13:2}:${n:15:2}"; }
 
 series() { find /backups -mindepth 1 -maxdepth 1 -type d -name "$NAMED_AFTER_A_TIME" -printf '%P\n' 2>/dev/null | sort; }
-# The finished copies as SERIES/COPY, the oldest first.
-copies() { find /backups -mindepth 2 -maxdepth 2 -type d -name "$NAMED_AFTER_A_TIME" -printf '%P\n' 2>/dev/null | sort; }
+# The finished copies as SERIES/COPY, the oldest first. Fails when one of the folders cannot be read, because a copy that is
+# only not seen must not count as gone.
+copies() {
+    local all one
+    all=$(series) || return 1
+    for one in $all; do
+        find "/backups/$one" -mindepth 1 -maxdepth 1 -type d -name "$NAMED_AFTER_A_TIME" -printf "$one/%P\n" || return 1
+    done | sort
+}
+
+# The number that a database has from its first start on, for one series. A restored database keeps it, a new one has another.
+database_of() {
+    grep -hsm 1 -o '"System-Identifier": [0-9]*' "/backups/$1"/20*/backup_manifest | head -1 | cut -d' ' -f2
+}
+
+# The kept files in a folder as SIZE TIME NAME, without those that are still being written.
+list_files() {
+    (cd "$1" && find . -type f ! -name '.*.part' ! -name '*.unfinished' -printf '%s %Ts %P\n') | LC_ALL=C sort
+}
+
+# bring FROM TO NAME: under its name there is either the whole file or none, also after a stop in the middle.
+bring() {
+    mkdir -p "$(dirname "$2/$3")" && cp --preserve=timestamps "$1/$3" "$2/one.unfinished" &&
+        mv -f "$2/one.unfinished" "$2/$3"
+}
 
 # has_room SERIES/COPY FOLDER PERCENT: whether the copy can be unpacked there and this part of the disk stays free.
 has_room() {

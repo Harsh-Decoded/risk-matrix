@@ -40,6 +40,7 @@ finish() {
         in_backups 'find . -maxdepth 2 | sort' || true
     fi
     chmod 1777 "$work/backups"
+    docker rm -f smoke-backup-starting >/dev/null 2>&1 || true
     compose --profile restore down -v --timeout 20 >/dev/null 2>&1 || true
     in_backups 'find . -mindepth 1 -delete' || true
     rm -r -- "${work:?}"
@@ -63,7 +64,15 @@ expect() {
 runs() { echo "SELECT count(*) FROM day_cycle.run WHERE job = '$1' AND result <> 'failed'"; }
 # What the status page takes for the present state of a job: its result, and whether its text has these words.
 newest() { echo "SELECT result <> 'failed', summary LIKE '%$2%' FROM day_cycle.run WHERE job = '$1' ORDER BY id DESC LIMIT 1"; }
+readonly TABLES="SELECT string_agg(tablename, ',' ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations'"
 readonly FOLLOWS="SELECT active FROM pg_replication_slots WHERE slot_name = 'backup'"
+# The command must fail and say why.
+refuses() {
+    local reason=$1 text
+    shift
+    if text=$("$@" 2>&1); then echo "should have failed: $*: $text"; return 1; fi
+    grep -q "$reason" <<<"$text" || { printf 'failed without saying "%s":\n%s\n' "$reason" "$text"; return 1; }
+}
 copies() { in_backups 'ls -d 20*/20* | wc -l'; }
 start() { compose up -d --no-build "$@" >/dev/null 2>&1; }
 
@@ -85,7 +94,9 @@ expect "t|t" "$(newest backup "1 copies are kept")"
 step "r30 a file that cannot be copied holds up neither the entry of the copy nor the test of it"
 compose stop backup >/dev/null 2>&1
 sql "DELETE FROM day_cycle.run"
-in_files 'mkdir -p downloads/2026-09-01 && echo contracts > downloads/2026-09-01/SCRIP.zip && chmod 600 downloads/2026-09-01/SCRIP.zip'
+today=$(TZ=Asia/Kolkata date +%F)
+in_files "mkdir -p downloads/2026-09-01 margin/$today && echo losses > margin/$today/1234.gz && echo contracts > downloads/2026-09-01/SCRIP.zip"
+in_files 'chmod 600 downloads/2026-09-01/SCRIP.zip'
 in_backups 'cd 20*; mv 20* 2026-01-01_020000'
 start backup
 expect "f|t" "$(newest backup "SCRIP.zip")"
@@ -101,9 +112,16 @@ compose stop backup >/dev/null 2>&1
 # the copy becomes one of last night, and gets eight older ones beside it
 in_backups 'cd 20*; rm -r 2026-01-01*; cp=$(ls -d 20*); for n in 1 2 3 4 5 6 7 8; do cp -r $cp 2026-01-0${n}_020000; done; mv $cp 2026-01-09_020000'
 sql "SELECT pg_switch_wal()" >/dev/null
+# a kept file that a stop has cut off in the copies, two that were deleted here on other days, and a copy of another database
+in_backups 'echo cut > files/downloads/2026-09-01/SCRIP.zip'
+in_backups 'for n in 3 5; do mkdir -p files-before/2026-01-0${n}_020100/downloads; done'
+in_backups 'other=2025-12-01_020000; mkdir -p $other/changes; cp -r 20*/2026-01-09* $other/2026-01-03_030000; sed -i "s/\(System-Identifier\": \)[0-9]*/\15/" $other/20*/backup_manifest'
 start backup
 expect 3 "$(runs backup)"
-expect "t|t" "$(newest backup "7 copies are kept")"
+expect "t|t" "$(newest backup "7 copies are kept; 1 copies of another database")"
+in_backups 'until grep -q contracts files/downloads/2026-09-01/SCRIP.zip || [ $((n++)) -gt 50 ]; do sleep 0.1; done; cat files/downloads/2026-09-01/SCRIP.zip' |
+    grep -q contracts || { echo "a kept file stays cut off in the copies"; exit 1; }
+in_backups 'ls -d 2025*/2026* files-before/2026-01-05* >/dev/null && ! ls -d files-before/2026-01-03* 2>/dev/null && rm -r 2025*'
 [ "$(copies)" -eq 7 ] || { echo "not seven copies"; exit 1; }
 in_backups 'ls 20*/2026-01-04_020000 >/dev/null && ! ls 20*/2026-01-03_020000 2>/dev/null && ls 20*/changes/*.gz >/dev/null'
 expect 1 "$(runs restore_test)"
@@ -154,5 +172,18 @@ if text=$(compose run --rm restore 2>/dev/null); then echo "should have failed: 
 grep -q "the present database is as it was" <<<"$text" || { echo "no reason in: $text"; exit 1; }
 start db
 expect "before_it" "SELECT string_agg(tablename, ',') FROM pg_tables WHERE tablename IN ('before_it', 'after_it')"
+
+step "after a new start without the restore nothing is lost"
+made=$(sql "$(runs backup)")
+start backup
+expect $((made + 1)) "$(runs backup)"
+compose down -v --timeout 20 >/dev/null 2>&1
+start backup
+expect 1 "$(runs backup)"
+kept_files='cat files/margin/*/1234.gz $(find . -name SCRIP.zip) | grep -c -e losses -e contracts'
+[ "$(in_backups "$kept_files")" -eq 2 ] || { echo "the only copies of the kept files were deleted"; exit 1; }
+expect "f|t" "$(newest backup "1 kept files are gone here")"
+[ "$(in_backups "$kept_files")" -eq 2 ] || { echo "the only copies of the kept files were deleted"; exit 1; }
+expect 1 "SELECT count(*) FROM day_cycle.run WHERE summary LIKE '%copies of another database%'"
 
 step "done"
