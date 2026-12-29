@@ -132,7 +132,7 @@ impl Downloads {
         self.asked.extend(done.files.into_iter().map(|(key, result)| (key, (now, result))));
     }
 
-    /// What can be out by now, and is not there or not good enough.
+    /// What can be out by now and is still of the day, and is not there or not good enough.
     fn missing(&self, calendar: &Calendar, verdicts: &[Verdict], now: Timestamp) -> io::Result<Vec<Missing>> {
         let today = ist::from_utc(now).date();
         let lists = lists(today).into_iter().filter(|w| !self.has_come(w, today));
@@ -147,7 +147,7 @@ impl Downloads {
                 }
             }
         }
-        out.retain(|m| m.wanted.from <= now);
+        out.retain(|m| m.wanted.from <= now && m.wanted.until.is_none_or(|until| now < until));
         Ok(out)
     }
 

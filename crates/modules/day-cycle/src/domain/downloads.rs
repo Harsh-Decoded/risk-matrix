@@ -30,6 +30,8 @@ pub struct Wanted {
     pub dates: (Date, Date),
     /// It is asked for from here on.
     pub from: Timestamp,
+    /// And no longer from here on, because what lies there then is for the day after. `None` when its name says the day.
+    pub until: Option<Timestamp>,
     /// By then it should be there.
     pub by: Timestamp,
     /// The name it is kept under. Files of a pattern keep their own.
@@ -182,6 +184,7 @@ pub fn lists(today: Date) -> Vec<Wanted> {
         source: Source::Web(url),
         dates: (today, today),
         from: ist::at(today, 6, 0),
+        until: None,
         by: ist::at(today, 8, 30),
         name: name.into(),
     };
@@ -200,10 +203,10 @@ pub fn lists(today: Date) -> Vec<Wanted> {
 
 /// What `day` needs, whether it can be there already or not.
 pub fn files(calendar: &Calendar, day: Date) -> Vec<Wanted> {
-    let open = Segment::ALL.into_iter().filter(|s| calendar.closed(*s, day).is_none());
-    open.flat_map(|segment| {
+    let open = Segment::ALL.into_iter().filter_map(|segment| Some((segment, calendar.hours(segment, day)?.close)));
+    open.flat_map(|(segment, close)| {
         let before = calendar.previous_trading_day(segment, day);
-        let of = Of { day, before };
+        let of = Of { day, before, close };
         match segment {
             Segment::NseCash => of.nse_cash(),
             Segment::NseFo => of.nse_fo(),
@@ -221,6 +224,8 @@ pub fn files(calendar: &Calendar, day: Date) -> Vec<Wanted> {
 struct Of {
     day: Date,
     before: Date,
+    /// When the day is over.
+    close: Timestamp,
 }
 
 fn dmy(date: Date) -> String {
@@ -245,6 +250,7 @@ impl Of {
             source: Source::Web(url),
             dates: (dated, dated),
             from: ist::at(self.before, hour, minute),
+            until: None,
             by: ist::at(self.day, 8, 30),
             name,
         }
@@ -381,11 +387,13 @@ impl Of {
     }
 
     /// BSE's contracts lie at an address without a date, where a newer file takes the place of the last one. It comes out
-    /// on the evening before, on a day in between, or in the morning.
+    /// on the evening before, on a day in between, or in the morning. One of the evening before the next day can carry the
+    /// date of this day, and the contracts that end on it are gone from it.
     fn newest(self, segment: Segment, url: String) -> Wanted {
         Wanted {
             dates: (self.before, self.day),
             from: ist::at(self.day, 6, 0),
+            until: Some(self.close),
             by: ist::at(self.day, 8, 15),
             ..self.evening(Input::Contracts(segment), self.day, (0, 0), url)
         }
@@ -402,13 +410,16 @@ impl Of {
         let rates = day.strftime("Common/Daily Margin/%Y/%B").to_string();
         vec![
             // the file has no date, and until the morning the one of the day before lies there
-            wanted(
-                Input::Contracts(Segment::Mcx),
-                day,
-                (day, 7, 0),
-                "Common/Contract Master/CTCLContractMaster",
-                "MCXScrips.bcp".into(),
-            ),
+            Wanted {
+                until: Some(self.close),
+                ..wanted(
+                    Input::Contracts(Segment::Mcx),
+                    day,
+                    (day, 7, 0),
+                    "Common/Contract Master/CTCLContractMaster",
+                    "MCXScrips.bcp".into(),
+                )
+            },
             wanted(
                 Input::ClosingPrices(Segment::Mcx),
                 before,
@@ -504,6 +515,20 @@ mod tests {
         // shares did not trade on Monday, so the files of Tuesday are from Friday's evening on
         assert_eq!(one(&calendar, TUESDAY, "NSE_FO_contract_25122026.csv.gz").from, ist::at(date(2026, 12, 25), 17, 0));
         assert_eq!(one(&calendar, TUESDAY, "NSE_CD_contract_28122026.csv.gz").from, ist::at(MONDAY, 18, 0));
+    }
+
+    #[test]
+    fn r24_contracts_without_the_day_in_their_name_are_asked_for_until_the_close() {
+        let calendar = Calendar::default();
+        for (name, until) in [
+            ("SCRIP.zip", Some(ist::at(TUESDAY, 15, 30))),
+            ("Live_Masters_for_Equity_Derivatives.zip", Some(ist::at(TUESDAY, 15, 45))),
+            ("MCXScrips.bcp", Some(ist::at(TUESDAY, 23, 55))),
+            ("NSE_FO_contract_28122026.csv.gz", None),
+            ("nsccl.20261229.s.zip", None),
+        ] {
+            assert_eq!(one(&calendar, TUESDAY, name).until, until, "{name}");
+        }
     }
 
     fn kept(name: &str, date: Option<Date>, said: Option<Said>) -> Kept {

@@ -208,6 +208,30 @@ async fn r24_contracts_of_bse_that_come_late_in_the_morning_are_fetched_too() {
     assert_eq!(desk.times(place), 0);
 }
 
+/// In the evening BSE puts the file for the next day in the place of the last one, and it carries the date of today.
+#[tokio::test]
+async fn r24_contracts_that_come_after_the_close_are_not_taken_for_the_day_that_is_over() {
+    let mut desk = Desk::new(Segment::BseCash).await;
+    let place = "www.bseindia.com/downloads/Help/file/SCRIP.zip";
+    let stored = desk.folder.0.join("downloads/2026-12-29/SCRIP.zip");
+    let of_today = archive("BSE_EQ_SCRIP_28122026.csv");
+    desk.exchanges.publish(place, of_today.clone());
+    desk.at(TUESDAY, 6, 0).await;
+    desk.says("BSE_EQ_SCRIP_28122026.csv in SCRIP.zip", Said::New);
+    desk.at(TUESDAY, 15, 29).await;
+    assert_eq!(desk.times(place), 2, "until the close it can be replaced");
+    desk.exchanges.publish(place, archive("BSE_EQ_SCRIP_29122026.csv"));
+    for (hour, minute) in [(15, 39), (18, 30), (23, 50)] {
+        let check = desk.at(TUESDAY, hour, minute).await;
+        assert_eq!(desk.times(place), 0, "{hour}:{minute}");
+        assert!(!check.detail.contains("SCRIP.zip"), "{check:?}");
+        assert_eq!(std::fs::read(&stored).unwrap(), of_today);
+    }
+    // on the next morning it is the right one
+    desk.at(date(2026, 12, 30), 6, 0).await;
+    assert!(desk.has("2026-12-30/SCRIP.zip"));
+}
+
 #[tokio::test]
 async fn r24_contracts_of_mcx_are_asked_for_until_they_are_not_those_of_the_day_before() {
     let mut desk = Desk::new(Segment::Mcx).await;
