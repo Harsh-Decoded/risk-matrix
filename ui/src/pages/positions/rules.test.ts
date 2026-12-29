@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Book } from '@/lib/live/book'
-import { contract, news, position, state, whole } from '@/lib/live/fixtures'
-import { EVERYTHING, mtmBySegment, rowMark, rowsWanted, type Wanted } from './rules'
+import { contract, news, position, state, whole } from '@/lib/live/live.fixtures'
+import { positionMark } from '@/grid/schemas/clientMarks'
+import { EVERYTHING, mtmBySegment, rowsWanted, type Wanted } from './rules'
 
 function rows() {
   const book = new Book()
@@ -37,7 +38,7 @@ describe('the rows of the pages of positions', () => {
     ])
   })
   it('have the mark of their client', () => {
-    const marks = rows().map((r) => [r.key, rowMark(r)?.kind])
+    const marks = rows().map((r) => [r.key, positionMark(r)?.kind])
     expect(marks).toEqual([['C1|1', undefined], ['C1|2', undefined], ['C2|1', 'gap'], ['C2|9', 'gap'], ['C3|', undefined]])
   })
 })

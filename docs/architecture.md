@@ -244,6 +244,28 @@ flowchart LR
 - **The browser's types are checked against the server.** The tests of `crates/web` write one example of every answer to
   `ui/src/lib/server/samples.gen.ts`, and the browser's compiler compares it with its types.
 
+## Live figures in the browser
+
+```mermaid
+flowchart LR
+  core[(Figures in core)] -- every second, what changed --> web[(Book in web)]
+  web -- one connection per page: whole picture, then changes --> page[(Book in the page)]
+  page --> tables[Tables]
+```
+
+- **Core tells only what changed**, over `crates/rpc/proto/live/v1/live.proto`. `crates/app/src/live_figures` keeps what each
+  reader was told, so a client whose figures stand still costs nothing.
+- **Web holds the figures once** and sends the same text to everybody who may see all clients. The page of a trader gets the
+  own clients only: the others never reach that browser.
+- **A page asks for positions only while it shows them.** Alerts and the state of the connection come always.
+- **Silence is a fault.** After 15 seconds without a word a page connects again. It keeps the last figures and says that they
+  stand still, and why.
+- **Names have one home.** The names of segments and limits are written from the Rust code to `ui/src/lib/server/words.gen.ts`,
+  in the same way as the examples of the answers.
+
+With 10,000 positions that all change every second, no step in the page takes 50 milliseconds. With 50,000 a second's news
+takes 300 to 600 (measured with `made_up_figures` in Chromium).
+
 ## Rules the build enforces
 
 `crates/architecture` holds the table above as code, and its tests fail the build when

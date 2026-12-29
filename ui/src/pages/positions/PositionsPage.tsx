@@ -8,23 +8,22 @@ import { ToolbarChoice, ToolbarChoiceItem, ToolbarToggle } from '@/components/ap
 import { DataGrid } from '@/grid/DataGrid'
 import type { GridColumn } from '@/grid/core/gridColumn'
 import type { SheetBody } from '@/grid/core/sheet'
+import { CLIENT_MARKS, positionMark } from '@/grid/schemas/clientMarks'
 import type { RowAction } from '@/grid/types'
 import { clientWindow } from '@/lib/clientWindow'
 import { fmtInt } from '@/lib/format'
 import { useBook } from '@/lib/live/live'
-import { CLIENT_MARKS } from '@/lib/live/marks'
 import type { PositionRow } from '@/lib/live/rows'
 import { PageToolbar } from '@/workspace/PageToolbar'
-import { EVERYTHING, isIdle, mtmBySegment, rowMark, rowsWanted, type Wanted } from './rules'
-import { allSchema, portfolioSchema } from './schema'
+import { EVERYTHING, isIdle, mtmBySegment, rowsWanted, type Wanted } from './rules'
+import { allSchema, byClient, portfolioSchema } from './schema'
 
-const BY_CLIENT: Partial<SheetBody> = { levels: ['client', 'underlying'] }
 
 const rowKey = (r: PositionRow) => r.key
 const entityKey = (r: PositionRow) => r.client.code
 const openClient = (r: PositionRow) => clientWindow.open(r.client.code)
 
-export const PortfolioPage = () => <PositionsPage title="Client portfolio" gridId="positions.portfolio" schema={portfolioSchema} builtIn={BY_CLIENT} withIdle />
+export const PortfolioPage = () => <PositionsPage title="Client portfolio" gridId="positions.portfolio" schema={portfolioSchema} builtIn={byClient} withIdle />
 export const AllPositionsPage = () => <PositionsPage title="All positions" gridId="positions.all" schema={allSchema} />
 
 type Props = {
@@ -98,7 +97,7 @@ function PositionsPage({ title, gridId, schema, builtIn, withIdle = false }: Pro
           viewKey={JSON.stringify(wanted)}
           loading={!book.isKnown}
           onRowClick={openClient}
-          rowTone={rowMark}
+          rowTone={positionMark}
           rowMarkKinds={CLIENT_MARKS}
           rowMenu={rowMenu}
           empty={wanted === EVERYTHING ? 'Nobody has positions' : 'No position is like this'}

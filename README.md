@@ -44,6 +44,8 @@ docker build -f infra/Dockerfile -t app:local . && scripts/smoke.sh
 core, mistypes a setting and so on, and checks what happens.
 
 To change screens, start `web` as above, then `npm ci && npm run dev` in `ui/` and open <http://localhost:5174>.
+Without exchange files, `cargo run -p rpc --example made_up_figures -- $APP_ROOT/run/app/core.sock` in place of `core` sends
+made-up live figures of 200 clients.
 
 What is in which folder, how the code is divided and which rules the build enforces:
 [docs/architecture.md](docs/architecture.md). Why it is so: [docs/decisions](docs/decisions). Every setting is explained

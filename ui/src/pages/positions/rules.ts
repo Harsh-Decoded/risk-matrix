@@ -1,7 +1,6 @@
 // Which rows the pages of positions show.
-import type { RowMark } from '@/grid/core/rowMark'
-import { clientMark, isInBreach } from '@/lib/live/marks'
-import type { ClientRow, PositionRow } from '@/lib/live/rows'
+import { isInBreach } from '@/grid/schemas/clientMarks'
+import type { PositionRow } from '@/lib/live/rows'
 import { SEGMENTS } from '@/lib/server/words.gen'
 
 export type Wanted = {
@@ -36,11 +35,3 @@ export function mtmBySegment(all: readonly PositionRow[]): { code: string; name:
   for (const { instrument, dayMtm } of all) if (instrument) sums.set(instrument.segment, (sums.get(instrument.segment) ?? 0) + (dayMtm ?? 0))
   return SEGMENTS.filter((s) => sums.has(s.code)).map((s) => ({ ...s, mtm: sums.get(s.code) ?? 0 }))
 }
-
-const NO_PRICE: RowMark = { kind: 'gap', tone: 'warn', reason: 'This position has no price or currency rate' }
-
-/** Every row of a client has the client's mark. */
-export const rowMark = (r: PositionRow): RowMark | undefined => clientMark(r.client) ?? (r.isInDoubt ? NO_PRICE : undefined)
-
-/** What a client without a name in the list is called. */
-export const clientLabel = (c: ClientRow) => (c.name ? `${c.code} · ${c.name}` : c.code)

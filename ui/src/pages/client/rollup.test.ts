@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Book } from '@/lib/live/book'
-import { news, whole } from '@/lib/live/fixtures'
+import { news, whole } from '@/lib/live/live.fixtures'
 import { byUnderlying, choices, longSide, shortSide } from './rollup'
 
 const book = new Book()

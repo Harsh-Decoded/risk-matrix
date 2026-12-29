@@ -89,6 +89,9 @@ export type ClientRow = {
   limits: readonly LiveUsage[]
 }
 
+/** With the name, when the client list has one. */
+export const clientLabel = (c: ClientRow) => (c.name ? `${c.code} · ${c.name}` : c.code)
+
 export type PositionRow = {
   key: string
   client: ClientRow

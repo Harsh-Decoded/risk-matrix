@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Book, EMPTY } from './book'
-import { contract, margin, mark, news, position, state, whole } from './fixtures'
+import { contract, margin, mark, news, position, state, whole } from './live.fixtures'
 
 const filled = () => {
   const book = new Book()

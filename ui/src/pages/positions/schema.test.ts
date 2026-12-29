@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Book } from '@/lib/live/book'
-import { margin, news, state, whole } from '@/lib/live/fixtures'
+import { margin, news, state, whole } from '@/lib/live/live.fixtures'
 import { allSchema, portfolioSchema } from './schema'
 
 const peak = { margin: 95_000_00, at: 0, complete: true }

@@ -1,6 +1,7 @@
 // The window of one client over any page: what the risk desk has to notice, how much of each limit is used, and all
 // positions, by underlying and by kind.
 import { useMemo, useState } from 'react'
+import { AlertDescription } from '@/components/ui/alert'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { StatusBadge } from '@/components/app/badges'
@@ -9,15 +10,12 @@ import { EmptyState, LoadingRows } from '@/components/app/states'
 import { WarningAlert } from '@/components/app/surfaces'
 import { InlineStat } from '@/components/app/text'
 import { DataGrid } from '@/grid/DataGrid'
-import { AlertDescription } from '@/components/ui/alert'
+import { concernsOf, positionMark, usageInWords } from '@/grid/schemas/clientMarks'
 import { clientWindow, useClientWindow } from '@/lib/clientWindow'
 import { fmtClock, fmtDate, fmtInt } from '@/lib/format'
 import { useBook } from '@/lib/live/live'
-import { concernsOf } from '@/lib/live/marks'
-import type { ClientRow, PositionRow } from '@/lib/live/rows'
+import { clientLabel, type ClientRow, type PositionRow } from '@/lib/live/rows'
 import type { LiveUsage } from '@/lib/server/types'
-import { limitedAmount, limitName } from '@/lib/words'
-import { clientLabel, rowMark } from '../positions/rules'
 import { byUnderlying, choices, type UnderlyingLine } from './rollup'
 import { futuresOfClient, optionsOfClient, positionsOfClient, underlyingsOfClient } from './schema'
 
@@ -88,14 +86,7 @@ function Figures({ client }: { client: ClientRow }) {
 
 const TONES = { breach: 'destructive', warning: 'warning' } as const
 
-function LimitUse({ usage: { limited, about, figure, limit, severity } }: { usage: LiveUsage }) {
-  return (
-    <StatusBadge tone={TONES[severity as keyof typeof TONES] ?? 'neutral'}>
-      {limitName(limited)}
-      {about && ` (${about})`}: {figure === null ? 'not known' : limitedAmount(limited, figure)} of {limitedAmount(limited, limit)}
-    </StatusBadge>
-  )
-}
+const LimitUse = ({ usage }: { usage: LiveUsage }) => <StatusBadge tone={TONES[usage.severity as keyof typeof TONES] ?? 'neutral'}>{usageInWords(usage)}</StatusBadge>
 
 const ALL = ''
 
@@ -150,13 +141,13 @@ function Positions({ client, clients, all }: { client: ClientRow; clients: reado
           <SelectField id="client-expiry" value={expiry} options={expiryChoices} onValueChange={setExpiry} />
         </Field>
       </div>
-      <div className="min-h-72 flex-3">
-        <DataGrid gridId="client.positions" label="Positions" title="Positions of a client" schema={positionsOfClient} data={rows} rowKey={positionKey} rowTone={rowMark} empty="No positions" />
+      <div className="min-h-88 flex-3">
+        <DataGrid gridId="client.positions" label="Positions" title="Positions of a client" schema={positionsOfClient} data={rows} rowKey={positionKey} rowTone={positionMark} empty="No positions" />
       </div>
-      <div className="min-h-44 flex-2">
+      <div className="min-h-64 flex-2">
         <DataGrid gridId="client.underlyings" label="Underlyings" title="Underlyings of a client" schema={underlyingsOfClient} data={lines} rowKey={underlyingKey} empty="No positions" />
       </div>
-      <div className="grid min-h-44 flex-2 grid-cols-1 gap-2 lg:grid-cols-[2fr_1fr]">
+      <div className="grid min-h-64 flex-2 grid-cols-1 gap-2 lg:grid-cols-[2fr_1fr]">
         <DataGrid gridId="client.options" label="Options" title="Options of a client" schema={optionsOfClient} data={options} rowKey={positionKey} empty="No options" />
         <DataGrid gridId="client.futures" label="Futures" title="Futures of a client" schema={futuresOfClient} data={futures} rowKey={positionKey} empty="No futures" />
       </div>

@@ -1,9 +1,9 @@
 // What the risk desk has to notice about a client, in words, the worst first.
-import type { RowMark } from '@/grid/core/rowMark'
 import { fmtInt } from '@/lib/format'
+import type { ClientRow, PositionRow } from '@/lib/live/rows'
 import type { LiveUsage } from '@/lib/server/types'
 import { limitedAmount, limitName } from '@/lib/words'
-import type { ClientRow } from './rows'
+import type { RowMark } from '../core/rowMark'
 
 export type Concerns = {
   /** a limit is breached, or the margin is more than the funds */
@@ -14,7 +14,7 @@ export type Concerns = {
   gaps: string[]
 }
 
-function usageInWords({ limited, about, figure, limit }: LiveUsage): string {
+export function usageInWords({ limited, about, figure, limit }: LiveUsage): string {
   const where = about ? `, ${about}` : ''
   const used = figure === null ? 'cannot be said without funds' : limitedAmount(limited, figure)
   return `${limitName(limited)}${where}: ${used}, the limit is ${limitedAmount(limited, limit)}`
@@ -33,9 +33,9 @@ export function concernsOf(client: ClientRow): Concerns {
   return { breaches, warnings: of('warning'), gaps }
 }
 
-const BREACH = { id: 'breach', label: 'Limit breached or funds short' }
+const BREACH = { id: 'breach', label: 'In breach' }
 const WARNING = { id: 'warning', label: 'Close to a limit' }
-const GAP = { id: 'gap', label: 'Figures that are not complete' }
+const GAP = { id: 'gap', label: 'Not complete' }
 export const CLIENT_MARKS = [BREACH, WARNING, GAP]
 
 const known = new WeakMap<ClientRow, RowMark | null>()
@@ -53,5 +53,10 @@ function markOf({ breaches, warnings, gaps }: Concerns): RowMark | null {
   if (breaches.length > 0) return { kind: BREACH.id, tone: 'breach', reason }
   return { kind: warnings.length > 0 ? WARNING.id : GAP.id, tone: 'warn', reason }
 }
+
+const NO_PRICE: RowMark = { kind: GAP.id, tone: 'warn', reason: 'This position has no price or currency rate' }
+
+/** Every position of a client has the client's mark. */
+export const positionMark = (r: PositionRow): RowMark | undefined => clientMark(r.client) ?? (r.isInDoubt ? NO_PRICE : undefined)
 
 export const isInBreach = (client: ClientRow) => clientMark(client)?.kind === BREACH.id

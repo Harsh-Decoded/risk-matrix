@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LiveMessage } from '@/lib/server/types'
 import { KEEPS_BOOK_MS, LiveConnection, SILENT_MS } from './connection'
-import { whole } from './fixtures'
+import { whole } from './live.fixtures'
 
 /** The browser's end of a connection, with the server's side in the hands of the test. */
 class Wire {
@@ -34,8 +34,8 @@ function pass(ms: number) {
   }
 }
 
-const check = vi.fn()
-const signedOut = vi.fn()
+const check = vi.fn<() => void>()
+const signedOut = vi.fn<() => void>()
 let draws: (() => void)[] = []
 const drawAll = () => draws.splice(0).forEach((draw) => draw())
 

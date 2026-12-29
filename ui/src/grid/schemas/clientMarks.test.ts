@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveState, LiveUsage } from '@/lib/server/types'
-import { Book } from './book'
-import { margin, news, position, state } from './fixtures'
-import { clientMark, isInBreach } from './marks'
+import { Book } from '@/lib/live/book'
+import { margin, news, position, state } from '@/lib/live/live.fixtures'
+import { clientMark, isInBreach } from './clientMarks'
 
 function clientWith(more: Partial<LiveState>, positions = [position(1, 1, 0, 0, 0)]) {
   const book = new Book()

@@ -28,6 +28,3 @@ export function useBook(): Picture {
 }
 
 export const useLink = (): Link => useStore(live.link)
-
-/** Those that are open; null until the server has said. */
-export const useAlerts = () => useStore(live.alerts)

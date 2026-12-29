@@ -1,9 +1,9 @@
 // The tables of the client window.
 import { ordered } from '@/grid/core/columnOrder'
 import type { GridColumn } from '@/grid/core/gridColumn'
+import { clientColumns } from '@/grid/schemas/clientColumns'
+import { positionColumns } from '@/grid/schemas/positionColumns'
 import type { PositionRow } from '@/lib/live/rows'
-import { clientColumns } from '../positions/clientColumns'
-import { positionColumns } from '../positions/positionColumns'
 import { longSide, shortSide, type UnderlyingLine } from './rollup'
 
 const ONE_CLIENT = new Set(['client', 'name'])

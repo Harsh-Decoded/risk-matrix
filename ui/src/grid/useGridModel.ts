@@ -10,7 +10,7 @@ import type { Value } from '@/grid/core/expr'
 
 import { groupsBy } from '@/grid/core/gridColumn'
 import { addsUp, groupText, levelEntities, pathWords, type LevelRow } from '@/grid/core/levels'
-import type { RowMark } from './core/rowMark'
+import { groupMark, type RowMark } from './core/rowMark'
 import { clearHeader, compileFilter, conditionCount, headerFilter, listCond, setHeaderPart, tickedValues, type FilterKind, type Group } from '@/lib/filters'
 import { fmtDate, istToday } from '@/lib/format'
 import { useMarksOff } from '@/lib/prefs'
@@ -176,7 +176,8 @@ export function useGridModel<T>(m: ModelInput<T>) {
   const unitsNow = useMemo(() => unitCountsOf(sorted, unitFns, stubRow), [sorted, unitFns, stubRow])
   const [units, setUnits] = useState(unitsNow)
   if (units !== unitsNow && !sameUnitCounts(units, unitsNow)) setUnits(unitsNow)
-  const one = useMemo(() => ({ cols: oneCols, value: sameValueOf(stubRow, units) }), [oneCols, stubRow, units])
+  const places = useMemo(() => new Map(schema.map((c, i) => [c.id, i])), [schema])
+  const one = useMemo(() => ({ cols: oneCols, value: sameValueOf(stubRow, units), places }), [oneCols, stubRow, units, places])
   const kindOf = useMemo(() => (r: T) => markOfRow(r)?.kind, [markOfRow])
   // group objects whose rows did not change are kept from tick to tick, so their lines are not drawn again
   const [keeper] = useState(() => new GroupKeeper<T>())
@@ -455,7 +456,7 @@ export function useGridModel<T>(m: ModelInput<T>) {
     },
     [tables, body, setBody, latest, stubRow, entityKey, readRow],
   )
-  const markOfNode = useCallback((n: Node<T>) => (n.row !== undefined ? markOfRow(n.row) : undefined), [markOfRow])
+  const markOfNode = useCallback((n: Node<T>) => (n.row !== undefined ? markOfRow(n.row) : n.level && groupMark(n.level, entityKey, markOfRow)), [markOfRow, entityKey])
 
   return {
     mode,
