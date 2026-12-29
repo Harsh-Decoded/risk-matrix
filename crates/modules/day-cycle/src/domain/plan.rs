@@ -10,9 +10,6 @@ use reference::Calendar;
 /// A file that is still being written keeps changing.
 const SETTLED_AFTER: SignedDuration = SignedDuration::from_secs(10);
 
-/// For this many trading days after it, a day still takes corrections.
-const CORRECTED_FOR: usize = 3;
-
 /// Old rows are deleted while nobody trades and nobody waits for a load.
 const CLEAN_UP_HOURS: std::ops::Range<i8> = 1..6;
 
@@ -36,10 +33,7 @@ pub fn days_to_load(calendar: &Calendar, now: Timestamp) -> Vec<Date> {
 /// The trading days that have ended and whose files can still be corrected, the earlier first.
 pub fn days_to_look_back(calendar: &Calendar, now: Timestamp) -> Vec<Date> {
     let today = ist::from_utc(now).date();
-    let of = |segment| {
-        let before = move |day: &Date| Some(calendar.previous_trading_day(segment, *day));
-        std::iter::successors(before(&today), before).take(CORRECTED_FOR)
-    };
+    let of = |segment| calendar.still_corrected(segment, today);
     Segment::ALL.into_iter().flat_map(of).collect::<BTreeSet<_>>().into_iter().collect()
 }
 

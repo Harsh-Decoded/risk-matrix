@@ -5,6 +5,9 @@ use std::collections::{HashMap, HashSet};
 use jiff::civil::{Date, Time, Weekday};
 use kernel::Segment;
 
+/// For this many trading days after it, a day takes corrections.
+const CORRECTED_FOR: usize = 3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Closure {
     Full,
@@ -96,6 +99,12 @@ impl Calendar {
     /// The last day before `date` on which the segment traded.
     pub fn previous_trading_day(&self, segment: Segment, date: Date) -> Date {
         self.next_open(segment, date, Date::yesterday)
+    }
+
+    /// The trading days before `day` whose files and trades can still be corrected, the latest first.
+    pub fn still_corrected(&self, segment: Segment, day: Date) -> Vec<Date> {
+        let before = |day: &Date| Some(self.previous_trading_day(segment, *day));
+        std::iter::successors(before(&day), before).take(CORRECTED_FOR).collect()
     }
 
     pub fn next_trading_day(&self, segment: Segment, date: Date) -> Date {

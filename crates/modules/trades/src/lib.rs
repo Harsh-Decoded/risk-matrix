@@ -12,6 +12,7 @@ pub use adapters::listing::{
     read_trades, traded_under,
 };
 pub use application::follower::{Follower, Step, forget_other_files};
+pub use application::late::LateReader;
 pub use application::own_trades::OwnTrades;
 pub use domain::source::{Source, sources};
 pub use domain::trade::{Gaps, OwnTrade, Side, Standing, TradeChange, WaitingLine};

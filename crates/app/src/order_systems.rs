@@ -1,5 +1,6 @@
 //! Intake's work on trades: one follower for each file that the desk's settings name.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,21 +13,25 @@ use kernel::{Check, State, ist};
 use platform::board::Board;
 use platform::db::{self, Login, PgPool};
 use reference::Finder;
-use tokio::sync::watch;
+use tokio::sync::{OnceCell, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
-use trades::{Follower, Source, forget_other_files, sources};
+use trades::{Follower, LateReader, Source, forget_other_files, sources};
 
 use crate::settings::Installation;
 
 const SETTINGS: &str = "oms-sources.txt";
 const PART: &str = "OMS sources";
 const CONTRACTS: &str = "Contracts for trades";
+const EARLIER: &str = "Trades of earlier days";
 
 /// A new trade shall show in the figures within two seconds, and this is the first part of the way.
 const LOOK_EVERY: Duration = Duration::from_millis(500);
 /// A whole day's file that is read again takes a few seconds.
 const LOOK_VALID_FOR: Duration = Duration::from_secs(60);
+/// An order system seldom corrects a day that has ended.
+const LOOK_BACK_EVERY: Duration = Duration::from_secs(60);
+const LOOK_BACK_VALID_FOR: Duration = Duration::from_secs(300);
 const EVERY: Duration = Duration::from_secs(2);
 const VALID_FOR: Duration = Duration::from_secs(60);
 
@@ -49,10 +54,15 @@ async fn follow_all(settings: PathBuf, shares: PathBuf, login: Login, contracts:
         }
         sleep(EVERY).await;
     };
-    let pool = db::pool(&login, found.len() as u32 + 1);
+    let pool = db::pool(&login, found.len() as u32 + 2);
     for source in &found {
         let follower = Follower::new(source.clone(), shares.clone(), pool.clone());
         tokio::spawn(follow_one(follower, contracts.clone(), Arc::clone(&board)));
+    }
+    let late = found.iter().map(|source| Follower::new(source.clone(), shares.clone(), pool.clone()));
+    let late: Vec<LateReader> = late.filter_map(LateReader::new).collect();
+    if !late.is_empty() {
+        tokio::spawn(look_back(late, pool.clone(), contracts.clone(), Arc::clone(&board)));
     }
     let mut cleaned = None;
     loop {
@@ -88,6 +98,46 @@ async fn follow_one(mut follower: Follower, contracts: Newest, board: Arc<Board>
             sleep(LOOK_EVERY).await;
         }
     }
+}
+
+/// Reads what comes late into the files of the last trading days.
+async fn look_back(mut late: Vec<LateReader>, pool: PgPool, contracts: Newest, board: Arc<Board>) {
+    loop {
+        let newest = contracts.borrow().clone();
+        if let Some(newest) = newest {
+            let problems = look_once(&mut late, &pool, &newest).await;
+            let check = match problems.is_empty() {
+                true => Check::new(EARLIER, State::Ok, "every change in their files is read"),
+                false => Check::new(EARLIER, State::Warning, problems.join("; ")),
+            };
+            board.post(EARLIER, LOOK_BACK_VALID_FOR, vec![check]);
+        }
+        sleep(LOOK_BACK_EVERY).await;
+    }
+}
+
+/// Gives what went wrong.
+async fn look_once(late: &mut [LateReader], pool: &PgPool, newest: &Finder) -> Vec<String> {
+    let days: BTreeSet<Date> = late.iter().flat_map(|reader| reader.days(newest)).collect();
+    let mut problems = Vec::new();
+    for day in days {
+        // the contracts of a day take much memory, so only one of them is held at a time
+        let of_day = OnceCell::new();
+        let contracts = async || of_day.get_or_try_init(|| contracts_of(pool, day)).await.cloned();
+        for reader in late.iter_mut().filter(|reader| reader.days(newest).contains(&day)) {
+            match reader.read(day, newest.day().version, contracts, Timestamp::now()).await {
+                Ok(true) => tracing::info!(
+                    event = "oms_file.late",
+                    source = reader.source().name,
+                    day = %day,
+                    "trades of a day that has ended are new or different"
+                ),
+                Ok(false) => {}
+                Err(problem) => problems.push(problem),
+            }
+        }
+    }
+    problems
 }
 
 /// The error is what the status page shows until the file can be used.
@@ -151,8 +201,13 @@ async fn newer(pool: &PgPool, today: Date, held: Option<(Date, i64)>) -> Result<
     if held == Some((today, version)) {
         return Ok(None);
     }
-    let snapshot = Arc::new(reference::read_snapshot(&mut db, today).await?);
-    Ok(Some(spawn_blocking(move || Arc::new(Finder::new(snapshot))).await?))
+    drop(db);
+    Ok(Some(contracts_of(pool, today).await?))
+}
+
+async fn contracts_of(pool: &PgPool, day: Date) -> Result<Arc<Finder>> {
+    let snapshot = Arc::new(reference::read_snapshot(&mut *pool.acquire().await?, day).await?);
+    Ok(spawn_blocking(move || Arc::new(Finder::new(snapshot))).await?)
 }
 
 #[cfg(test)]
