@@ -118,7 +118,8 @@ impl From<FileReport> for DayFile {
             Outcome::Missing => ("missing", None, None),
             Outcome::Waiting => ("waiting", None, None),
         };
-        Self { what: of.what, file_name: of.file_name, outcome, lines, loaded, notes: of.notes }
+        let notes = [of.notes, of.changes].concat();
+        Self { what: of.what, file_name: of.file_name, outcome, lines, loaded, notes }
     }
 }
 

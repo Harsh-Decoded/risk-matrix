@@ -4,7 +4,8 @@
 mod made_up;
 
 use day_cycle::{
-    Automatic, Folders, Job, LoadError, Report, RunResult, Wish, ask, close_days, load_day, open_from_own, runs,
+    Automatic, Folders, Job, LoadError, Report, RunResult, Wish, ask, close_days, load_day, load_days, open_from_own,
+    runs,
 };
 use jiff::civil::{Date, date};
 use kernel::Segment::{NseCash, NseFo};
@@ -94,7 +95,7 @@ async fn before_a_split(db: &mut PgConnection) -> Files {
 }
 
 fn notes(report: &Report, what: &str) -> Vec<String> {
-    report.files.iter().filter(|f| f.what == what).flat_map(|f| f.notes.clone()).collect()
+    report.files.iter().filter(|f| f.what == what).flat_map(|f| [&f.notes[..], &f.changes].concat()).collect()
 }
 
 /// By client, with the quantity and the cost.
@@ -198,11 +199,16 @@ impl Page {
         Self { automatic: Automatic::new(folders), pool: pool.clone() }
     }
 
-    /// So many seconds after nine on Wednesday.
+    /// So many seconds after nine on Wednesday, for the opening of that day.
     async fn at(&mut self, seconds: i64) -> Option<Check> {
+        self.all_at(seconds).await.into_iter().find(|c| c.name == "Opening positions")
+    }
+
+    async fn all_at(&mut self, seconds: i64) -> Vec<Check> {
         let now = ist::at(WEDNESDAY, 9, 0) + jiff::SignedDuration::from_secs(seconds);
-        let checks = self.automatic.step(&mut self.pool.acquire().await.unwrap(), now).await.unwrap();
-        checks.into_iter().find(|c| c.name == "Opening positions")
+        let mut checks = self.automatic.step(&mut self.pool.acquire().await.unwrap(), now).await.unwrap();
+        checks.retain(|c| c.name.starts_with("Opening positions"));
+        checks
     }
 }
 
@@ -310,6 +316,26 @@ async fn r17_r18_the_status_page_says_who_opened_the_day_and_what_differs(pool: 
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r18_the_warning_stays_all_day_also_when_the_next_day_is_loaded(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = tuesday(&mut db).await;
+    let mut page = Page::new(&files, &pool);
+    ask(&mut db, WEDNESDAY, Wish::OpenFromOwn).await.unwrap();
+    assert_eq!(page.at(0).await.unwrap().state, State::Warning);
+
+    files.whole_day(THURSDAY, WEDNESDAY);
+    files.put(THURSDAY, "open_31122026.csv", "C1,ACME,EQ,,,,10,1050,,\nC2,GOLD,,31-12-2026,,,1,14900000,,\n");
+    let evening = 10 * 3600;
+    page.all_at(evening).await;
+    let lines = page.all_at(evening + 15).await;
+    let names: Vec<_> = lines.iter().map(|c| &c.name[..]).collect();
+    assert_eq!(names, ["Opening positions", "Opening positions of 31 Dec 2026"]);
+    assert!(lines[0].detail.starts_with("30 Dec 2026 was opened from our own closing positions"), "{lines:?}");
+    assert!(lines[1].detail.contains("the broker's file of 31 Dec 2026"), "{lines:?}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn r22_a_split_changes_quantities_and_prices_and_leaves_the_value(pool: PgPool) {
     let mut db = pool.acquire().await.unwrap();
     let files = before_a_split(&mut db).await;
@@ -330,6 +356,24 @@ async fn r22_a_split_changes_quantities_and_prices_and_leaves_the_value(pool: Pg
     let mut found: Vec<_> = opening(&mut db).await.into_iter().map(|(_, quantity, cost)| (quantity, cost)).collect();
     found.sort_by_key(|(quantity, _)| own.iter().position(|(q, _)| q == quantity));
     assert_eq!(found, own);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e3_a_fault_while_contracts_are_compared_loses_no_change(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = before_a_split(&mut db).await;
+    let fault = "CREATE FUNCTION fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'away'; END $$;
+                 CREATE TRIGGER fault BEFORE INSERT ON reference.contract_change EXECUTE FUNCTION fault()";
+    sqlx::raw_sql(fault).execute(&mut *db).await.unwrap();
+    let (layout, kept) = (Layout::read(OPENING).unwrap(), files.0.join("kept"));
+    let broken = load_day(&mut db, &files.places(&kept, Some(&layout)), WEDNESDAY, false).await;
+    assert!(matches!(broken, Err(LoadError::Database(_))), "{broken:?}");
+
+    sqlx::raw_sql("DROP TRIGGER fault ON reference.contract_change").execute(&mut *db).await.unwrap();
+    load(&mut db, &files, WEDNESDAY).await;
+    let changes = reference::changed_overnight(&mut db, (WEDNESDAY, WEDNESDAY)).await.unwrap();
+    assert_eq!(changes.len(), 4, "the future and three options");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -371,6 +415,24 @@ async fn e2_an_action_that_nobody_has_or_understands_is_named(pool: PgPool) {
     // the list comes later than the contracts
     list("ACME,Face Value Split From Rs 10 To Rs 5");
     let report = load(&mut db, &files, WEDNESDAY).await;
-    let said = notes(&report, "Company actions");
-    assert!(said.iter().any(|n| n.ends_with("100 are what 50 were")), "{said:?}");
+    let said = notes(&report, "NSE F&O contracts");
+    assert_eq!(said, ["ACME: a company action changed 4 contracts, 100 are what 50 were"]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_list_that_comes_while_two_days_are_loaded_counts_for_both(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = before_a_split(&mut db).await;
+    let list = |line: &str| files.list("cf-ca-equities.csv", &format!("SYMBOL,PURPOSE,EX-DATE\n{line},30-Dec-2026\n"));
+    list("OTHER,Dividend - Rs 2 Per Share");
+    load(&mut db, &files, WEDNESDAY).await;
+
+    list("ACME,Face Value Split From Rs 10 To Rs 5");
+    let (layout, kept) = (Layout::read(OPENING).unwrap(), files.0.join("kept"));
+    let places = files.places(&kept, Some(&layout));
+    load_days(&mut db, &places, &[TUESDAY, WEDNESDAY], false, ist::at(TUESDAY, 19, 0)).await.unwrap();
+    let stands = day_cycle::standing(&mut db, WEDNESDAY).await.unwrap().unwrap().report;
+    let said = notes(&stands, "NSE F&O contracts");
+    assert_eq!(said.last().unwrap(), "ACME: a company action changed 4 contracts, 100 are what 50 were", "{stands}");
 }

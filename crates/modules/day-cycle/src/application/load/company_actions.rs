@@ -24,7 +24,6 @@ impl Run<'_> {
             let stored = stored
                 .map(|matter| (list.items.len(), vec![format!("{matter} of them can change a price or a quantity")]));
             self.report.files.push(end(tx, self.day, list, stored).await?);
-            self.actions_are_new = true;
         }
         Ok(())
     }
@@ -47,14 +46,10 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Compares the contracts with those of the day before. What is found is said with the file that it comes from.
-    pub(super) async fn changed_contracts(
-        &mut self,
-        segment: Segment,
-        contracts_are_new: bool,
-    ) -> Result<(), LoadError> {
-        let has_shares = matches!(segment, Segment::NseFo | Segment::BseFo);
-        if !has_shares || !(contracts_are_new || self.actions_are_new) {
+    /// Compares the contracts with those of the day before. Every load does it, because a list of company actions can
+    /// decide it later, and because the load before can have broken off here.
+    pub(super) async fn changed_contracts(&mut self, segment: Segment) -> Result<(), LoadError> {
+        if !matches!(segment, Segment::NseFo | Segment::BseFo) {
             return Ok(());
         }
         let mut tx = self.db.begin().await?;
@@ -64,13 +59,13 @@ impl Run<'_> {
             Err(other) => return Err(LoadError::NotPossible(other.to_string())),
         };
         tx.commit().await?;
-        let notes: Vec<String> = found.iter().map(|share| describe(segment, share)).collect();
-        for note in &notes {
+        let changes: Vec<String> = found.shares.iter().map(|share| describe(segment, share)).collect();
+        for note in changes.iter().filter(|_| found.is_new) {
             tracing::info!(event = "contracts.changed", segment = segment.code(), day = %self.day, note, "contracts changed");
         }
-        let from = if contracts_are_new { Input::Contracts(segment) } else { Input::CompanyActions };
-        if let Some(file) = self.report.files.iter_mut().rfind(|f| f.what == from.label()) {
-            file.notes.extend(notes);
+        let of_contracts = Input::Contracts(segment).label();
+        if let Some(file) = self.report.files.iter_mut().rfind(|f| f.what == of_contracts) {
+            file.changes = changes;
         }
         Ok(())
     }

@@ -1,12 +1,12 @@
 //! What the status page says about the days: what is loaded, what is missing, and what waits to be closed.
 
-use jiff::Timestamp;
 use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp};
 use kernel::{Check, Segment, State, ist};
 use positions::{Closing, Comparison};
 use reference::{Calendar, DayState, in_words};
 
-use crate::domain::report::{Outcome, Report};
+use crate::domain::report::Report;
 
 /// By this time today's files are late: the exchanges open soon.
 const LATE: (i8, i8) = (8, 45);
@@ -18,6 +18,9 @@ const NEXT_YEAR_FROM: i8 = 15;
 const MOST: usize = 6;
 
 const OPENING: &str = "Opening positions";
+
+/// As long as a load by hand waits for its turn.
+const BUSY_AT_MOST: SignedDuration = SignedDuration::from_secs(120);
 
 /// How a day stood after its last load that changed something.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,9 +61,9 @@ fn files_of(name: String, standing: Option<&Standing>, late: bool) -> Check {
             if late { (State::Failed, "nothing is loaded") } else { (State::Waiting, "nothing is there yet") };
         return Check::new(name, state, detail);
     };
-    let lacks = report.lacks();
+    let (refused, misses) = (report.refused(), report.misses());
     let since = ist::from_utc(*since).strftime("%H:%M on %-d %b");
-    if lacks.is_empty() {
+    if refused.is_empty() && misses.is_empty() {
         let complete = format!("complete since {since}");
         // such as a file that is the same as the day before, because nobody has replaced it
         return match report.warnings.is_empty() {
@@ -68,19 +71,34 @@ fn files_of(name: String, standing: Option<&Standing>, late: bool) -> Check {
             false => Check::new(name, State::Warning, format!("{complete}; {}", short(&report.warnings, "; "))),
         };
     }
-    let refused = report.files.iter().any(|f| f.outcome == Outcome::Refused);
-    let state = match (late, refused) {
+    let state = match (late, !refused.is_empty()) {
         (true, _) if !report.is_good() => State::Failed,
         (true, _) | (false, true) => State::Warning,
         (false, false) => State::Waiting,
     };
     let what = if late { "missing" } else { "still to come" };
-    Check::new(name, state, format!("{what}: {}; last change at {since}", short(&lacks, "; ")))
+    // somebody has brought a refused file and has to hear of it, however much is missing
+    let mut parts = refused;
+    if !misses.is_empty() {
+        parts.push(format!("{what}: {}", short(&misses, "; ")));
+    }
+    Check::new(name, state, format!("{}; last change at {since}", parts.join("; ")))
 }
 
-/// What became of the days that ended, in the order in which they were looked at.
-pub fn closings(now: Timestamp, all: &[(Date, Segment, Closing)]) -> Check {
+/// Nobody can load or close while somebody else changes the days, which takes a moment and no more.
+pub fn busy(since: Timestamp, now: Timestamp) -> Option<Check> {
+    if now.duration_since(since) < BUSY_AT_MOST {
+        return None;
+    }
+    let since = ist::from_utc(since).strftime("%H:%M on %-d %b");
+    let detail = format!("somebody else has been changing them since {since}, so nothing is loaded or closed");
+    Some(Check::new("Changes of the days", State::Failed, detail))
+}
+
+/// What became of the days that ended, in the order in which they were looked at. `None` until somebody has looked.
+pub fn closings(now: Timestamp, all: Option<&[(Date, Segment, Closing)]>) -> Check {
     const NAME: &str = "Days to close";
+    let Some(all) = all else { return Check::new(NAME, State::Waiting, "nobody has looked at them yet") };
     let today = ist::from_utc(now).date();
     let mut worst = State::Ok;
     let mut waiting: Vec<(Date, Closing, Vec<&str>)> = Vec::new();
@@ -111,6 +129,11 @@ pub fn closings(now: Timestamp, all: &[(Date, Segment, Closing)]) -> Check {
     };
     let waiting: Vec<String> = waiting.into_iter().map(one).collect();
     Check::new(NAME, worst, short(&waiting, "; "))
+}
+
+/// What a line about the opening of `day` is called.
+pub fn opening_name(day: Date, today: Date) -> String {
+    if day == today { OPENING.into() } else { format!("{OPENING} of {}", in_words(day)) }
 }
 
 /// Our own count opened the day. `clients` are those who would open with something else by now.
@@ -189,7 +212,7 @@ mod tests {
 
     use super::*;
     use crate::domain::input::Input;
-    use crate::domain::report::{FileReport, SegmentReport};
+    use crate::domain::report::{FileReport, Outcome, SegmentReport};
 
     const TUESDAY: Date = date(2026, 12, 29);
 
@@ -239,7 +262,23 @@ mod tests {
         let file = FileReport::new(Input::Funds, Some("funds.csv"), Outcome::Refused, vec!["it is empty".into()]);
         let check = one(ist::at(TUESDAY, 16, 0), date(2026, 12, 30), standing(DayState::Ready, &[], vec![file]));
         assert_eq!((check.name.as_str(), check.state), ("Files of 30 Dec 2026", State::Warning));
-        assert!(check.detail.contains("Funds refused: it is empty"), "{}", check.detail);
+        let text = "Funds refused: it is empty (funds.csv); last change at 08:12 on 29 Dec";
+        assert_eq!(check.detail, text);
+    }
+
+    #[test]
+    fn e2_a_refused_file_is_named_before_all_that_is_missing() {
+        let missing = FileReport::new(Input::BanList, None, Outcome::Missing, vec![]);
+        let refused = |name: &str| FileReport::new(Input::Funds, Some(name), Outcome::Refused, vec!["no".into()]);
+        let mut report = standing(DayState::NotReady, &[], vec![missing]).unwrap().report;
+        let segment =
+            |segment| SegmentReport { segment, state: DayState::NotReady, notes: vec!["x".into(), "y".into()] };
+        report.segments = Segment::ALL.map(segment).into();
+        report.files.extend(["1", "2", "3", "4", "5", "6", "7"].map(refused));
+        let late = files_of("x".into(), Some(&Standing { report, since: ist::at(TUESDAY, 8, 12) }), true);
+        let all = ["1", "2", "3", "4", "5", "6", "7"].map(|name| format!("Funds refused: no ({name})")).join("; ");
+        assert!(late.detail.starts_with(&format!("{all}; missing: NSE cash: x; ")), "{}", late.detail);
+        assert!(late.detail.ends_with("; and 7 more; last change at 08:12 on 29 Dec"), "{}", late.detail);
     }
 
     #[test]
@@ -279,23 +318,23 @@ mod tests {
             (monday, Segment::Mcx, Closing::WaitsForPrices),
             (TUESDAY, Segment::NseFo, Closing::WaitsForPrices),
         ];
-        assert_eq!(closings(ist::at(monday, 23, 0), &all).state, State::Ok, "the evening of the day itself");
-        assert_eq!(closings(ist::at(TUESDAY, 1, 0), &all).state, State::Waiting);
-        let late = closings(ist::at(TUESDAY, 9, 0), &all);
+        assert_eq!(closings(ist::at(monday, 23, 0), Some(&all)).state, State::Ok, "the evening of the day itself");
+        assert_eq!(closings(ist::at(TUESDAY, 1, 0), Some(&all)).state, State::Waiting);
+        let late = closings(ist::at(TUESDAY, 9, 0), Some(&all));
         assert_eq!(late.state, State::Warning);
         assert_eq!(late.detail, "MCX of 28 Dec 2026 waits for its closing prices");
-        assert_eq!(closings(ist::at(TUESDAY, 9, 0), &all[..1]).state, State::Ok);
+        assert_eq!(closings(ist::at(TUESDAY, 9, 0), Some(&all[..1])).state, State::Ok);
     }
 
     #[test]
     fn r14_a_segment_that_was_never_loaded_is_named_and_those_of_one_day_together() {
         let never = |segment| (TUESDAY, segment, Closing::NeverLoaded);
         let all = [never(Segment::NseCash), never(Segment::NseFo), (TUESDAY, Segment::Mcx, Closing::WaitsForPrices)];
-        let check = closings(ist::at(date(2026, 12, 30), 9, 0), &all);
+        let check = closings(ist::at(date(2026, 12, 30), 9, 0), Some(&all));
         let text =
             "NSE cash, NSE F&O of 29 Dec 2026 were never loaded; MCX of 29 Dec 2026 waits for its closing prices";
         assert_eq!((check.state, &check.detail[..]), (State::Warning, text));
-        let one = closings(ist::at(date(2026, 12, 30), 9, 0), &all[..1]);
+        let one = closings(ist::at(date(2026, 12, 30), 9, 0), Some(&all[..1]));
         assert_eq!(one.detail, "NSE cash of 29 Dec 2026 was never loaded");
     }
 

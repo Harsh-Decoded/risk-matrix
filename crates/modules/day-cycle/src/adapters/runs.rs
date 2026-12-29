@@ -37,6 +37,13 @@ pub async fn add(db: &mut PgConnection, run: &Run) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Enters a run that failed, and writes it to the log.
+pub async fn add_failure(db: &mut PgConnection, job: Job, day: Option<Date>, problem: &str) -> Result<(), sqlx::Error> {
+    tracing::error!(event = "day_job.failed", job = job.code(), problem, "a job of the day cycle failed");
+    let at = Timestamp::now();
+    add(db, &Run { job, day, started: at, ended: at, result: RunResult::Failed, summary: problem.into() }).await
+}
+
 /// The columns of a `RunRow`.
 macro_rules! run_row {
     () => {
@@ -192,16 +199,24 @@ pub async fn requests(db: &mut PgConnection, most: i64) -> Result<Vec<Request>, 
     rows.into_iter().map(request).collect()
 }
 
-/// The oldest request that is not done. One that a stop interrupted is taken again.
-pub async fn take_request(db: &mut PgConnection) -> Result<Option<Request>, sqlx::Error> {
+/// The oldest request that is not done. One that a stop interrupted comes again.
+pub async fn next_request(db: &mut PgConnection) -> Result<Option<Request>, sqlx::Error> {
     let row: Option<RequestRow> = sqlx::query_as(concat!(
-        "UPDATE day_cycle.request SET started_at = now(), updated_at = now()
-         WHERE id = (SELECT min(id) FROM day_cycle.request WHERE ended_at IS NULL) RETURNING ",
-        request_row!()
+        "SELECT ",
+        request_row!(),
+        " FROM day_cycle.request WHERE ended_at IS NULL ORDER BY id LIMIT 1"
     ))
     .fetch_optional(db)
     .await?;
     row.map(request).transpose()
+}
+
+pub async fn start_request(db: &mut PgConnection, id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE day_cycle.request SET started_at = now(), updated_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 pub async fn answer_request(db: &mut PgConnection, id: i64, answer: &str) -> Result<(), sqlx::Error> {

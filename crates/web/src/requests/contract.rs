@@ -602,7 +602,7 @@ fn day_samples(out: &mut Samples) {
     let notes = || vec!["its contracts are missing".to_string()];
     let segment = |state| SegmentReport { segment: Segment::NseFo, state, notes: notes() };
     let states = [DayState::Closed, DayState::NotReady, DayState::ReadyWithGaps, DayState::Ready];
-    let file = |outcome| FileReport { what: "Funds".into(), file_name: None, outcome, notes: vec![] };
+    let file = |outcome| FileReport { what: "Funds".into(), file_name: None, outcome, notes: vec![], changes: vec![] };
     let outcomes = [Outcome::Unchanged, Outcome::Refused, Outcome::Missing, Outcome::Waiting];
     let loaded = FileReport { file_name: Some("one.csv".into()), ..file(Outcome::Loaded { lines: 5, loaded: 4 }) };
     let report = Report {

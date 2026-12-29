@@ -45,7 +45,7 @@ async fn load(pool: &PgPool, day: Date, share: ContractLine, others: &[ContractL
     let mut tx = pool.begin().await.unwrap();
     store_contracts(&mut tx, NseCash, day, &[share]).await.unwrap();
     store_contracts(&mut tx, NseFo, day, others).await.unwrap();
-    let found = store_contract_changes(&mut tx, NseFo, day).await.unwrap();
+    let found = store_contract_changes(&mut tx, NseFo, day).await.unwrap().shares;
     finish_day(&mut tx, day, &[(NseCash, DayState::Ready), (NseFo, DayState::Ready)]).await.unwrap();
     tx.commit().await.unwrap();
     found

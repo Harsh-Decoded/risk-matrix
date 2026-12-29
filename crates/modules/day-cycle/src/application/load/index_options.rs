@@ -1,11 +1,13 @@
 //! How large positions in the options of an index may be, and the volatilities that they are counted with.
 
 use jiff::civil::Date;
+use kernel::Segment;
 use limits::index_files;
 use sqlx::Connection;
 
 use super::{LoadError, Run, end, newest};
 use crate::adapters::folder::FoundFile;
+use crate::adapters::journal;
 use crate::domain::input::Input;
 
 impl Run<'_> {
@@ -36,7 +38,8 @@ impl Run<'_> {
         let input = Input::Volatility;
         let Some(file) = self.choose(input, previous, files, used) else { return Ok(()) };
         // an index that only today's contracts have named can be in it too
-        if let Some(mut list) = self.prepare(input, file, self.contracts_are_new, index_files::volatility).await? {
+        let again = journal::contracts_came_after(self.db, input, self.day, &Segment::ALL).await?;
+        if let Some(mut list) = self.prepare(input, file, again, index_files::volatility).await? {
             let mut tx = self.db.begin().await?;
             let indices = reference::index_symbols(&mut tx).await?;
             list.items.retain(|(symbol, _)| indices.contains(symbol));

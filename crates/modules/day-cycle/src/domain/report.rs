@@ -31,11 +31,15 @@ pub struct FileReport {
     pub file_name: Option<String>,
     pub outcome: Outcome,
     pub notes: Vec<String>,
+    /// Of a file with contracts: what company actions made of those of the day before. Unlike the notes, every load finds
+    /// this out anew.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<String>,
 }
 
 impl FileReport {
     pub fn new(input: Input, file_name: Option<&str>, outcome: Outcome, notes: Vec<String>) -> Self {
-        Self { what: input.label(), file_name: file_name.map(Into::into), outcome, notes }
+        Self { what: input.label(), file_name: file_name.map(Into::into), outcome, notes, changes: Vec::new() }
     }
 }
 
@@ -118,7 +122,7 @@ impl Report {
                 let of_it = format!("{}: ", before.what);
                 let warnings = earlier.iter().flat_map(|e| &e.warnings).filter(|w| w.starts_with(&of_it));
                 self.warnings.extend(warnings.cloned());
-                *file = before;
+                *file = FileReport { changes: std::mem::take(&mut file.changes), ..before };
             }
         }
         self
@@ -126,22 +130,28 @@ impl Report {
 
     /// What the day still misses, for somebody who has to see to it. Empty when nothing does.
     pub fn lacks(&self) -> Vec<String> {
+        [self.refused(), self.misses()].concat()
+    }
+
+    /// The files that are there and cannot be used.
+    pub fn refused(&self) -> Vec<String> {
+        let refused = self.files.iter().filter(|f| f.outcome == Outcome::Refused);
+        let name = |f: &FileReport| f.file_name.as_ref().map(|name| format!(" ({name})")).unwrap_or_default();
+        refused.map(|f| format!("{} refused: {}{}", f.what, f.notes.join("; "), name(f))).collect()
+    }
+
+    /// What nobody has brought yet.
+    pub fn misses(&self) -> Vec<String> {
         let open = self.segments.iter().filter(|s| s.state != DayState::Closed);
         let mut out: Vec<String> =
             open.flat_map(|s| s.notes.iter().map(move |note| format!("{}: {note}", s.segment.label()))).collect();
-        let files = |wanted: Outcome| {
-            let mine = self.files.iter().filter(move |f| f.outcome == wanted);
-            // the segments name these themselves
-            mine.filter(|f| {
-                !["contracts", "closing prices", "index closing values"].iter().any(|w| f.what.ends_with(w))
-            })
-        };
-        let missing: Vec<&str> = files(Outcome::Missing).map(|f| f.what.as_str()).collect();
+        let missing = self.files.iter().filter(|f| f.outcome == Outcome::Missing).map(|f| f.what.as_str());
+        // the segments name these themselves
+        let is_named = |what: &str| ["contracts", "closing prices", "index closing values"].map(|w| what.ends_with(w));
+        let missing: Vec<&str> = missing.filter(|what| !is_named(what).contains(&true)).collect();
         if !missing.is_empty() {
             out.push(format!("no file for: {}", missing.join(", ")));
         }
-        let refused = self.files.iter().filter(|f| f.outcome == Outcome::Refused);
-        out.extend(refused.map(|f| format!("{} refused: {}", f.what, f.notes.join("; "))));
         out
     }
 
@@ -221,7 +231,7 @@ impl fmt::Display for Report {
                 write!(f, " ({name})")?;
             }
             writeln!(f)?;
-            for note in &file.notes {
+            for note in file.notes.iter().chain(&file.changes) {
                 writeln!(f, "      {note}")?;
             }
         }
@@ -271,6 +281,7 @@ mod tests {
         assert!(!report(DayState::NotReady, Outcome::Unchanged).is_good());
         assert!(!report(DayState::Ready, Outcome::Refused).is_good());
     }
+
     fn report(files: Vec<FileReport>, state: DayState, notes: &[&str]) -> Report {
         let notes = notes.iter().map(|n| n.to_string()).collect();
         let segments = vec![SegmentReport { segment: Segment::NseFo, state, notes }];
@@ -332,9 +343,9 @@ mod tests {
         ];
         let report = report(files, DayState::NotReady, &["its contracts are missing"]);
         let expected = [
+            "Funds refused: no line of it can be used (funds.csv)",
             "NSE F&O: its contracts are missing",
             "no file for: Opening positions, Stocks in the ban period",
-            "Funds refused: no line of it can be used",
         ];
         assert_eq!(report.lacks(), expected);
         assert_eq!(report.in_one_line(), "refused: Funds; not ready: NSE F&O");

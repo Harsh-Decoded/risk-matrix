@@ -18,7 +18,7 @@ use crate::application::closing::{SegmentClosing, close_days};
 use crate::application::load::{LoadError, Places, load_days};
 use crate::application::own_opening::{open_from_own, out_of_date};
 use crate::domain::plan::{Settling, days_to_load, days_to_look_back, is_time_to_clean_up};
-use crate::domain::run::{Job, Run, RunResult, Wish};
+use crate::domain::run::{Job, Request, Wish};
 use crate::domain::{backup, outlook};
 
 /// After a fault, such as a database that is away.
@@ -38,10 +38,12 @@ struct Scene {
     standing: [Marks; 2],
     of_days: Vec<DayMarks>,
     settings: Marks,
+    /// How many there are. Whoever is entered on a page may stand in a file of funds that is loaded already.
+    clients: i64,
 }
 
 impl Scene {
-    fn look(folders: &Folders, calendar: &Calendar, days: &[Date]) -> io::Result<Self> {
+    fn look(folders: &Folders, calendar: &Calendar, days: &[Date], clients: i64) -> io::Result<Self> {
         let trading = |day: &Date| Segment::ALL.into_iter().filter(|s| calendar.closed(*s, *day).is_none()).collect();
         let settings = &folders.opening;
         let name = settings.file_name().unwrap_or_default().to_string_lossy();
@@ -49,9 +51,10 @@ impl Scene {
         beside.retain(|(file, ..)| *file == name);
         Ok(Self {
             days: days.iter().map(|day| (*day, trading(day))).collect(),
-            standing: [marks(&folders.days)?, marks(&folders.downloads)?],
+            standing: folders.standing()?,
             of_days: days.iter().map(|day| folders.of_day(*day)).collect::<io::Result<_>>()?,
             settings: beside,
+            clients,
         })
     }
 }
@@ -81,6 +84,10 @@ pub struct Folders {
 }
 
 impl Folders {
+    fn standing(&self) -> io::Result<[Marks; 2]> {
+        Ok([marks(&self.days)?, marks(&self.downloads)?])
+    }
+
     fn of_day(&self, day: Date) -> io::Result<DayMarks> {
         let name = day.to_string();
         Ok([marks(&self.days.join(&name))?, marks(&self.downloads.join(&name))?])
@@ -97,12 +104,17 @@ pub struct Automatic {
     ended: Settling<Vec<(Date, DayMarks)>>,
     /// What each day was loaded from the last time.
     loaded_from: BTreeMap<Date, DayMarks>,
+    /// The number of a request for a load, with the standing lists and the files of its day.
+    asked: Settling<(i64, [Marks; 2], DayMarks)>,
+    /// Since when somebody else has been changing the days.
+    busy_since: Option<Timestamp>,
     closed_at: Option<Timestamp>,
-    closings: Vec<SegmentClosing>,
+    /// `None` until the days that ended were looked at.
+    closings: Option<Vec<SegmentClosing>>,
     cleaned: Option<Date>,
-    /// What the status page says about the opening of a day, with the number of the opening and the version of the data.
-    /// Working it out reads the whole day before.
-    opening: Option<(Date, (i64, i64), Check)>,
+    /// What the status page says about the opening of each day, with the number of the opening and the version of the
+    /// data. Working it out reads the whole day before.
+    openings: BTreeMap<Date, ((i64, i64), Check)>,
     /// Of the last try of each job, for as long as it has not gone well since.
     problems: Vec<(Job, String)>,
 }
@@ -116,10 +128,12 @@ impl Automatic {
             not_before: None,
             ended: Settling::default(),
             loaded_from: BTreeMap::new(),
+            asked: Settling::default(),
+            busy_since: None,
             closed_at: None,
-            closings: Vec::new(),
+            closings: None,
             cleaned: None,
-            opening: None,
+            openings: BTreeMap::new(),
             problems: Vec::new(),
         }
     }
@@ -130,7 +144,8 @@ impl Automatic {
         let calendar = reference::calendar(db).await?;
         let days = days_to_load(&calendar, now);
         let mut checks = Vec::new();
-        let result = match Scene::look(&self.folders, &calendar, &days) {
+        let clients = reference::client_count(db).await?;
+        let result = match Scene::look(&self.folders, &calendar, &days, clients) {
             Ok(scene) => Ok(self.load_when_new(db, now, scene).await?),
             Err(e) => Err(e),
         };
@@ -160,9 +175,11 @@ impl Automatic {
         let files = outlook::files(&calendar, now, &standing);
         let is_new = reference::newest_day(db, today).await?.is_none();
         checks.extend(if is_new { outlook::before_the_first_day(files) } else { files });
-        checks.extend(self.opening(db, &calendar, &days).await?);
-        let closings: Vec<_> = self.closings.iter().map(|c| (c.day, c.segment, c.closing)).collect();
-        checks.push(outlook::closings(now, &closings));
+        checks.extend(self.openings(db, &calendar, &days, today).await?);
+        let closings: Option<Vec<_>> =
+            self.closings.as_ref().map(|all| all.iter().map(|c| (c.day, c.segment, c.closing)).collect());
+        checks.push(outlook::closings(now, closings.as_deref()));
+        checks.extend(self.busy_since.and_then(|since| outlook::busy(since, now)));
         checks.push(outlook::holidays(&calendar, now));
         let copies = runs::newest(db, Job::Backup).await?;
         checks.push(backup::copies(now, &copies, runs::changes_follow(db).await?));
@@ -176,21 +193,50 @@ impl Automatic {
 
     /// Does what a person asked for on a page.
     async fn answer(&mut self, db: &mut PgConnection, now: Timestamp) -> Result<(), sqlx::Error> {
-        let Some(request) = runs::take_request(db).await? else { return Ok(()) };
+        let Some(request) = runs::next_request(db).await? else { return Ok(()) };
+        let is_load = request.wish != Wish::OpenFromOwn;
+        if is_load && self.is_being_written(now, &request) {
+            return Ok(());
+        }
+        runs::start_request(db, request.id).await?;
         let result = match request.wish {
             Wish::Load => self.load(db, &[request.day], false, now).await,
             Wish::LoadDoubtful => self.load(db, &[request.day], true, now).await,
             Wish::OpenFromOwn => open_from_own(db, request.day).await,
         };
+        if self.is_busy(now, &result) {
+            // the next step does it
+            return Ok(());
+        }
         let answer = match result {
             Ok(summary) => summary,
             Err(LoadError::Database(e)) => return Err(e),
-            // taken again by the next step
-            Err(LoadError::Busy) => return Ok(()),
-            Err(problem) => format!("it was not possible: {problem}"),
+            Err(problem) => {
+                if is_load {
+                    runs::add_failure(db, Job::Load, Some(request.day), &problem.to_string()).await?;
+                }
+                format!("it was not possible: {problem}")
+            }
         };
         runs::answer_request(db, request.id, &answer).await?;
         self.close(db, now).await
+    }
+
+    /// Whether the files that a person wants to have loaded are still changing.
+    fn is_being_written(&mut self, now: Timestamp, request: &Request) -> bool {
+        let standing = self.folders.standing();
+        match standing.and_then(|standing| Ok((request.id, standing, self.folders.of_day(request.day)?))) {
+            Ok(found) => self.asked.look(now, found).is_none(),
+            // the load says what is wrong with the folder
+            Err(_) => false,
+        }
+    }
+
+    /// Whether somebody else is changing the days at this moment.
+    fn is_busy<T>(&mut self, now: Timestamp, result: &Result<T, LoadError>) -> bool {
+        let is_busy = matches!(result, Err(LoadError::Busy));
+        self.busy_since = if is_busy { self.busy_since.or(Some(now)) } else { None };
+        is_busy
     }
 
     async fn load(
@@ -216,7 +262,7 @@ impl Automatic {
         let days: Vec<Date> = scene.days.iter().map(|(day, _)| *day).collect();
         let result = self.load(db, &days, false, now).await;
         self.not_before = Some(now + TRY_AGAIN_AFTER);
-        if let Err(LoadError::Busy) = result {
+        if self.is_busy(now, &result) {
             return Ok(());
         }
         if self.note(db, Job::Load, days.first().copied(), result.as_ref().err()).await? {
@@ -249,7 +295,7 @@ impl Automatic {
             }
             if runs::standing(db, day).await?.is_some() {
                 let result = self.load(db, &[day], false, now).await;
-                let is_busy = matches!(result, Err(LoadError::Busy));
+                let is_busy = self.is_busy(now, &result);
                 if is_busy || !self.note(db, Job::Load, Some(day), result.as_ref().err()).await? {
                     self.not_before = Some(now + TRY_AGAIN_AFTER);
                     continue;
@@ -264,33 +310,33 @@ impl Automatic {
     async fn close(&mut self, db: &mut PgConnection, now: Timestamp) -> Result<(), sqlx::Error> {
         self.closed_at = Some(now);
         let result = close_days(db, ist::from_utc(now).date()).await;
-        if let Err(LoadError::Busy) = result {
+        if self.is_busy(now, &result) {
             return Ok(());
         }
         self.note(db, Job::Close, None, result.as_ref().err()).await?;
         if let Ok(closings) = result {
             if closings.iter().any(|c| matches!(c.closing, Closing::Done { .. })) {
-                self.opening = None;
+                self.openings.clear();
             }
-            self.closings = closings;
+            self.closings = Some(closings);
         }
         Ok(())
     }
 
-    /// About the newest of `days` that something has opened.
-    async fn opening(
+    /// About each of `days` that something has opened.
+    async fn openings(
         &mut self,
         db: &mut PgConnection,
         calendar: &Calendar,
         days: &[Date],
-    ) -> Result<Option<Check>, sqlx::Error> {
+        today: Date,
+    ) -> Result<Vec<Check>, sqlx::Error> {
         let data = reference::data_version(db).await?;
-        for day in days.iter().rev() {
+        self.openings.retain(|day, _| days.contains(day));
+        for day in days {
             let Some(load) = positions::opening_load(db, *day).await? else { continue };
-            if let Some((of, made_from, check)) = &self.opening
-                && (of, *made_from) == (day, (load, data))
-            {
-                return Ok(Some(check.clone()));
+            if self.openings.get(day).is_some_and(|(made_from, _)| *made_from == (load, data)) {
+                continue;
             }
             let Some(by) = positions::opened_by(db, *day).await? else { continue };
             let before = positions::before(db, calendar, *day).await?;
@@ -301,10 +347,13 @@ impl Automatic {
                     outlook::brokers_opening(*day, seen.as_ref(), &before.open)
                 }
             };
-            self.opening = Some((*day, (load, data), check.clone()));
-            return Ok(Some(check));
+            self.openings.insert(*day, ((load, data), check));
         }
-        Ok(None)
+        let named = |(day, (_, check)): (&Date, &(_, Check))| Check {
+            name: outlook::opening_name(*day, today),
+            ..check.clone()
+        };
+        Ok(self.openings.iter().map(named).collect())
     }
 
     /// Whether a job went well. A new fault gets an entry among the runs, and the same one again does not.
@@ -321,10 +370,7 @@ impl Automatic {
         let is_new = before.as_ref() != Some(&problem);
         self.problems.push((job, problem.clone()));
         if is_new {
-            tracing::error!(event = "day_job.failed", job = job.code(), problem, "a job of the day cycle failed");
-            let at = Timestamp::now();
-            runs::add(db, &Run { job, day, started: at, ended: at, result: RunResult::Failed, summary: problem })
-                .await?;
+            runs::add_failure(db, job, day, &problem).await?;
         }
         Ok(false)
     }

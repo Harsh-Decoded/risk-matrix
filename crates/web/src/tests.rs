@@ -945,8 +945,13 @@ async fn e2_a_special_session_is_one_line_for_its_segments_and_changes_as_it_was
     };
     let line = |segments: &str, close: &str| json!({ "date": "2999-11-08", "segments": segments, "open": "18:00", "close": close, "occasion": "Diwali" });
     let (first, later) = (line("NSECM NSEFO", "19:00"), line("NSECM NSEFO MCX", "19:30"));
+    let version = async || reference::data_version(&mut db.acquire().await.unwrap()).await.unwrap();
+    let before = version().await;
     assert_eq!(change(&Value::Null, &first).await.status, StatusCode::OK);
+    let entered = version().await;
+    assert!(entered > before, "the other programs have to read the hours again");
     let taken = change(&Value::Null, &line("NSEFO", "20:00")).await.json();
+    assert_eq!(version().await, entered, "nothing was changed");
     assert_eq!(taken["message"], "NSE F&O has a special session on this day already. Change that one.");
     assert_eq!(change(&first, &later).await.status, StatusCode::OK);
     assert_eq!(change(&first, &Value::Null).await.code(), "changed_meanwhile");

@@ -14,16 +14,16 @@ mod prices;
 mod search;
 mod snapshot;
 
-pub use clients::{ClientsStored, read_accounts, read_clients, store_clients};
+pub use clients::{ClientsStored, client_count, read_accounts, read_clients, store_clients};
 pub use company_actions::{ActionOf, company_actions, company_actions_reach, store_company_actions};
 pub use contract_changes::{
-    Changed, Overnight, changed_overnight, contract_changes, read_changed, store_contract_changes,
+    Changed, ChangesStored, Overnight, changed_overnight, contract_changes, read_changed, store_contract_changes,
 };
 pub use contracts::{ContractsStored, index_symbols, store_contracts};
 pub use days::{
     calendar, change_special_sessions, close_day, data_version, days_with_contracts, finish_day, has_contracts,
-    newest_day, raise_data_version, remove_special_session, save_special_session, special_sessions, states_of,
-    store_holidays, store_special_sessions,
+    is_untold, newest_day, raise_data_version, remove_special_session, save_special_session, special_sessions,
+    states_of, store_holidays, store_special_sessions, tell_later,
 };
 pub use funds::{change_ad_hoc_funds, funds_version, read_ad_hoc_funds, read_funds, set_ad_hoc_funds, store_funds};
 pub use names::{
