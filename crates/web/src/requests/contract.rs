@@ -17,7 +17,10 @@ use rust_decimal::dec;
 use serde::Serialize;
 use serde_json::json;
 
-use super::{alerts, audit, clients, funds, health, order_systems, saved, session, trades, users};
+use super::{
+    alerts, audit, calendar, client_list, clients, contracts, funds, health, order_systems, saved, session, trades,
+    users,
+};
 use crate::live::Message;
 use crate::problem::ProblemBody;
 
@@ -93,6 +96,7 @@ fn samples() -> String {
     out.add("ClientNames", clients::ClientNames { clients: vec![named] });
     let account = clients::ClientName { code: "B01".into(), name: "An account".into() };
     out.add("BrokerAccountNames", clients::BrokerAccountNames { accounts: vec![account] });
+    client_list_samples(&mut out);
     let line = [("client", "C001"), ("segment", "NSEFO"), ("loss_percent", "5"), ("warn_percent", "80")];
     let line = line.map(|(field, text)| (field.to_string(), text.to_string())).into();
     out.add("Limits", super::limits::Limits { lines: vec![line] });
@@ -119,6 +123,7 @@ fn samples() -> String {
         after: Some(json!({ "role": "Operations" })),
         trace_id: Some("0af7".into()),
     };
+    exchange_samples(&mut out);
     out.add("AuditEntries", audit::Entries { entries: vec![entry.into()], has_more: false });
     let action = audit::ActionChoice { code: "user.added".into(), name: "User added".into() };
     out.add("AuditChoices", audit::AuditChoices { users: vec!["first.user".into()], actions: vec![action] });
@@ -345,6 +350,46 @@ fn live_messages() -> Vec<Message> {
     ]
 }
 
+fn client_list_samples(out: &mut Samples) {
+    let client = |pan: Option<&str>, account: Option<&str>| client_list::ClientFields {
+        code: "C001".into(),
+        name: "A client".into(),
+        status: "open".into(),
+        pan: pan.map(String::from),
+        broker_account: account.map(String::from),
+        trade_ids: "T1 MCX:T2".into(),
+    };
+    let account = client_list::AccountFields {
+        code: "B01".into(),
+        name: "An account".into(),
+        pan: "…234F".into(),
+        cross_margin: true,
+    };
+    let clients = vec![client(Some("…234F"), None), client(None, Some("B01"))];
+    out.add("ClientList", client_list::ClientList { clients, accounts: vec![account] });
+    let refused = client_list::RefusedLines { reason: "The PAN is not valid.".into(), lines: 2, first_line: 3 };
+    out.add(
+        "ListResult",
+        client_list::ListResult {
+            new: vec!["C001".into()],
+            changed: vec!["C002".into()],
+            unchanged: 3,
+            not_listed: 4,
+            refused: vec![refused],
+            problems: vec!["Text.".into()],
+        },
+    );
+    let unknown = |last_trade_at| client_list::Unknown {
+        id: "T9".into(),
+        segments: ["NSEFO"].into(),
+        trades: 2,
+        last_trade_at,
+        sources: ["One".to_string()].into(),
+        positions: 1,
+    };
+    out.add("UnknownTraders", client_list::UnknownTraders { unknown: vec![unknown(Some(AT)), unknown(None)] });
+}
+
 /// Names that the screens show and the server uses too: they stand in one place, here.
 fn words() -> String {
     let segments: Vec<_> = Segment::ALL.iter().map(|s| json!({ "code": s.code(), "name": s.label() })).collect();
@@ -383,4 +428,51 @@ fn the_contract_with_the_screens_is_up_to_date() {
         let found = std::fs::read_to_string(&path).unwrap_or_default();
         assert!(found == wanted, "{file} is old: run UPDATE_CONTRACT=1 cargo test -p web contract");
     }
+}
+
+fn exchange_samples(out: &mut Samples) {
+    let segments = vec![contracts::SegmentContracts { segment: "NSEFO", contracts: 2 }];
+    let loaded = contracts::ContractDay { days: vec![DAY], day: Some(DAY), segments };
+    out.add("ContractDay", loaded);
+    let share = contracts::ContractFields {
+        id: 1,
+        segment: "NSECM",
+        contract: "ONE EQ".into(),
+        kind: "Share",
+        symbol: "ONE".into(),
+        series: Some("EQ".into()),
+        underlying: "ONE".into(),
+        isin: Some("INE000A01010".into()),
+        name: Some("A company".into()),
+        token: 7,
+        expiry: None,
+        strike: None,
+        side: None,
+        lot_size: 1,
+        multiplier: "1".into(),
+        tick_size: Some("0.05".into()),
+        close: Some("100.5".into()),
+        settlement: None,
+        open_interest: None,
+    };
+    let call = contracts::ContractFields {
+        id: 2,
+        segment: "NSEFO",
+        contract: "ONE 29 Dec 2026 100 call".into(),
+        kind: "Option",
+        series: None,
+        isin: None,
+        name: None,
+        expiry: Some(DAY),
+        strike: Some("100".into()),
+        side: Some("Call"),
+        tick_size: None,
+        close: None,
+        settlement: Some("2.5".into()),
+        open_interest: Some(1000),
+        ..share.clone()
+    };
+    out.add("Contracts", contracts::Contracts { found: 2, contracts: vec![share, call] });
+    let holiday = |closure| calendar::Holiday { date: DAY, segment: "MCX", occasion: "A holiday".into(), closure };
+    out.add("Calendar", calendar::Calendar { holidays: ["full", "morning", "evening"].map(holiday).into() });
 }

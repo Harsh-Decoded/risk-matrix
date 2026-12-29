@@ -50,7 +50,7 @@ export function UsersPage() {
           schema={schema}
           data={rows}
           rowKey={rowKey}
-          loading={users.isPending}
+          loading={!users.data}
           defaultDensity="normal"
           footer={false}
           onRowClick={edit}

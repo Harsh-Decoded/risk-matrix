@@ -523,3 +523,131 @@ async fn e1_without_the_database_the_reason_is_plain(db: PgPool) {
     let reply = boss.get("/api/audit").await;
     assert_eq!((reply.status, reply.code().as_str()), (StatusCode::SERVICE_UNAVAILABLE, "no_database"));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a4_a_client_is_changed_as_it_was_seen_and_its_pan_stays_hidden(db: PgPool) {
+    let office = Office::new(db.clone()).await;
+    let desk = office.with_role(Role::Operations).await;
+    let save = async |path: &str, was: Value, now: Value| {
+        desk.ask(Method::PUT, path, Some(json!({ "was": was, "now": now }))).await
+    };
+    let (path, none) = ("/api/clients", Value::Null);
+    let new = json!({ "code": "c1", "name": "First", "status": "open", "pan": "abcde1234f", "broker_account": null,
+        "trade_ids": "t1, mcx:T2" });
+    assert_eq!(save(path, none.clone(), new.clone()).await.status, StatusCode::OK);
+    let first = async || desk.get(path).await.json()["clients"][0].clone();
+    let seen = first().await;
+    let expected = json!({ "code": "C1", "name": "First", "status": "open", "pan": "…234F", "broker_account": null,
+        "trade_ids": "T1 MCX:T2" });
+    assert_eq!(seen, expected);
+    assert_eq!(save(path, none.clone(), new).await.json()["field"], "code", "the code is taken");
+
+    let mut named = seen.clone();
+    named["name"] = json!("Another name");
+    assert_eq!(save(path, seen.clone(), named.clone()).await.status, StatusCode::OK);
+    let pan: String = sqlx::query_scalar("SELECT pan FROM reference.client").fetch_one(&db).await.unwrap();
+    assert_eq!(pan, "ABCDE1234F", "nobody typed another one");
+    assert_eq!(save(path, seen, named.clone()).await.code(), "changed_meanwhile");
+    for (field, text) in [("code", "C2"), ("name", " "), ("status", "new"), ("pan", "234F"), ("trade_ids", "XYZ:T1")] {
+        let mut wrong = named.clone();
+        wrong[field] = json!(text);
+        assert_eq!(save(path, named.clone(), wrong).await.json()["field"], field);
+    }
+    let mut under = named.clone();
+    (under["pan"], under["broker_account"]) = (none.clone(), json!("B1"));
+    let refused = save(path, named.clone(), under.clone()).await.json();
+    assert_eq!(refused["message"], "Client C1: there is no broker account B1.");
+    let account = json!({ "code": "B1", "name": "House", "pan": "FGHIJ5678K", "cross_margin": true });
+    assert_eq!(save("/api/broker-accounts", none, account).await.status, StatusCode::OK);
+    assert_eq!(save(path, named, under).await.status, StatusCode::OK);
+    assert_eq!(first().await["broker_account"], "B1");
+
+    let audit = office.signed_in("boss").await.get("/api/audit?action=clients.").await;
+    let text = String::from_utf8(audit.body.clone()).unwrap();
+    assert!(!text.contains("ABCDE1234F") && !text.contains("FGHIJ5678K"), "a4: {text}");
+    let entries = &audit.json()["entries"];
+    assert_eq!((&entries[0]["before"]["PAN"], &entries[0]["after"]["PAN"]), (&json!("…234F"), &Value::Null));
+    assert_eq!(entries[1]["action_name"], "Broker account saved");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn a_list_of_clients_says_what_it_would_change_before_it_does(db: PgPool) {
+    let office = Office::new(db).await;
+    let desk = office.with_role(Role::Operations).await;
+    let load = async |lines: &str, is_trial: bool| {
+        let text = format!("code,name,status,pan,broker_account,trade_ids\n{lines}");
+        desk.ask(Method::POST, "/api/clients/list", Some(json!({ "text": text, "is_trial": is_trial }))).await
+    };
+    let count = async || desk.get("/api/clients").await.json()["clients"].as_array().unwrap().len();
+    let first = "C1,First,open,ABCDE1234F,,T1\nC2,Second,open,ABCDE1235F,,T2\nC3,Third,open,x,,T3\n";
+    let trial = load(first, true).await.json();
+    assert_eq!((&trial["new"], count().await), (&json!(["C1", "C2"]), 0), "a trial stores nothing");
+    let refused = json!([{ "reason": "The PAN is not valid.", "lines": 1, "first_line": 4 }]);
+    assert_eq!(trial["refused"], refused);
+    assert_eq!((load(first, false).await.json()["new"].clone(), count().await), (json!(["C1", "C2"]), 2));
+
+    let next = load("C1,First,closed,,,\nC4,Fourth,open,ABCDE1236F,,T4\n", false).await.json();
+    let counts = (&next["new"], &next["changed"], &next["unchanged"], &next["not_listed"]);
+    assert_eq!(counts, (&json!(["C4"]), &json!(["C1"]), &json!(0), &json!(1)));
+    let taken = "C5,Fifth,open,ABCDE1236F,,T5\n";
+    let problem = "Client C4 and client C5 both have the PAN ending in …236F.";
+    assert_eq!(load(taken, true).await.json()["problems"], json!([problem]));
+    assert_eq!(load(taken, false).await.json()["message"], problem);
+    let wrong = json!({ "text": "code,name\n", "is_trial": true });
+    let reply = desk.ask(Method::POST, "/api/clients/list", Some(wrong)).await;
+    assert_eq!(reply.json()["message"], "The file has no column status.");
+
+    let audit = office.signed_in("boss").await.get("/api/audit?action=clients.").await.json();
+    let entries = audit["entries"].as_array().unwrap();
+    assert_eq!((entries.len(), &entries[0]["subject"]), (2, &json!("1 new, 1 changed")));
+    let status = |side: &str| entries[0][side]["C1"]["Status"].clone();
+    assert_eq!((status("before"), status("after")), (json!("open"), json!("closed")));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn who_trades_without_being_in_the_client_list_is_named(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    let desk = office.with_role(Role::Operations).await;
+    assert_eq!(desk.get("/api/clients/unknown").await.json(), json!({ "unknown": [] }));
+    sqlx::raw_sql(TRADES).execute(&db).await.unwrap();
+    let more = "INSERT INTO positions.opening_line (trading_day, client, contract_id, quantity, cost) VALUES
+                    ('2026-12-29', 'C1', 1, 65, 0), ('2026-12-29', 'XX', 1, 65, 0), ('2026-12-29', 'YY', 1, 65, 0);
+                UPDATE reference.client_trade_id SET segment = 'MCX' WHERE trade_id = 'TC1'";
+    sqlx::raw_sql(more).execute(&db).await.unwrap();
+    let unknown = desk.get("/api/clients/unknown").await.json()["unknown"].clone();
+    let at = "2026-12-29T04:00:00Z";
+    let expected = json!([
+        { "id": "TC1", "segments": ["NSEFO"], "trades": 1, "last_trade_at": at, "sources": ["One"], "positions": 0 },
+        { "id": "XX", "segments": ["NSECD"], "trades": 1, "last_trade_at": at, "sources": ["One"], "positions": 1 },
+        { "id": "YY", "segments": [], "trades": 0, "last_trade_at": null, "sources": [], "positions": 1 }
+    ]);
+    assert_eq!(unknown, expected);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn everybody_can_look_up_contracts_and_holidays(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    let trader = office.with_role(Role::Trader).await;
+    sqlx::raw_sql(TRADES).execute(&db).await.unwrap();
+    let more = "INSERT INTO reference.market_calendar (segment, date, closure, occasion) VALUES
+                    ('MCX', '2026-12-25', 'morning', 'Christmas'), ('NSEFO', '2026-12-25', 'full', 'Christmas')";
+    sqlx::raw_sql(more).execute(&db).await.unwrap();
+
+    let day = |contracts| json!({ "days": ["2026-12-29"], "day": "2026-12-29", "segments": contracts });
+    let one = json!([{ "segment": "NSEFO", "contracts": 1 }]);
+    assert_eq!(trader.get("/api/contracts/day").await.json(), day(one), "the other segment has no loaded day");
+    assert_eq!(trader.get("/api/contracts/day?day=2026-12-29").await.json()["segments"][0]["contracts"], 1);
+    let found = trader.get("/api/contracts?day=2026-12-29&segment=NSEFO&words=index%20fut").await.json();
+    assert_eq!(found["found"], found["contracts"].as_array().unwrap().len(), "{found}");
+    assert_eq!(found["contracts"][0]["kind"], "Future");
+    let reply = trader.get("/api/contracts?day=2026-12-29&segment=XYZ").await;
+    assert_eq!((reply.status, reply.code()), (StatusCode::BAD_REQUEST, "unusable".into()));
+
+    let holiday = |segment, closure| json!({ "date": "2026-12-25", "segment": segment, "occasion": "Christmas", "closure": closure });
+    let holidays = json!([holiday("NSEFO", "full"), holiday("MCX", "morning")]);
+    assert_eq!(trader.get("/api/calendar").await.json()["holidays"], holidays);
+}

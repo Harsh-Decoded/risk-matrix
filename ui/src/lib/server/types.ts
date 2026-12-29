@@ -22,6 +22,7 @@ export type Right =
   | 'positions.read.all'
   | 'limits.write'
   | 'alerts.acknowledge'
+  | 'clients.manage'
   | 'health.read'
   | 'audit.read'
   | 'users.manage'
@@ -78,6 +79,53 @@ export type ClientNames = { clients: ClientName[] }
 
 export type BrokerAccountNames = { accounts: ClientName[] }
 
+// ───────────────────────────── the client list ─────────────────────────────
+/** `pending`: known only from a trade or a position, so nobody has said yet who it is. */
+export type ClientStatus = 'open' | 'pending' | 'closed'
+
+/** One line of the client list. It goes back to the server as it came, apart from what the person changed. */
+export type ClientFields = {
+  code: string
+  name: string
+  status: ClientStatus
+  /** only the end of it, or a new one on its way to the server */
+  pan: string | null
+  /** in place of a PAN of its own */
+  broker_account: string | null
+  /** with a space between them: `T1` everywhere, `MCX:T1` in one segment */
+  trade_ids: string
+}
+export type AccountFields = { code: string; name: string; pan: string; cross_margin: boolean }
+export type ClientList = { clients: ClientFields[]; accounts: AccountFields[] }
+
+/** What a list would change, or has changed. */
+export type ListResult = {
+  /** codes */
+  new: string[]
+  changed: string[]
+  unchanged: number
+  /** they are not in the file and stay as they are */
+  not_listed: number
+  /** the lines that are left out, by reason */
+  refused: { reason: string; lines: number; first_line: number }[]
+  /** why the list cannot be loaded at all */
+  problems: string[]
+}
+
+/** A trade ID that no client has. */
+export type UnknownTrader = {
+  id: string
+  /** where it traded or has an opening position */
+  segments: string[]
+  trades: number
+  last_trade_at: string | null
+  /** the order systems that it came from */
+  sources: string[]
+  /** opening positions */
+  positions: number
+}
+export type UnknownTraders = { unknown: UnknownTrader[] }
+
 /** One change of a user, as the server takes it. */
 export type UserChange =
   | { display_name: string }
@@ -88,6 +136,48 @@ export type UserChange =
   | 'enable'
   | 'unlock'
   | 'sign_out'
+
+// ───────────────────────────── contracts and holidays ─────────────────────────────
+export type ContractDay = {
+  /** every day that can be asked for, the newest first */
+  days: string[]
+  /** the one that was asked for, or else the present one; nothing when no day is loaded */
+  day: string | null
+  /** only those that are loaded for the day */
+  segments: { segment: string; contracts: number }[]
+}
+export type ContractLine = {
+  id: number
+  segment: string
+  contract: string
+  kind: string
+  symbol: string
+  series: string | null
+  underlying: string
+  isin: string | null
+  name: string | null
+  /** the exchange's number of the contract */
+  token: number
+  expiry: string | null
+  strike: string | null
+  side: string | null
+  lot_size: number
+  /** what quantity 1 gains when the price rises by 1 */
+  multiplier: string
+  tick_size: string | null
+  /** of the trading day before, as are the two below */
+  close: string | null
+  settlement: string | null
+  open_interest: number | null
+}
+/** `found` counts all of them, and the list has only the first ones. */
+export type Contracts = { found: number; contracts: ContractLine[] }
+
+/** `morning` and `evening`: only this session of the day is left out. */
+export type Closure = 'full' | 'morning' | 'evening'
+export type Holiday = { date: string; segment: string; occasion: string; closure: Closure }
+/** A year in which a segment has no holiday has no list yet. */
+export type Calendar = { holidays: Holiday[] }
 
 // ───────────────────────────── limits, funds and alerts ─────────────────────────────
 /** What stands in the fields of a line, by name: whom it is for, the limits and `warn_percent`. Nothing empty is in it. */

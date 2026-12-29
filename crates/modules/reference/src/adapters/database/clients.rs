@@ -47,7 +47,8 @@ fn to_pan(text: &str) -> Result<Pan, sqlx::Error> {
     Pan::new(text).ok_or_else(|| unexpected("a PAN", "something else"))
 }
 
-pub(super) async fn read_accounts(db: &mut PgConnection) -> Result<Vec<BrokerAccount>, sqlx::Error> {
+/// Every broker account, by code.
+pub async fn read_accounts(db: &mut PgConnection) -> Result<Vec<BrokerAccount>, sqlx::Error> {
     let rows: Vec<(String, String, String, bool)> =
         sqlx::query_as("SELECT code, name, pan, has_cross_margin FROM reference.broker_account ORDER BY code")
             .fetch_all(db)

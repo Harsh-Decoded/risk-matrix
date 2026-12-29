@@ -40,7 +40,7 @@ export type DataGridProps<T> = {
   empty?: string
   /** what the server refused (shown as an error state instead of the empty message) */
   error?: string
-  /** skeleton rows instead of the empty state while the first data is on its way */
+  /** skeleton rows instead of the empty state while no data has come; also when it failed, because nobody knows what is there */
   loading?: boolean
   /** page actions in the row's right-click menu */
   rowMenu?: (row: T) => RowAction[]

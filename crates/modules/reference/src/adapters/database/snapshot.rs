@@ -26,8 +26,10 @@ macro_rules! columns {
     };
 }
 
+pub(super) use columns;
+
 #[derive(sqlx::FromRow)]
-struct Row {
+pub(super) struct Row {
     #[sqlx(flatten)]
     contract: ContractRow,
     token: i64,
@@ -46,7 +48,7 @@ struct Row {
 }
 
 impl Row {
-    fn contract(mut self) -> Result<Contract, sqlx::Error> {
+    pub fn contract(mut self) -> Result<Contract, sqlx::Error> {
         Ok(Contract {
             id: self.contract.id,
             underlying_id: self.contract.underlying_id,

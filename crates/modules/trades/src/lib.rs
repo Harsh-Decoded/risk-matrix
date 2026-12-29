@@ -8,7 +8,8 @@ pub use adapters::database::{
     StoreError, changes, delete_left_out_before, gaps, gaps_of, last_change, trades_of, version_of,
 };
 pub use adapters::listing::{
-    Disagreement, FileState, LineLeftOut, ListedTrade, SourceState, disagreements, left_out, read_sources, read_trades,
+    Disagreement, FileState, LineLeftOut, ListedTrade, SourceState, TradedUnder, disagreements, left_out, read_sources,
+    read_trades, traded_under,
 };
 pub use application::follower::{Follower, Step, forget_other_files};
 pub use application::own_trades::OwnTrades;

@@ -8,6 +8,7 @@ mod adapters;
 mod domain;
 
 pub use adapters::*;
+pub use domain::by_hand::{Fault, fault};
 pub use domain::calendar::{Calendar, Closure, Holiday, SpecialSession};
 pub use domain::client::{BrokerAccount, Client, ClientStatus, Pan, TradeId};
 pub use domain::closing::{ClosingLine, ClosingPrices, IndexLine};
@@ -16,5 +17,6 @@ pub use domain::finder::Finder;
 pub use domain::funds::{ClientFunds, Funds, FundsLine};
 pub use domain::hours::{Hours, first_trades};
 pub use domain::owners::Owners;
+pub use domain::search::{ContractSearch, Only};
 pub use domain::snapshot::{Contract, DayState, SegmentDay, Snapshot, in_words};
 pub use domain::underlyings::Underlying;

@@ -10,6 +10,7 @@ use rust_decimal::{Decimal, dec};
 use sqlx::PgPool;
 
 const THURSDAY: Date = date(2026, 12, 24);
+const FRIDAY: Date = date(2026, 12, 25);
 const MONDAY: Date = date(2026, 12, 28);
 const TUESDAY: Date = date(2026, 12, 29);
 const ISIN: &str = "INE002A01018";
@@ -398,4 +399,46 @@ async fn contracts_have_a_name_after_they_have_left_the_file_too(pool: PgPool) {
     assert_eq!(contract_names(&mut db, &[-1]).await.unwrap(), HashMap::new());
     assert_eq!(newest_day(&mut db, MONDAY).await.unwrap(), Some(MONDAY));
     assert_eq!(newest_day(&mut db, date(2026, 12, 27)).await.unwrap(), Some(THURSDAY), "a later day is not here yet");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn contracts_of_a_day_are_found_by_what_somebody_types(pool: PgPool) {
+    let call = option(8, dec!(26000), Side::Call);
+    let put = option(9, dec!(26000), Side::Put);
+    let shares = [share("NIFTYBEES", Some("EQ"), "INF204KB14I2", 7), share("ONE", None, ISIN, 500)];
+    load(&pool, NseFo, THURSDAY, &[future("NIFTY", 7, 65), future("NIFTYNXT50", 10, 25)]).await;
+    load(&pool, NseFo, MONDAY, &[call.clone(), put, future("NIFTY", 7, 75)]).await;
+    load(&pool, NseCash, MONDAY, &shares).await;
+    let mut db = pool.acquire().await.unwrap();
+    store_closing_prices(&mut db, NseFo, FRIDAY, &[close(&call, FRIDAY, Some(dec!(120.5)))]).await.unwrap();
+
+    assert_eq!(loaded_days(&mut db, 9).await.unwrap(), [MONDAY, THURSDAY]);
+    assert_eq!(contract_counts(&mut db, MONDAY).await.unwrap(), [(NseCash, 2), (NseFo, 3)].into());
+    assert_eq!(contract_counts(&mut db, THURSDAY).await.unwrap(), [(NseFo, 2)].into());
+
+    let mut find = async |day: Date, segments: &[Segment], words: &str| {
+        let search = ContractSearch::read(words);
+        find_contracts(&mut db, &Calendar::default(), day, segments, &search, 3).await.unwrap()
+    };
+    let names = |found: &Found| -> Vec<String> {
+        found.contracts.iter().map(|f| f.contract.identity.to_string()).collect::<Vec<_>>()
+    };
+    let nifty = find(MONDAY, &Segment::ALL, "nifty").await;
+    assert_eq!(nifty.total, 4, "all are counted, and three are listed");
+    let first = ["NIFTY 29 Dec 2026 future", "NIFTY 05 Jan 2027 26000 call", "NIFTY 05 Jan 2027 26000 put"];
+    assert_eq!(names(&nifty), first, "the symbol itself comes before longer ones");
+    assert_eq!((nifty.contracts[0].contract.terms.lot_size, nifty.contracts[1].contract.terms.token), (75, 8));
+    assert_eq!(nifty.contracts[1].contract.closing.as_ref().unwrap().close, Some(dec!(120.5)));
+
+    let before = find(THURSDAY, &[NseFo], "nifty 29dec").await;
+    assert_eq!(names(&before), ["NIFTY 29 Dec 2026 future", "NIFTYNXT50 29 Dec 2026 future"]);
+    assert_eq!(before.contracts[0].contract.terms.lot_size, 65, "as it was on that day");
+    assert_eq!(names(&find(MONDAY, &[NseFo], "nifty jan pe 26000").await), first[2..]);
+    assert_eq!(names(&find(MONDAY, &[NseCash], "").await), ["NIFTYBEES EQ", "ONE"]);
+    assert_eq!(names(&find(MONDAY, &Segment::ALL, "500").await), ["ONE"], "by its token");
+    let one = find(MONDAY, &Segment::ALL, &ISIN[..6]).await;
+    assert_eq!((one.total, one.contracts[0].isin.as_deref()), (1, Some(ISIN)));
+    assert_eq!(names(&find(MONDAY, &Segment::ALL, "one comp").await), ["ONE"], "by a part of its name");
+    assert_eq!(find(MONDAY, &Segment::ALL, "one 100%").await.total, 0);
 }

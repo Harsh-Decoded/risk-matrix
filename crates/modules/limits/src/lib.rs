@@ -26,7 +26,7 @@ pub use domain::ban_words::BannedBy;
 pub use domain::client::Usage;
 pub use domain::index_options::limits::{IndexLimitLine, IndexLook, IndexSide};
 pub use domain::limit::{Limited, Scope, Unit};
-pub use domain::limit_line::{Fault, LimitLine};
+pub use domain::limit_line::LimitLine;
 pub use domain::open_interest::{DeltaLine, MarketLine, Member};
 pub use domain::rule::Rule;
 pub use domain::rule::condition::Condition;

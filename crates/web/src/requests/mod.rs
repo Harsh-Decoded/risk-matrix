@@ -3,9 +3,12 @@
 
 mod alerts;
 mod audit;
+mod calendar;
+mod client_list;
 mod clients;
 #[cfg(test)]
 mod contract;
+mod contracts;
 mod export;
 mod funds;
 mod health;
@@ -64,6 +67,7 @@ pub fn all(shared: Arc<Shared>) -> Requests {
     const USERS: crate::router::Needs = One(&[Right::ManageUsers]);
     const SEE_LIMITS: crate::router::Needs = One(&[Right::SeeAllClients]);
     const SET_LIMITS: crate::router::Needs = One(&[Right::SetLimits]);
+    const MANAGE_CLIENTS: crate::router::Needs = One(&[Right::ManageClients]);
     Requests::new(shared)
         .post("/api/session", Nothing, session::sign_in)
         .get("/api/session", SignedIn, session::who)
@@ -75,6 +79,12 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .get("/api/roles", USERS, users::roles)
         .get("/api/client-names", One(&[Right::ManageUsers, Right::SeeOwnPositions]), clients::names)
         .get("/api/broker-account-names", SEE_LIMITS, clients::broker_accounts)
+        .get("/api/clients", One(&[Right::SeeAllClients]), client_list::everybody)
+        .put("/api/clients", MANAGE_CLIENTS, client_list::save_client)
+        .post("/api/clients/list", MANAGE_CLIENTS, client_list::load_clients)
+        .get("/api/clients/unknown", One(&[Right::SeeAllClients]), client_list::unknown)
+        .put("/api/broker-accounts", MANAGE_CLIENTS, client_list::save_account)
+        .post("/api/broker-accounts/list", MANAGE_CLIENTS, client_list::load_accounts)
         .get("/api/alerts", One(&[Right::SeeOwnPositions]), alerts::list)
         .post("/api/alerts/acknowledge", One(&[Right::AcknowledgeAlerts]), alerts::acknowledge)
         .get("/api/limits", SEE_LIMITS, limits::list)
@@ -83,6 +93,9 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .put("/api/funds", SET_LIMITS, funds::change)
         .get("/api/trades", One(&[Right::SeeOwnPositions]), trades::list)
         .get("/api/order-systems", One(&[Right::SeeAllClients]), order_systems::state)
+        .get("/api/contracts", One(&[Right::SeeOwnPositions]), contracts::find)
+        .get("/api/contracts/day", One(&[Right::SeeOwnPositions]), contracts::day)
+        .get("/api/calendar", One(&[Right::SeeOwnPositions]), calendar::holidays)
         .get("/api/audit", One(&[Right::SeeAudit]), audit::entries)
         .get("/api/audit/choices", One(&[Right::SeeAudit]), audit::choices)
         .get("/api/preferences", SignedIn, saved::preferences)

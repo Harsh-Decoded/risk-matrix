@@ -10,13 +10,12 @@ import { fmtDate } from '@/lib/format'
 import type { ClientFunds } from '@/lib/server/types'
 import { useFunds } from './data'
 import { FundsDialog } from './FundsDialog'
-import type { TabProps } from './RiskControlPage'
 import { fundsSchema } from './schema'
 
 const NOBODY: ClientFunds[] = []
 const rowKey = (r: ClientFunds) => r.code
 
-export function FundsTab({ canChange }: TabProps) {
+export function FundsTab({ canChange }: { canChange: boolean }) {
   const q = useFunds()
   const [open, setOpen] = useState<string | null>(null)
   const { day = null, list_of: listOf = null, clients = NOBODY } = q.data ?? {}
@@ -34,7 +33,7 @@ export function FundsTab({ canChange }: TabProps) {
           schema={fundsSchema}
           data={clients}
           rowKey={rowKey}
-          loading={q.isPending}
+          loading={!q.data}
           defaultDensity="normal"
           onRowClick={canChange ? edit : undefined}
           rowMenu={canChange ? rowMenu : undefined}

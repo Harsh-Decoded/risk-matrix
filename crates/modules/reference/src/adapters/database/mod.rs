@@ -8,13 +8,14 @@ mod funds;
 mod names;
 mod other_names;
 mod prices;
+mod search;
 mod snapshot;
 
-pub use clients::{ClientsStored, read_clients, store_clients};
+pub use clients::{ClientsStored, read_accounts, read_clients, store_clients};
 pub use contracts::{ContractsStored, index_symbols, store_contracts};
 pub use days::{
-    calendar, close_day, data_version, finish_day, has_contracts, newest_day, remove_special_session,
-    save_special_session, special_sessions, states_of, store_holidays, store_special_sessions,
+    calendar, close_day, data_version, finish_day, has_contracts, newest_day, raise_data_version,
+    remove_special_session, save_special_session, special_sessions, states_of, store_holidays, store_special_sessions,
 };
 pub use funds::{change_ad_hoc_funds, funds_version, read_ad_hoc_funds, read_funds, set_ad_hoc_funds, store_funds};
 pub use names::{
@@ -25,6 +26,7 @@ pub use prices::{
     ClosesStored, closing_prices, closings_of, closings_version, delete_index_closes_before, has_closing_prices,
     has_index_closes, store_closing_prices, store_index_closes,
 };
+pub use search::{Found, FoundContract, contract_counts, find_contracts, loaded_days};
 pub use snapshot::{read_expired, read_snapshot};
 
 use jiff::civil::Date;

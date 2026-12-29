@@ -63,6 +63,11 @@ The last column lists the IDs that its trades arrive under, with a space between
 
 A list in which two clients have the same ID in the same segment is refused, because nobody could say whose the trades are.
 
+Clients and broker accounts can also be changed on the page Clients, one at a time or with a list that has the same columns.
+A change there counts within seconds and needs no `load-day`. The files on the server are read again only when somebody
+changes them, and then **take the place of what was set on the page for every client they name**. Whoever uses the page
+leaves them as they are. The page also lists trade IDs that no client has.
+
 ## Files of a day
 
 Files keep the names the exchanges give them. `.gz` and `.zip` need no unpacking.
