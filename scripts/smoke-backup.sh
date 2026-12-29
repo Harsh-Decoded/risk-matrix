@@ -304,6 +304,17 @@ refuses "is still to come" compose run --rm restore "$(TZ=Asia/Kolkata date -d '
 in_backups 'cd $(ls -d 20* | tail -1); cp -r $(ls -d 20* | tail -1) 2025-01-01_020000'
 refuses "this copy cannot be used: it was made after that time" compose run --rm restore "2025-01-02 14:30"
 in_backups 'rm -r 20*/2025-01-01_020000'
+# A clock that was ahead and was put right: here the changes after that moment say that they are from before it. Those before
+# it always do, so every restore for a moment fails when they are taken for some that stand behind it.
+yesterday=$(TZ=Asia/Kolkata date -d "1 day ago" +%F)
+printf '#!/bin/sh\n/usr/lib/postgresql/18/bin/pg_waldump "$@" | sed "s/COMMIT 20[0-9-]*/COMMIT %s/"\n' "$yesterday" > "$work/pg_waldump"
+chmod 755 "$work/pg_waldump"
+if text=$(compose run --rm -v "$work/pg_waldump:/usr/local/bin/pg_waldump:ro" restore "$moment" 2>&1); then
+    echo "should have failed: $text"
+    exit 1
+fi
+[[ $text == *"clock of the server was ahead"* && $(offered "$text") == "$yesterday "* && $text == *"For everything until"* ]] ||
+    { echo "no way out of a clock that was ahead: $text"; exit 1; }
 printf '#!/bin/sh\necho "$@" >> /backups/arguments\nexec /usr/bin/psql "$@"\n' > "$work/psql"
 chmod 755 "$work/psql"
 # shellcheck disable=SC2086 # the time without quotation marks counts as well
@@ -491,6 +502,12 @@ if text=$(compose run --rm restore "$moment" 2>&1); then echo "should have faile
 restore restore "$(offered "$text" | head -1)"
 start db
 expect "before_it,last,more,since" "$TABLES"
+# one that got its name from another clock than its changes is not offered, because it does not take that time
+compose stop >/dev/null 2>&1
+in_backups "cd \$(ls -d 20* | tail -1); mv 20* $(date -d "$moment 1 second" +%F_%H%M%S)"
+if text=$(compose run --rm restore "$moment" 2>&1); then echo "should have failed: $text"; exit 1; fi
+[[ $(offered "$text" | wc -l) -eq 1 && $text == *"together with everything since"* ]] ||
+    { echo "a copy is offered that cannot be taken: $text"; exit 1; }
 # After many changes, only the first of two tries says when the last of them was made.
 docker run --rm -i -v "$work/scripts:/scripts:ro" --entrypoint bash postgres:18.7-trixie <<'E2' || { echo "the time of the last change is lost"; exit 1; }
 . /scripts/common.sh

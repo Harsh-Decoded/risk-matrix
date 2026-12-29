@@ -75,6 +75,9 @@ made_at() {
     date -d "${at:-1970-01-01}" +%s
 }
 
+# Whether the copy was made before the time in its name. It was not when the clock was ahead then and the name was put right.
+is_dated_right() { [ "$(made_at "$1")" -le "$(date -d "$(time_of "$1")" +%s)" ]; }
+
 # The kept files in a folder as SIZE TIME NAME. Those that intake is still writing, and what it notes for itself and deletes
 # again, have a name that begins with a dot.
 list_files() {
@@ -101,7 +104,7 @@ recover() {
     recovered=""
     # The name can be wrong when the clock was, and PostgreSQL does not always notice that a time is from before the copy.
     if [ -n "$until" ] && [ "$(made_at "$1")" -gt "$(date -d "$until" +%s)" ]; then
-        echo "it was made after that time" > "$said"
+        echo "it was made after that time, and got its name from another clock" > "$said"
         return 1
     fi
     # The last whole file with changes. During the weekly test others come after it. A folder that cannot be read must not
@@ -127,6 +130,30 @@ is_at_the_time() { grep -q "recovery stopping" "$scratch/log"; }
 
 # The time of the last change that came back. There is none when nothing was changed after the copy was made.
 last_change() { sed -n 's/.*last completed transaction was at log time //p' "$scratch/log" | tail -1; }
+
+# late_change CHANGES TIME: PostgreSQL stops at the first change that is later than the time. When the clock was ahead for a
+# while, that is one from then, and what was changed until the time stands behind it. Gives the time of the first such change,
+# at which the clock was right again. Those that are made at once can stand in another order, so a few seconds do not count.
+late_change() {
+    local high low its limit name found
+    # where it stopped, with as many digits as in the names of the files
+    IFS=/ read -r high low < <(sed -n 's|.*redo done at \([0-9A-F/]*\) .*|\1|p' "$scratch/log" | tail -1)
+    its=$(printf '%08X%08X' "0x$high" "0x$low")
+    limit=$(TZ=Asia/Kolkata date -d "@$(($(date -d "$2" +%s) - 5))" "+%Y-%m-%d %H:%M:%S")
+    for name in $(find "$1" -type f -printf '%f\n' | cut -d. -f1 | grep -xE '[0-9A-F]{24}' | sort -u); do
+        [[ ! ${name:8:16} < ${its:0:8}000000${its:8:2} ]] || continue
+        # a damaged one after the time takes nothing from what comes back
+        bash "$here/fetch-change.sh" "$1" "$name" "$scratch/$name" 2>/dev/null || continue
+        found=$(TZ=Asia/Kolkata pg_waldump --rmgr=Transaction "$scratch/$name" 2>/dev/null |
+            sed -n 's|.* lsn: \([0-9A-F]*\)/\([0-9A-F]*\),.* COMMIT[A-Z_]* \([-0-9]* [0-9:]*\).*|\1 \2 \3|p' |
+            awk -v its="$its" -v limit="$limit" '{
+                place = sprintf("%8s%8s", $1, $2); gsub(" ", "0", place); at = $3 " " $4
+                if (place >= its && at < limit) { print at; exit }
+            }')
+        rm -f "$scratch/${name:?}"
+        if [ -n "$found" ]; then echo "$found"; return; fi
+    done
+}
 
 # has_reached CHANGES FILE: whether the changes were taken to the end of this file, or to a time before. PostgreSQL takes a
 # damaged place in them for their end, and says that only in its log.

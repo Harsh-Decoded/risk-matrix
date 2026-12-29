@@ -105,6 +105,7 @@ present=$(database_of "${newest%/*}")
 
 # The command for a time, such as "2026-12-29 14:30:00 1 second ago".
 command_for() { echo "    docker compose run --rm restore \"$(date -d "$1" "+%Y-%m-%d %H:%M:%S")\""; }
+readonly COMMAND_FOR_ALL="    docker compose run --rm restore"
 # The command that takes neither this copy nor a later one.
 command_before() { command_for "$(time_of "$1") 1 second ago"; }
 
@@ -192,7 +193,7 @@ fi
 
 # The changes of a series end where the next one of the same database begins, or before it. Whoever asks for a time after
 # that gets something older, and has to know it. The second is for the command that is given here.
-if ! is_at_the_time; then
+if ! is_at_the_time || [[ $running > ${copy%/*} ]]; then
     for next in $(series); do
         [[ $next > ${copy%/*} ]] && [ "$(database_of "$next")" = "$present" ] || continue
         end=$(last_change)
@@ -202,15 +203,37 @@ if ! is_at_the_time; then
         [ "$(date -d "${until:-now}" +%s)" -gt "$(date -d "$end 1 second" +%s)" ] || break
         echo "the copies do not have what happened after $end, and the present database is as it was. For the state of that time:"
         command_for "$end 1 second"
-        first=$(copies_of "$next" | head -1)
+        first=$(for one in $all; do
+            [[ ${one%/*} > ${copy%/*} ]] && [ "$(database_of "${one%/*}")" = "$present" ] && is_dated_right "$one" && echo "$one"
+        done | head -1)
         if [ -n "$first" ]; then
             echo "They go on at $(time_of "$first"). For the state of then:"
             command_for "$(time_of "$first")"
+        elif [ -n "$(copies_of "$next")" ]; then
+            echo "The clock of the server was wrong when the full copy after that was made, so what came then can only be had \
+together with everything since:
+$COMMAND_FOR_ALL"
         else
             echo "What happened after $(time_of "$next") was being copied, but the first full copy for it was not ready"
         fi
         exit 1
     done
+fi
+
+if [ -n "$until" ] && is_at_the_time; then
+    echo "reading the changes after that time, to see whether the clock of the server was right"
+    late=$(late_change "/backups/${copy%/*}/changes" "$until")
+    if [ -n "$late" ]; then
+        echo "the clock of the server was ahead for a while and was put right at about $late. So that moment cannot be found among \
+the changes, and the present database is as it was."
+        until=$late
+        # shellcheck disable=SC2086
+        [ -z "$(until_then $all)" ] || echo "For the state before the clock was wrong:
+$(command_for "$late")"
+        echo "For everything until the last change:
+$COMMAND_FOR_ALL"
+        exit 1
+    fi
 fi
 
 # The password of this installation counts, also when the copy comes from another one. psql reads it by itself, because
