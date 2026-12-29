@@ -1,6 +1,6 @@
 FEATURE BRIEF: PHASE 5, LIMITS, BANS AND ALERTS
 Tracker id: P-5 | Risk level: R3 | Size: large | Built with the recommended choices, as the owner asked on 2026-12-28
-(decision 0050). Q-50 waits for the owner.
+(decision 0050). The owner chose to have no e-mail for now (decision 0054).
 
 WHAT THE USER GETS
 The system watches every client all day and says when something needs a person.
@@ -87,8 +87,8 @@ E5  A delta is missing: ours is used and the alert says that it is an estimate. 
 E6  The database is down: alerts are found and shown on the status page, and written when it is back.
 
 OUT OF SCOPE
-E-mail and other messages (Q-50); pages, and the button that acknowledges an alert, which needs somebody signed in
-(phase 6); downloads and clearing out old days (phase 7); limits on scenarios and value at risk, until something
+E-mail and other messages (decision 0054); pages, and the button that acknowledges an alert, which needs somebody
+signed in (phase 6); downloads and clearing out old days (phase 7); limits on scenarios and value at risk, until something
 calculates them.
 
 TECHNICAL IMPACT
@@ -102,7 +102,7 @@ P-5.2 Limits on margin, once live margins are on main.
 P-5.3 Ban period and open interest.
 P-5.4 Index options.
 P-5.5 Rules of the desk and the other checks.
-P-5.6 Messages by e-mail, after the owner's answer to Q-50.
+P-5.6 Messages by e-mail: dropped (decision 0054).
 
 ACCEPTANCE
 A1  Each rule and each fault above has a test with its name.

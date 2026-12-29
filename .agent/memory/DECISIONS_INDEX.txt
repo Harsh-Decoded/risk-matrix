@@ -30,6 +30,7 @@ NO. | DATE | TITLE | STATUS
 0051 | 2026-12-28 | How positions in banned stocks are judged | accepted
 0052 | 2026-12-29 | How positions in index options are watched | accepted
 0053 | 2026-12-29 | The desk's own rules and the smaller checks | accepted
+0054 | 2026-12-29 | No alerts by e-mail for now | accepted
 0060 | 2026-12-28 | The choices of phase 6, sign-in and screens | accepted
 0061 | 2026-12-28 | How the screens are built | accepted
 0062 | 2026-12-29 | Alerts and risk control on the pages | accepted
