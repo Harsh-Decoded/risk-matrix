@@ -9,6 +9,8 @@ readonly KEEP=7
 readonly HOUR=02:00
 readonly LOOK_EVERY=5
 readonly TRY_AGAIN_AFTER=600
+# For so long nobody can tell whether the clock is wrong or the names of the copies are.
+readonly CLOCK_SETTLES_AFTER=3600
 # The weekly test unpacks a second database onto the disk of the running one, which must not get full from it.
 readonly PERCENT_LEFT_BY_A_TEST=5
 # Intake deletes kept files of earlier days than this, and no others.
@@ -30,6 +32,8 @@ following=""
 last_interruption=""
 last_problem=""
 not_before=0
+# since when there are names that are still to come, in seconds since the server started
+to_come_since=""
 # the newest copy with which the folder of the copies was put in order, and until when that is good enough
 settled=""
 settled_until=0
@@ -79,8 +83,18 @@ stop_receiver() {
     wait "$receiver"
 }
 
-# correct_names FOLDER: a clock that was ahead leaves names behind that are still to come, and until then nothing new would
-# count as the newest. They get the present time.
+seconds_up() { cut -d. -f1 /proc/uptime; }
+
+# A name that is still to come. Either the clock was ahead when it was given, or it is behind now, for example because the
+# server has started and not heard its time server yet.
+name_to_come() {
+    local limit
+    limit=$(date -d '1 minute' +%Y-%m-%d_%H%M%S)
+    { series; copies 2>/dev/null; } | sed 's|.*/||' | sort | awk -v limit="$limit" '$0 > limit' | tail -1
+}
+
+# correct_names FOLDER: the names that are still to come get the present time, because until then nothing new would count as
+# the newest.
 correct_names() {
     local limit one name last=""
     limit=$(date -d '1 minute' +%Y-%m-%d_%H%M%S)
@@ -94,6 +108,12 @@ correct_names() {
         fi
         last=$one
     done
+}
+
+# not_copied TEXT: once, and not at every look for as long as it lasts.
+not_copied() {
+    [ "$1" = "$last_interruption" ] || log WARN backup.interrupted "$1"
+    last_interruption=$1
 }
 
 # Keeps the changes coming. The database holds back what has not been copied, up to the limit in compose.yaml.
@@ -112,24 +132,26 @@ follow() {
     fi
     if [ -n "$receiver" ]; then
         [ -n "$reason" ] || reason=$(grep -v ': disconnected$' /tmp/receiver | tail -1)
-        # once, and not at every look for as long as it lasts
-        [ "$reason" = "$last_interruption" ] ||
-            log WARN backup.interrupted "the changes were not copied for a moment: ${reason:-it was stopped}"
-        last_interruption=$reason
+        not_copied "the changes were not copied for a moment: ${reason:-it was stopped}"
         receiver=""
         ! grep -Eq "$CANNOT_GO_ON" /tmp/receiver || now=""
     fi
-    state=$(ask -c "SELECT wal_status FROM pg_catalog.pg_replication_slots WHERE slot_name = '$SLOT'" 2>/dev/null) || return 1
+    # it has no status when everything ended right after it was made, and is of no use then
+    state=$(ask -c "SELECT coalesce(wal_status, 'lost') FROM pg_catalog.pg_replication_slots
+                    WHERE slot_name = '$SLOT'" 2>/dev/null) || return 1
     this=$(ask -c "SELECT system_identifier FROM pg_catalog.pg_control_system()" 2>/dev/null) || return 1
     if [ -n "$state" ] && { [ "$state" = lost ] || [ -z "$now" ] || [ "$(database_of "$now")" != "$this" ]; }; then
+        if ! quietly pg_receivewal --drop-slot --slot=$SLOT; then
+            not_copied "the changes are not being copied: $(reason "$said")"
+            return 1
+        fi
         log WARN backup.gap "changes are missing, so a new series begins with a full copy"
-        quietly pg_receivewal --drop-slot --slot=$SLOT || return 1
         state=""
     fi
     if [ -z "$state" ]; then
         now=$(name_now "$last")
         if ! quietly begin_series "$now" "$this"; then
-            rm -rf -- "/backups/${now:?}"
+            not_copied "the changes are not being copied: $(reason "$said")"
             return 1
         fi
         # nothing in a series can be restored before it has a full copy, so that does not wait
@@ -144,7 +166,11 @@ follow() {
 }
 
 begin_series() {
-    mkdir -p "/backups/$1/changes" && echo "$2" > "/backups/$1/database" && pg_receivewal --create-slot --slot=$SLOT
+    # a folder that is there already is somebody else's
+    mkdir "/backups/$1" || return 1
+    mkdir "/backups/$1/changes" && echo "$2" > "/backups/$1/database" && pg_receivewal --create-slot --slot=$SLOT && return 0
+    rm -rf -- "/backups/${1:?}"
+    return 1
 }
 
 # The newest copy in the series that goes on. The older series do not count here, so one that cannot be read holds nothing up.
@@ -385,15 +411,20 @@ can_write() { rm -f /backups/can-be-written && echo yes > /backups/can-be-writte
 # One look at everything. Fails when something has to be tried again later. A fault in one thing does not hold up the next, and
 # none of them holds up the changes, which are lost with the server until they are copied.
 look_after() {
-    local newest one problem=0
+    local newest one to_come problem=0
     if ! quietly can_write; then
         is_over "$not_before" || return 0
         failed backup "$(date -Iseconds)" backup.failed "the folder of the copies cannot be written"
         settled=""
         return 1
     fi
-    correct_names /backups
-    for one in $(series); do correct_names "/backups/$one"; done
+    to_come=$(name_to_come)
+    [ -n "$to_come" ] || to_come_since=""
+    if [ -n "$to_come" ] && [ $(($(seconds_up) - ${to_come_since:=$(seconds_up)})) -ge $CLOCK_SETTLES_AFTER ]; then
+        correct_names /backups
+        for one in $(series); do correct_names "/backups/$one"; done
+        to_come=""
+    fi
     # while the database is away, this fails and is tried again at once
     follow || return 0
     is_over "$not_before" || return 0
@@ -409,6 +440,13 @@ look_after() {
             return 1
         fi
         newest=$(newest_copy 2>/dev/null)
+    fi
+    # what is old cannot be told then
+    if [ -n "$to_come" ]; then
+        echo "a copy is from $(time_of "$to_come"), which is still to come" > "$said"
+        failed backup "$(date -Iseconds)" backup.clock_differs "the clock of this server is behind, or was ahead before"
+        settled=""
+        return 1
     fi
     # also between two copies, because kept files come all day
     if [ "$settled" != "$newest" ] || is_over "$settled_until"; then

@@ -25,6 +25,8 @@ put_back() {
 put_back_files() {
     local folder file listed problem=0
     local -A unreadable=()
+    # the backup makes it at its first look, also when there is nothing to keep
+    [ -d /backups/files ] || { echo "the folder of the copies has no kept files. Is its share connected?"; return 1; }
     chown 10001:10001 /files || return 1
     for folder in /backups/files $(printf '%s\n' /backups/files-before/20* | sort -r); do
         [ -d "$folder" ] || continue
@@ -59,7 +61,9 @@ if [ "$(id -u)" -eq 0 ]; then
 affected. Try them again at any time with: docker compose run --rm restore files"
     if [ -n "$words" ] && [[ ${words:0:10} < $(date +%F) ]]; then
         echo "done. Next, the files of the trading days since then have to be in their folders, because a day cannot be \
-loaded after a later one. Then start everything: docker compose up -d"
+loaded after a later one. The start itself loads the last three trading days. Before it, load every trading day before those \
+with its date, the oldest first: docker compose run --rm intake load-day 2026-12-21
+Then start everything: docker compose up -d"
     else
         echo "done. Start everything that does not run: docker compose up -d"
     fi
@@ -86,9 +90,15 @@ is_stopped || give_up "the database is running or just starting. First: docker c
 readonly WHEN_BROUGHT="When somebody has brought the copies here by hand, they belong to the wrong user. Run this in the folder \
 of the copies: chown -R 999:999 ."
 all=$(copies) || give_up "the folder of the copies cannot be read. $WHEN_BROUGHT"
-usable=$(for one in $all; do
-    [ -n "$until" ] && [ "$(date -d "$(time_of "$one")" +%s)" -gt "$(date -d "$until" +%s)" ] || echo "$one"
-done)
+# Those of these series or copies that began before the time that was asked for.
+until_then() {
+    local one
+    for one in "$@"; do
+        [ -n "$until" ] && [ "$(date -d "$(time_of "$one")" +%s)" -gt "$(date -d "$until" +%s)" ] || echo "$one"
+    done
+}
+# shellcheck disable=SC2086
+usable=$(until_then $all)
 [ -n "$usable" ] || give_up "there is no copy${until:+ from before $until}"
 newest=$(tail -1 <<< "$usable")
 present=$(database_of "${newest%/*}")
@@ -98,18 +108,35 @@ command_for() { echo "    docker compose run --rm restore \"$(date -d "$1" "+%Y-
 # The command that takes neither this copy nor a later one.
 command_before() { command_for "$(time_of "$1") 1 second ago"; }
 
-# After a loss somebody may have started everything without a restore, perhaps more than once. The newest copies are then
-# those of an empty database, and others stand before them.
-if [ -z "$until" ] && [ "$(database_of "$(head -1 <<< "$usable" | cut -d/ -f1)")" != "$present" ]; then
-    echo "there are copies of more than one database, and nothing was changed. An empty one that somebody started after a loss \
-has few copies, all from after the loss. Choose the right one, which is as it was at its last change then:"
-    for its in $(for one in $usable; do database_of "${one%/*}"; done | awk '!seen[$0]++'); do
-        of_it=$(for one in $usable; do [ "$(database_of "${one%/*}")" != "$its" ] || echo "$one"; done)
+# Every database that has copies, with the command that brings it back as it was at its last change.
+list_databases() {
+    local its one of_it last next
+    echo "An empty database that somebody started after a loss has few copies, all from after the loss. Choose the right one:"
+    for its in $(for one in $all; do database_of "${one%/*}"; done | awk '!seen[$0]++'); do
+        of_it=$(for one in $all; do [ "$(database_of "${one%/*}")" != "$its" ] || echo "$one"; done)
         last=$(tail -1 <<< "$of_it")
-        next=$(grep -x -A 1 "$last" <<< "$usable" | sed 1d)
+        next=$(for one in $(series); do
+            [[ $one > ${last%/*} ]] && [ "$(database_of "$one")" != "$its" ] && echo "$one"
+        done | head -1)
         echo "$(wc -l <<< "$of_it") copies, from $(time_of "$(head -1 <<< "$of_it")") to $(time_of "$last"):"
         if [ -n "$next" ]; then command_before "$next"; else command_for now; fi
     done
+}
+
+# After a loss somebody may have started everything without a restore, perhaps more than once. The newest copies are then
+# those of an empty database, and others stand before them.
+if [ -z "$until" ] && [ "$(database_of "$(head -1 <<< "$usable" | cut -d/ -f1)")" != "$present" ]; then
+    echo "there are copies of more than one database, and nothing was changed."
+    list_databases
+    exit 1
+fi
+# Or the one that ran at the time that was asked for had no copy yet.
+# shellcheck disable=SC2046
+running=$(until_then $(series) | tail -1)
+if [ -n "$until" ] && [ -n "$running" ] && [ "$(database_of "$running")" != "$present" ]; then
+    echo "at that time another database was running than the one of the copies from before it. Its first full copy was not \
+ready, and nothing was changed."
+    list_databases
     exit 1
 fi
 
@@ -170,6 +197,8 @@ if ! is_at_the_time; then
         [[ $next > ${copy%/*} ]] && [ "$(database_of "$next")" = "$present" ] || continue
         end=$(last_change)
         end=$(date -d "${end:-$(time_of "$copy")}" "+%Y-%m-%d %H:%M:%S")
+        # a copy gets its name after the changes that were made meanwhile, and no earlier time leads to it
+        [[ ! $end < $(time_of "$copy") ]] || end=$(time_of "$copy")
         [ "$(date -d "${until:-now}" +%s)" -gt "$(date -d "$end 1 second" +%s)" ] || break
         echo "the copies do not have what happened after $end, and the present database is as it was. For the state of that time:"
         command_for "$end 1 second"

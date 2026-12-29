@@ -36,9 +36,10 @@ reason() {
 readonly NAMED_AFTER_A_TIME='20[0-9][0-9]-[01][0-9]-[0-3][0-9]_[0-2][0-9][0-5][0-9][0-5][0-9]'
 # 2026-12-29_143000 as a time that date understands
 time_of() { local n=${1##*/}; echo "${n:0:10} ${n:11:2}:${n:13:2}:${n:15:2}"; }
-# name_now [LAST]: a name that comes after this one in any case, because the order of the names counts.
+# name_now [LAST]: a name that comes after this one in any case, because the order of the names counts. Without one it is at
+# least a time that the pattern knows, also when the clock of the server begins at 1970.
 name_now() {
-    local name last=${1:-}
+    local name last=${1:-2000-01-01_000000}
     last=${last##*/}
     name=$(date +%Y-%m-%d_%H%M%S)
     [[ $name > $last ]] || name=$(date -d "$(time_of "$last") 1 second" +%Y-%m-%d_%H%M%S)
@@ -57,7 +58,22 @@ copies() {
     for one in $all; do copies_of "$one" || return 1; done
 }
 
-database_of() { cat "/backups/$1/database" 2>/dev/null || echo unknown; }
+# The number of a series is in its copies too, for when the file was lost.
+database_of() {
+    local its
+    its=$(cat "/backups/$1/database" 2>/dev/null)
+    [ -n "$its" ] ||
+        its=$(sed -n 's/.*"System-Identifier": \([0-9]*\).*/\1/p' "/backups/$1"/20*/backup_manifest 2>/dev/null | head -1)
+    echo "${its:-unknown}"
+}
+
+# made_at SERIES/COPY: when it was made, in seconds, by the clock of the database.
+made_at() {
+    local at
+    at=$(tar --zstd --occurrence=1 -xOf "/backups/$1/base.tar.zst" backup_label 2>/dev/null |
+        sed -n 's/^START TIME: \([-0-9]* [:0-9]*\).*/\1/p')
+    date -d "${at:-1970-01-01}" +%s
+}
 
 # The kept files in a folder as SIZE TIME NAME. Those that intake is still writing, and what it notes for itself and deletes
 # again, have a name that begins with a dot.
@@ -83,6 +99,11 @@ recover() {
     local copy=/backups/$1 changes=/backups/${1%/*}/changes until=${3:-} last
     scratch=$2
     recovered=""
+    # The name can be wrong when the clock was, and PostgreSQL does not always notice that a time is from before the copy.
+    if [ -n "$until" ] && [ "$(made_at "$1")" -gt "$(date -d "$until" +%s)" ]; then
+        echo "it was made after that time" > "$said"
+        return 1
+    fi
     # The last whole file with changes. During the weekly test others come after it. A folder that cannot be read must not
     # count as one without changes.
     last=$(find "$changes" -regextype egrep -regex '.*/[0-9A-F]{24}(\.gz)?' -printf '%f\n' 2> "$said" | sort | tail -1) || return 1
@@ -112,7 +133,7 @@ last_change() { sed -n 's/.*last completed transaction was at log time //p' "$sc
 has_reached() {
     local high low its file=${2%.gz}
     ! is_at_the_time || return 0
-    IFS=/ read -r high low < <(sed -n 's|.*redo done at \([0-9A-F/]*\) .*|\1|p' "$scratch/log")
+    IFS=/ read -r high low < <(sed -n 's|.*redo done at \([0-9A-F/]*\) .*|\1|p' "$scratch/log" | tail -1)
     its=$(printf '%08X%08X' "0x$high" $((0x$low >> 24)))
     [[ ! ${file:8:16} < $its ]] || return 0
     # the last change of all may stand in it, and then nothing in it is damaged
@@ -133,8 +154,9 @@ replay() {
     # Otherwise it asks for a file long before it needs it, and one that is missing then stops it too early.
     settings+=(-c recovery_prefetch=off)
     [ -z "$2" ] || settings+=(-c "recovery_target_time=$2" -c recovery_target_action=promote)
-    # a file of its own, because the database goes on writing while others use $said
-    postgres -D "$scratch/data" "${settings[@]}" > "$scratch/log" 2>&1 &
+    # A file of its own, because the database goes on writing while others use $said. A second try begins in the middle of the
+    # changes, and only the first one has said then when the last of them was made.
+    postgres -D "$scratch/data" "${settings[@]}" >> "$scratch/log" 2>&1 &
     recovered=$!
     while kill -0 "$recovered" 2>/dev/null; do
         if pg_isready -q -h "$scratch"; then

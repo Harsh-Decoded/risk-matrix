@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tries the rules of the backup that take weeks to happen by themselves, on containers of its own.
-# Needs Docker and the image app:local. Leaves nothing behind. Takes two and a half minutes. scripts/smoke.sh has the plain case:
+# Needs Docker and the image app:local. Leaves nothing behind. Takes three minutes. scripts/smoke.sh has the plain case:
 # a copy is made and tried, the database is lost and comes back.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -204,11 +204,23 @@ printf '%s\n' "pg_basebackup: error: could not write: No space left on device" "
         -c 'cat > /tmp/x; . /scripts/common.sh; reason /tmp/x' | grep -q "No space left" ||
     { echo "the last line is taken for the reason"; exit 1; }
 
+step "a name is one that is seen, also while the clock of the server is at its beginning"
+docker run --rm -v "$work/scripts:/scripts:ro" --entrypoint bash postgres:18.7-trixie -c '. /scripts/common.sh
+    date() { if [ "$1" = -d ]; then command date "$@"; else command date -d "1970-01-01 00:00:10" "$@"; fi; }
+    [[ $(name_now) = $NAMED_AFTER_A_TIME ]]' || { echo "it is not"; exit 1; }
+
 step "r30 a file with changes for which there was no room is written again when there is some"
 compose stop backup >/dev/null 2>&1
 in_backups 'truncate -s 6144000 20*/changes/*.partial'
 start backup
 expect t "$FOLLOWS"
+
+step "a series whose number of the database was lost goes on"
+compose stop backup >/dev/null 2>&1
+in_backups 'rm 20*/database'
+start backup
+expect t "$FOLLOWS"
+[ "$(series_count)" -eq 1 ] || { echo "a new series was begun without a reason"; exit 1; }
 
 step "changes that nobody copied begin a new series with a full copy"
 compose stop backup >/dev/null 2>&1
@@ -238,6 +250,13 @@ start backup
 expect $((made + 4)) "$(runs backup)"
 [ "$(series_count)" -eq 4 ] || { echo "the copies of two databases are in one series"; exit 1; }
 in_backups 'rm -r $(ls -d 20* | tail -2 | head -1)'
+# and the same with a slot that has no place yet, which a stop right after it was made leaves behind
+compose stop backup >/dev/null 2>&1
+sql "SELECT pg_drop_replication_slot('backup'); SELECT pg_create_physical_replication_slot('backup')" >/dev/null
+start backup
+expect $((made + 5)) "$(runs backup)"
+expect t "$FOLLOWS"
+in_backups 'rm -r $(ls -d 20* | tail -2 | head -1)'
 
 step "r30 names from a clock that was ahead hold nothing up"
 compose stop backup >/dev/null 2>&1
@@ -246,6 +265,13 @@ sql "UPDATE day_cycle.run SET started_at = started_at + interval '1 day', ended_
      WHERE id = (SELECT max(id) FROM day_cycle.run WHERE job = 'backup')"
 sql "SELECT pg_drop_replication_slot('backup')" >/dev/null
 start backup
+# or it is this server's clock that is behind, and then the names are right
+expect "f|t" "$(newest backup "the clock of this server is behind%still to come")"
+expect t "$FOLLOWS"
+in_backups '[[ $(ls -d 20* | tail -2 | head -1) > $(date -d "20 hours" +%F_%H%M%S) ]]' || { echo "the names were changed at once"; exit 1; }
+sed -i 's/^readonly CLOCK_SETTLES_AFTER=.*/readonly CLOCK_SETTLES_AFTER=1/' "$work/scripts/backup.sh"
+compose restart backup >/dev/null 2>&1
+expect "t|t" "$(newest backup "copies are kept")"
 expect 1 "SELECT count(*) FROM (SELECT ended_at <= now() AS is_over FROM day_cycle.run WHERE job = 'backup' ORDER BY id DESC LIMIT 1) WHERE is_over"
 expect t "$FOLLOWS"
 [ "$(series_count)" -eq 4 ] || { echo "no new series"; exit 1; }
@@ -274,6 +300,10 @@ docker stop smoke-backup-starting >/dev/null
 refuses "is not a time" compose run --rm restore 2026-12-29
 refuses "is not a time" compose run --rm restore "01/02/2026 14:30"
 refuses "is still to come" compose run --rm restore "$(TZ=Asia/Kolkata date -d '1 year' '+%F %H:%M')"
+# a wrong clock gave this one its name
+in_backups 'cd $(ls -d 20* | tail -1); cp -r $(ls -d 20* | tail -1) 2025-01-01_020000'
+refuses "this copy cannot be used: it was made after that time" compose run --rm restore "2025-01-02 14:30"
+in_backups 'rm -r 20*/2025-01-01_020000'
 printf '#!/bin/sh\necho "$@" >> /backups/arguments\nexec /usr/bin/psql "$@"\n' > "$work/psql"
 chmod 755 "$work/psql"
 # shellcheck disable=SC2086 # the time without quotation marks counts as well
@@ -327,6 +357,12 @@ in_backups 'last=$(ls -d 20* | tail -1); cp -r $last $(date -d "1 day" +%F_%H%M%
 if text=$(compose run --rm restore 2>/dev/null); then echo "should have failed: $text"; exit 1; fi
 [ "$(offered "$text" | wc -l)" -eq 3 ] || { echo "not three databases in: $text"; exit 1; }
 in_backups 'rm -r $(ls -d 20* | tail -1)'
+# a time at which the empty one ran is not answered with the old one, also when its first copy was not ready
+began=${started_by_mistake%%,*}
+in_backups "mkdir away; mv $began/20* away"
+refuses "at that time another database was running" \
+    compose run --rm restore "${began:0:10} ${began:11:2}:${began:13:2}:${began:15:2}"
+in_backups "mv away/* $began; rmdir away"
 docker run --rm -v smoke-backup_db-data:/data --entrypoint mkdir postgres:18.7-trixie -p /data/18/restored-2026-01-01_000000
 restore restore "$(offered "$text" | head -1)"
 docker run --rm -v smoke-backup_db-data:/data --entrypoint ls postgres:18.7-trixie /data/18 | grep restored- &&
@@ -357,6 +393,9 @@ in_files 'cat downloads/2026-09-01/LATE.zip' | grep -qx newer || { echo "an olde
 docker run -d --rm --name smoke-backup-holding -v smoke-backup_files:/files --entrypoint flock postgres:18.7-trixie /files sleep 60 >/dev/null
 refuses "another restore is still running" compose run --rm restore files
 docker rm -f smoke-backup-holding >/dev/null
+in_backups 'mv files away'
+refuses "has no kept files. Is its share connected" compose run --rm restore files
+in_backups 'mv away files'
 compose run --rm restore files >/dev/null 2>&1
 in_files "$kept_files" | grep -qx 2 || { echo "the kept files alone are not back"; exit 1; }
 
@@ -427,6 +466,11 @@ step "a moment that nobody copied is not answered with an older state"
 made=$(sql "$(runs backup)")
 start backup
 expect $((made + 1)) "$(runs backup)"
+# the last change that is copied, and no later one from which the database could tell its time a second time
+sql "CREATE TABLE public.since (n int)"
+sql "CHECKPOINT"
+sql "SELECT pg_switch_wal()" >/dev/null
+expect t "SELECT restart_lsn >= pg_current_wal_lsn() FROM pg_replication_slots"
 compose stop backup >/dev/null 2>&1
 sql "SELECT pg_drop_replication_slot('backup'); CREATE TABLE public.not_copied (n int)" >/dev/null
 moment=$(now)
@@ -437,11 +481,18 @@ if text=$(compose run --rm restore "$moment" 2>&1); then echo "should have faile
 [ "$(offered "$text" | wc -l)" -eq 2 ] || { echo "not two moments in: $text"; exit 1; }
 restore restore "$(offered "$text" | head -1)"
 start db
-expect "before_it,last,more" "$TABLES"
+expect "before_it,last,more,since" "$TABLES"
 compose stop >/dev/null 2>&1
 restore restore "$(offered "$text" | tail -1)"
 start db
-expect "before_it,last,more,not_copied" "$TABLES"
+expect "before_it,last,more,not_copied,since" "$TABLES"
+# when nothing was changed after a copy, it can still be had with the command that is given
+compose stop >/dev/null 2>&1
+in_backups "cd \$(ls -d 20* | tail -2 | head -1); mv \$(ls -d 20* | tail -1) $(date -d "$moment 2 seconds ago" +%F_%H%M%S)"
+if text=$(compose run --rm restore "$moment" 2>&1); then echo "should have failed: $text"; exit 1; fi
+restore restore "$(offered "$text" | head -1)"
+start db
+expect "before_it,last,more,since" "$TABLES"
 # the same when the server was lost before the first copy of a series was ready
 compose stop >/dev/null 2>&1
 in_backups 'last=$(ls -d 20* | tail -1); new=$(date -d "1 day" +%F_%H%M%S); mkdir -p $new/changes; cp $last/database $new'
@@ -452,13 +503,13 @@ step "a copy whose last file with changes was only begun is good"
 in_backups 'cd $(ls -d 20* | tail -1); f=$(tar -tf 20*/pg_wal.tar | grep -m 1 -xE "[0-9A-F]{24}"); rm changes/*; truncate -s 16M changes/$f.partial'
 restore restore
 start db
-expect "before_it,last,more,not_copied" "$TABLES"
+expect "before_it,last,more,not_copied,since" "$TABLES"
 
 step "a damaged copy changes nothing"
 compose stop >/dev/null 2>&1
 in_backups 'for f in 20*/20*/base.tar.zst; do truncate -s 100000 $f; done'
 refuses "An older state can still be tried" compose run --rm restore
 start db
-expect "before_it,last,more,not_copied" "$TABLES"
+expect "before_it,last,more,not_copied,since" "$TABLES"
 
 step "done"
