@@ -22,12 +22,12 @@ export function TabbedPage({ title, parts }: { title: string; parts: readonly Pa
               </TabsTrigger>
             ))}
           </TabsList>
-          <Separator orientation="vertical" />
+          <Separator orientation="vertical" className="last:hidden" />
         </PageToolbar>
       )}
       {parts.map(({ value, content }) => (
         // the table inside takes the focus, so the panel itself is no stop of the Tab key
-        <TabsContent key={value} value={value} tabIndex={-1} className="flex min-h-0 flex-col gap-2 p-2">
+        <TabsContent key={value} value={value} tabIndex={-1} className="flex min-h-0 flex-col gap-2 overflow-y-auto p-2">
           {content}
         </TabsContent>
       ))}

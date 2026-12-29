@@ -8,8 +8,10 @@ export const PHONE_INDENT = 8
 export const PHONE_SCROLLER = 'touch-manipulation overscroll-contain select-none [-webkit-touch-callout:none]'
 /** the filter chips: one line, swiped sideways */
 export const CHIPS_LINE = 'overflow-x-auto overscroll-x-contain *:shrink-0 *:flex-nowrap'
-/** words in a cell: two lines as even as they go, then an ellipsis; text the page itself would cut wraps with them */
-export const WRAPPED = 'line-clamp-2 leading-tight text-balance break-words whitespace-normal **:whitespace-normal [&_.truncate]:inline'
+/** words in a cell: two lines as even as they go, then an ellipsis; text the page itself would cut wraps with them, but a
+ *  badge is one line high */
+export const WRAPPED =
+  'line-clamp-2 leading-tight text-balance break-words whitespace-normal **:whitespace-normal [&_.truncate]:inline [&_[data-slot=badge]]:whitespace-nowrap'
 /** the columns joined into a cell, after its own words: grey, as the wide grid draws them (JOINED_PART) */
 export const JOINED_WORDS = 'text-muted-foreground'
 /** a cell whose page puts a small button in it (a pencil shown on hover): no finger finds it there, the line's sheet has it */
