@@ -18,7 +18,7 @@ use crate::domain::sample::{Sample, SampleKind};
 const EVERYTHING: &str = "ALL";
 
 /// A moment as the database gives it: millionths of a second since 1970.
-type Micros = i64;
+pub(super) type Micros = i64;
 
 /// Client, segment, margin, when it was reached, whether it is complete, and the name and hash of its file.
 type PeakRow = (String, String, Decimal, Micros, bool, Option<String>, Option<String>);
@@ -27,11 +27,11 @@ fn unexpected(what: impl std::fmt::Display) -> sqlx::Error {
     sqlx::Error::Decode(format!("the database has {what} in the margins of a day").into())
 }
 
-fn moment(micros: Micros) -> Result<Timestamp, sqlx::Error> {
+pub(super) fn moment(micros: Micros) -> Result<Timestamp, sqlx::Error> {
     Timestamp::from_microsecond(micros).map_err(unexpected)
 }
 
-fn code(of: PeakOf) -> &'static str {
+pub(super) fn code(of: PeakOf) -> &'static str {
     match of {
         PeakOf::Everything => EVERYTHING,
         PeakOf::Segment(segment) => segment.code(),
@@ -125,7 +125,7 @@ pub async fn samples(
     Ok(samples)
 }
 
-async fn planned(db: &mut PgConnection, day: Date) -> Result<Vec<Sample>, sqlx::Error> {
+pub(super) async fn planned(db: &mut PgConnection, day: Date) -> Result<Vec<Sample>, sqlx::Error> {
     let rows: Vec<(i16, String, Micros, Option<Micros>)> = sqlx::query_as(
         "SELECT number, kind::text, (extract(epoch FROM planned_for) * 1000000)::bigint,
              (extract(epoch FROM taken_at) * 1000000)::bigint

@@ -13,6 +13,7 @@ import {
   LandmarkIcon,
   LayersIcon,
   ListIcon,
+  ScaleIcon,
   ScrollTextIcon,
   Settings2Icon,
   ShieldAlertIcon,
@@ -90,6 +91,15 @@ export const PAGES: readonly Page[] = [
     rights: ['positions.read.all'],
     keywords: 'limits funds ad hoc loss exposure margin used rules warnings',
     component: lazy(() => import('@/pages/risk/RiskControlPage').then((m) => ({ default: m.RiskControlPage }))),
+  },
+  {
+    path: '/margins',
+    label: 'Margins',
+    group: 'risk',
+    icon: ScaleIcon,
+    rights: ['positions.read.own'],
+    keywords: 'span exposure peak delivery shortfall funds concentration netting cross margin file sample steps',
+    component: lazy(() => import('@/pages/margins/MarginsPage').then((m) => ({ default: m.MarginsPage }))),
   },
   {
     path: '/bans',

@@ -6,6 +6,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use kernel::TraceId;
+use rpc::margins::NoAnswer;
 use serde::Serialize;
 
 #[derive(Debug)]
@@ -86,6 +87,22 @@ impl From<sqlx::Error> for Problem {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "no_database", message)
             }
             other => Self::fault(other),
+        }
+    }
+}
+
+/// Core has no answer, or cannot be asked.
+impl From<NoAnswer> for Problem {
+    fn from(problem: NoAnswer) -> Self {
+        match problem {
+            // asking the same again would give the same
+            NoAnswer::Refused(reason) => Self::new(StatusCode::CONFLICT, "refused", sentence(&reason)),
+            NoAnswer::Away(reason) => {
+                tracing::warn!(event = "request.without_core", "core {reason}");
+                let message =
+                    "This is not possible now, because the calculation does not answer. Try again in a moment.";
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, "no_core", message)
+            }
         }
     }
 }

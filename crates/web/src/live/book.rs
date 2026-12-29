@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use rpc::live::{Accounts, Alerts, Bans, Client, Contract, IndexOptions, Mark, Position, State, Underlying, Update};
+use rpc::live::{
+    Accounts, Alerts, Bans, Client, Contract, IndexOptions, MarginFiles, Mark, Position, State, Underlying, Update,
+};
 
 #[derive(Default)]
 pub struct Book {
@@ -14,6 +16,7 @@ pub struct Book {
     marks: BTreeMap<i64, Mark>,
     clients: BTreeMap<String, Known>,
     accounts: Accounts,
+    margin_files: MarginFiles,
     alerts: Alerts,
     bans: Bans,
     index_options: IndexOptions,
@@ -47,6 +50,9 @@ impl Book {
         if let Some(accounts) = &update.accounts {
             self.accounts.clone_from(accounts);
         }
+        if let Some(files) = &update.margin_files {
+            self.margin_files.clone_from(files);
+        }
         if let Some(alerts) = &update.alerts {
             self.alerts.clone_from(alerts);
         }
@@ -79,6 +85,7 @@ impl Book {
             alerts: None,
             bans: None,
             index_options: None,
+            margin_files: Some(self.margin_files.clone()),
         }
     }
 

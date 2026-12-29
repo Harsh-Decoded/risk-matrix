@@ -51,6 +51,8 @@ pub struct Setup {
 pub(crate) struct Shared {
     pub database: PgPool,
     pub access: Access,
+    /// Knows the margins as they stand now.
+    pub core: rpc::Connection,
     pub programs: Vec<(&'static str, rpc::Connection)>,
     pub live: Arc<Live>,
     pub is_https: bool,
@@ -60,9 +62,10 @@ pub async fn run(setup: Setup, stop: Stop) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, setup.port));
     let listener = TcpListener::bind(address).await.with_context(|| format!("opening port {}", setup.port))?;
     let live = Arc::<Live>::default();
-    tokio::spawn(Arc::clone(&live).follow(setup.core));
+    tokio::spawn(Arc::clone(&live).follow(setup.core.clone()));
     let shared = Arc::new(Shared {
         access: Access::new(setup.database.clone()),
+        core: setup.core,
         database: setup.database,
         programs: setup.programs,
         live,

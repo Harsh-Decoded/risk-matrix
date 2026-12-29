@@ -34,6 +34,22 @@ message Update {
   optional Bans bans = 11;
   // Nothing when they are the same as before.
   optional IndexOptions index_options = 12;
+  // Nothing when they are the same as before.
+  optional MarginFiles margin_files = 13;
+}
+
+// The SPAN files that the margins are calculated with.
+message MarginFiles {
+  repeated MarginFile all = 1;
+}
+
+message MarginFile {
+  // Such as NSEFO.
+  string segment = 1;
+  // Empty while there is none.
+  string name = 2;
+  // It is of the trading day before, because the day has none yet.
+  bool old = 3;
 }
 
 message Underlying {

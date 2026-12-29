@@ -113,6 +113,17 @@ pub fn parts(of: &margin::Parts, total: Decimal) -> Parts {
     }
 }
 
+/// Of every segment whose margins need such a file, in the exchanges' order.
+pub fn margin_files(basis: &margin::Basis) -> live::MarginFiles {
+    let needs_one = |s: &Segment| !matches!(s, Segment::NseCash | Segment::BseCash);
+    let file = |segment: Segment| {
+        let file = basis.segments.get(&segment)?.file.as_ref();
+        let name = file.map(|f| f.name.to_string()).unwrap_or_default();
+        Some(live::MarginFile { segment: segment.code().into(), name, old: file.is_some_and(|f| f.is_old) })
+    };
+    live::MarginFiles { all: Segment::ALL.into_iter().filter(needs_one).filter_map(file).collect() }
+}
+
 pub fn peak(of: &margin::Peak) -> live::Peak {
     live::Peak { margin: paise(of.margin), at: of.at.as_millisecond(), complete: of.is_complete }
 }

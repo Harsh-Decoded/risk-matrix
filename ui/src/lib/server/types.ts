@@ -173,6 +173,82 @@ export type ContractLine = {
 /** `found` counts all of them, and the list has only the first ones. */
 export type Contracts = { found: number; contracts: ContractLine[] }
 
+// ───────────────────────────── margins ─────────────────────────────
+/** Lines for a person to read. */
+export type MarginSteps = { text: string }
+
+/** What a client's futures and options on one share come to at an expiry that is near. Numbers are decimals as text. */
+export type DeliveryLine = {
+  client: string
+  name: string | null
+  segment: string
+  underlying: string
+  expiry: string
+  trading_days_left: number
+  /** those that the client gets, below zero when the client has to deliver them; nothing while the share has no price */
+  shares: string | null
+  /** those that need a margin */
+  charged: string | null
+  price: string | null
+  /** the cash margin of the share, in % */
+  rate: string | null
+  /** the part of it that is due by now, in % */
+  step: string
+  /** in rupees; nothing without the price or the rate */
+  margin: string | null
+}
+export type Deliveries = { deliveries: DeliveryLine[] }
+
+/** The margin of one lot, in rupees as text. */
+export type LotParts = {
+  /** why there is no margin; then the rest is empty */
+  missing: string | null
+  total: string | null
+  span: string | null
+  exposure: string | null
+  additional: string | null
+  cash: string | null
+}
+/** `value` is what one lot stands for, in rupees. */
+export type LotLine = ContractLine & { value: string | null; bought: LotParts; sold: LotParts }
+/** Of the present day, the only one that has margins. `found` counts all of them. */
+export type LotMargins = { day: string | null; found: number; contracts: LotLine[] }
+
+/** A moment at which the margins of a day were kept. */
+export type KeptMoment = {
+  at: string
+  /** the end of trading, and not a moment at random */
+  is_close: boolean
+  /** the margins were not calculated then */
+  is_missed: boolean
+}
+/** Amounts are in rupees. A margin is empty when nothing of it could be calculated. */
+export type KeptLine = {
+  who: string
+  is_account: boolean
+  name: string | null
+  peak: {
+    margin: string | null
+    at: string
+    is_complete: boolean
+    /** the margin file that it was calculated with */
+    file: string | null
+  } | null
+  /** nothing when nobody has entered any funds */
+  funds: string | null
+  /** how much of the peak the funds did not cover; only of all segments together */
+  shortfall: string | null
+  /** one for each of the moments; nothing where the client had no margin */
+  samples: ({ margin: string | null; is_complete: boolean } | null)[]
+}
+export type KeptMargins = {
+  /** every day that can be asked for, the newest first */
+  days: string[]
+  day: string | null
+  moments: KeptMoment[]
+  clients: KeptLine[]
+}
+
 /** `morning` and `evening`: only this session of the day is left out. */
 export type Closure = 'full' | 'morning' | 'evening'
 export type Holiday = { date: string; segment: string; occasion: string; closure: Closure }
@@ -571,6 +647,16 @@ export type LiveBook = {
   clients: LiveClient[]
   /** nothing when they are the same as before, or not for this user */
   accounts: { all: LiveAccount[] } | null
+  /** nothing when they are the same as before */
+  margin_files: { all: LiveMarginFile[] } | null
+}
+/** The SPAN file of a segment that needs one. */
+export type LiveMarginFile = {
+  segment: string
+  /** empty while there is none */
+  name: string
+  /** of the trading day before */
+  old: boolean
 }
 export type Alert = {
   number: number

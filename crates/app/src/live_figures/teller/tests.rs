@@ -5,7 +5,7 @@ use ::limits::{
     Severity, Usage,
 };
 use jiff::civil::date;
-use margin::{AccountMargin, Gap, Peak};
+use margin::{AccountMargin, Bases, Basis, FileInUse, Gap, Peak};
 use market_data::Quote;
 use positions::{Opening, OpeningLine};
 use reference::{
@@ -226,6 +226,31 @@ fn a_margin_says_what_the_positions_save_each_other_and_only_when_that_is_known(
     assert_eq!((margin.complete, margin.underlyings[0].saved, margin.alone[1].margin), (false, None, None));
     assert_eq!(margin.missing, ["XYZ 25 Jan 2027 200 call: the SPAN file does not have it"]);
     assert!(update.accounts.is_none(), "they are the same as before");
+}
+
+#[test]
+fn e1_an_old_margin_file_is_named_and_a_missing_one_too() {
+    let day = day(&["C1"], 2);
+    let (live, funds, mut teller) = (live(&day, &["C1"]), Funds::default(), Teller::default());
+    let with = |files: &[(Segment, Option<FileInUse>)]| {
+        let mut basis = Basis::default();
+        files.iter().for_each(|(segment, file)| basis.segments.entry(*segment).or_default().file.clone_from(file));
+        let mut bases = Bases::default();
+        bases.newest = Arc::new(basis);
+        Margins { bases: Arc::new(bases), ..margins(&day, [(1, None), (2, None)], vec![]) }
+    };
+    let old = FileInUse { name: "one.spn".into(), hash: "".into(), is_old: true, is_after_close: true };
+    let first = with(&[(Segment::Mcx, None), (Segment::NseCash, None), (Segment::NseFo, Some(old.clone()))]);
+    let mut files = |margins: &Margins| {
+        let update = teller.next(&Picture { margins: Some(margins), ..only(&live, &funds) }, AT).update;
+        let line = |f: rpc::live::MarginFile| (f.segment, f.name, f.old);
+        update.margin_files.map(|files| files.all.into_iter().map(line).collect::<Vec<_>>())
+    };
+    let line = |segment: &str, name: &str, is_old| (segment.to_string(), name.to_string(), is_old);
+    assert_eq!(files(&first), Some(vec![line("NSEFO", "one.spn", true), line("MCX", "", false)]));
+    assert_eq!(files(&first), None, "nothing is new");
+    let next = with(&[(Segment::NseFo, Some(FileInUse { is_old: false, ..old }))]);
+    assert_eq!(files(&next), Some(vec![line("NSEFO", "one.spn", false)]));
 }
 
 #[test]

@@ -12,8 +12,8 @@ use market_data::Market;
 use positions::{Live, PositionView};
 use reference::{Funds, Snapshot};
 use rpc::live::{
-    Account, Accounts, Alerts, Bans, Client, ContractMargin, IndexOptions, Margin, Mark, Position, SegmentMargin,
-    State, Underlying, UnderlyingMargin, Update,
+    Account, Accounts, Alerts, Bans, Client, ContractMargin, IndexOptions, Margin, MarginFiles, Mark, Position,
+    SegmentMargin, State, Underlying, UnderlyingMargin, Update,
 };
 use rust_decimal::Decimal;
 
@@ -60,6 +60,7 @@ struct Day {
     alerts: Alerts,
     bans: Bans,
     index_options: IndexOptions,
+    margin_files: MarginFiles,
 }
 
 struct Told {
@@ -110,6 +111,7 @@ impl Day {
             alerts: Alerts::default(),
             bans: Bans::default(),
             index_options: IndexOptions::default(),
+            margin_files: MarginFiles::default(),
             snapshot,
         }
     }
@@ -125,6 +127,8 @@ impl Day {
         out.underlyings = self.underlyings(now.market);
         let accounts = Accounts { all: margins.map(accounts).unwrap_or_default() };
         out.accounts = news(&mut self.accounts, accounts);
+        let files = margins.map(|m| wire::margin_files(&m.bases.newest)).unwrap_or_default();
+        out.margin_files = news(&mut self.margin_files, files);
         let open = standing.map_or(&[][..], |s| &s.alerts).iter();
         let alerts = Alerts { open: open.map(|a| wire::alert(a, self.about(a.subject.about))).collect() };
         out.alerts = news(&mut self.alerts, alerts);
@@ -138,6 +142,7 @@ impl Day {
         let has_other_sources = news(&mut self.missing_sources, out.missing_sources.clone()).is_some();
         let is_new = has_other_sources
             || out.accounts.is_some()
+            || out.margin_files.is_some()
             || out.alerts.is_some()
             || out.bans.is_some()
             || out.index_options.is_some()

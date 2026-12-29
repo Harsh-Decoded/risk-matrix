@@ -8,17 +8,19 @@ use jiff::Timestamp;
 use jiff::civil::{Date, date};
 use kernel::{Check, NodeStatus, Segment, State};
 use limits::{About, Acknowledgement, Counted, Figure, INDEX_FIGURES, Limited, Part, Reason, Severity, Subject, Unit};
+use margin::{KeptMargin, PeakOf, Sample, SampleKind, SampledMargin};
 use reference::{ContractName, Identity};
 use rpc::live::{
-    self, Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, Mark, Money,
-    Parts, Peak, Position, SegmentMargin, Underlying, UnderlyingMargin, Update, Usage,
+    self, Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, MarginFile,
+    MarginFiles, Mark, Money, Parts, Peak, Position, SegmentMargin, Underlying, UnderlyingMargin, Update, Usage,
 };
+use rpc::margins::{Delivery, LotMargin, LotSide};
 use rust_decimal::dec;
 use serde::Serialize;
 use serde_json::json;
 
 use super::{
-    alerts, audit, bans, calendar, client_list, clients, contracts, funds, health, holders, index_options,
+    alerts, audit, bans, calendar, client_list, clients, contracts, funds, health, holders, index_options, margins,
     order_systems, saved, session, trades, underlyings, users,
 };
 use crate::live::Message;
@@ -125,6 +127,7 @@ fn samples() -> String {
         trace_id: Some("0af7".into()),
     };
     exchange_samples(&mut out);
+    margin_samples(&mut out);
     out.add("AuditEntries", audit::Entries { entries: vec![entry.into()], has_more: false });
     let action = audit::ActionChoice { code: "user.added".into(), name: "User added".into() };
     out.add("AuditChoices", audit::AuditChoices { users: vec!["first.user".into()], actions: vec![action] });
@@ -333,6 +336,9 @@ fn live_messages() -> Vec<Message> {
         alerts: None,
         bans: None,
         index_options: None,
+        margin_files: Some(MarginFiles {
+            all: vec![MarginFile { segment: "NSEFO".into(), name: "one.spn".into(), old: true }],
+        }),
     };
     let alert = Alert {
         number: 1,
@@ -543,7 +549,54 @@ fn exchange_samples(out: &mut Samples) {
         open_interest: Some(1000),
         ..share.clone()
     };
+    let known = LotSide { total: "150".into(), span: "100".into(), exposure: "50".into(), ..LotSide::default() };
+    let unknown = LotSide { missing: "the contract has no price".into(), ..LotSide::default() };
+    let of_call = LotMargin { contract: 2, value: Some("1000".into()), bought: Some(known), sold: Some(unknown) };
+    let lots = vec![margins::LotLine::new(share.clone(), None), margins::LotLine::new(call.clone(), Some(of_call))];
+    out.add("LotMargins", margins::LotMargins { day: Some(DAY), found: 2, contracts: lots });
     out.add("Contracts", contracts::Contracts { found: 2, contracts: vec![share, call] });
     let holiday = |closure| calendar::Holiday { date: DAY, segment: "MCX", occasion: "A holiday".into(), closure };
     out.add("Calendar", calendar::Calendar { holidays: ["full", "morning", "evening"].map(holiday).into() });
+}
+
+fn margin_samples(out: &mut Samples) {
+    out.add("MarginSteps", margins::MarginSteps { text: "C001: margin 150.00\n".into() });
+    let without_price = Delivery {
+        client: "C001".into(),
+        segment: "NSEFO".into(),
+        underlying: "ONE".into(),
+        expiry: "2026-12-29".into(),
+        trading_days_left: 3,
+        step: "20".into(),
+        ..Delivery::default()
+    };
+    let [shares, charged, price, rate, margin] = ["-100", "100", "250.5", "20", "1002"].map(|t| Some(t.to_string()));
+    let known = Delivery { shares, charged, price, rate, margin, ..without_price.clone() };
+    let deliveries = [(known, Some("A client".into())), (without_price, None)];
+    let deliveries = deliveries.map(|(delivery, name)| margins::DeliveryLine::new(delivery, name)).into();
+    out.add("Deliveries", margins::Deliveries { deliveries });
+    let sample = |number, kind| Sample { number, kind, at: AT, taken_at: Some(AT) };
+    let moments = [sample(1, SampleKind::Random), sample(2, SampleKind::Close)];
+    let peak =
+        margin::Peak { margin: dec!(1000.5), at: AT, is_complete: true, file: Some("one.spn".into()), file_hash: None };
+    let taken = SampledMargin { number: 1, margin: dec!(900), is_complete: false };
+    let unknown = SampledMargin { margin: dec!(0), ..taken.clone() };
+    let holder =
+        |name: Option<&str>| holders::Holder { who: "C001".into(), is_account: false, name: name.map(Into::into) };
+    let line = |holder, kept, funds| margins::KeptLine::new(holder, kept, &moments, funds, PeakOf::Everything);
+    let clients = vec![
+        line(holder(Some("A client")), KeptMargin { peak: Some(peak.clone()), samples: vec![taken] }, Some(dec!(700))),
+        line(
+            holder(None),
+            KeptMargin {
+                peak: Some(margin::Peak { margin: dec!(0), is_complete: false, file: None, ..peak }),
+                samples: vec![unknown],
+            },
+            None,
+        ),
+        line(holder(None), KeptMargin::default(), None),
+    ];
+    let moment = |is_close| margins::Moment { at: AT, is_close, is_missed: !is_close };
+    let moments = vec![moment(false), moment(true)];
+    out.add("KeptMargins", margins::KeptMargins { days: vec![DAY], day: Some(DAY), moments, clients });
 }

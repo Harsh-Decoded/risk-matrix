@@ -180,7 +180,7 @@ pub fn margin(basis: &Basis, on: On, positions: impl IntoIterator<Item = (i64, i
         if let Some(day) = rules.date(on) {
             add_span(rules, day, &held, &mut underlyings);
             add_exposure(day, &held, &mut underlyings, &mut missing);
-            add_delivery(basis, rules, day, &held, prices, &mut underlyings, &mut missing);
+            add_delivery(basis, segment, day, &held, prices, &mut underlyings, &mut missing);
         }
         segments.push(SegmentMargin { segment, underlyings: underlyings.into_values().collect() });
     }
@@ -266,7 +266,7 @@ fn add_exposure(day: Date, held: &[Held], underlyings: &mut Underlyings, missing
 /// Bought options on shares, once their expiry is near.
 fn add_delivery(
     basis: &Basis,
-    rules: &SegmentBasis,
+    segment: Segment,
     day: Date,
     held: &[Held],
     prices: &impl Prices,
@@ -278,23 +278,18 @@ fn add_delivery(
         expiries.entry((h.underlying, h.terms.expiry)).or_default().push(h);
     }
     for ((underlying, expiry), held) in expiries {
-        let Some(step) = rules.trading_days_left(day, expiry).and_then(delivery::step) else { continue };
         let Some(bought) = held.iter().find(|h| h.terms.option.is_some() && h.size.is_sign_positive()) else {
             continue;
         };
-        let mut miss = |what| missing.push(Missing { contract: bought.contract, what });
-        let Some(rate) = basis.share_rate(underlying) else {
-            miss(Gap::Rate);
-            continue;
-        };
-        let Some(price) = prices.of_underlying(underlying) else {
-            miss(Gap::Price);
-            continue;
-        };
-        let deliverable: Vec<_> = held.iter().map(|h| Deliverable { size: h.size, option: h.terms.option }).collect();
-        let value = delivery::shares(price, &deliverable) * price;
-        entry(underlyings, underlying).parts.delivery +=
-            paise(value * rate / Decimal::ONE_HUNDRED * step / Decimal::ONE_HUNDRED);
+        let positions: Vec<_> = held.iter().map(|h| Deliverable { size: h.size, option: h.terms.option }).collect();
+        let Some(due) = delivery::due(basis, segment, day, (underlying, expiry), &positions, prices) else { continue };
+        match due.margin {
+            Some(margin) => entry(underlyings, underlying).parts.delivery += margin,
+            None => {
+                let what = if due.rate.is_none() { Gap::Rate } else { Gap::Price };
+                missing.push(Missing { contract: bought.contract, what });
+            }
+        }
     }
 }
 

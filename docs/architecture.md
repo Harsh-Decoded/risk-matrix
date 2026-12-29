@@ -311,6 +311,8 @@ flowchart LR
 - **A page asks for positions only while it shows them.** Alerts and the state of the connection come always.
 - **Trades come from the database, not from core.** The page asks every two seconds and names the last change that it knows,
   so the answer has only what is new. A new day or another list of clients begins the list again.
+- **Some margins are asked for.** The steps of a margin, deliveries and the margin of a lot come from core when somebody looks
+  at them, over `crates/rpc/proto/margins/v1/margins.proto`. Peaks of a day come from the database.
 - **Silence is a fault.** After 15 seconds without a word a page connects again. It keeps the last figures and says that they
   stand still, and why.
 - **Names have one home.** The names of segments and limits are written from the Rust code to `ui/src/lib/server/words.gen.ts`,
