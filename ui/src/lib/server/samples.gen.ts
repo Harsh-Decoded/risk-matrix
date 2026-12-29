@@ -28,15 +28,18 @@ import type {
   LiveMessages,
   LotMargins,
   MarginSteps,
+  MonthResults,
   OrderSystems,
   Preferences,
   ProblemBody,
+  Quotes,
   RoleLines,
   Runs,
   SignedInUser,
   Underlyings,
   UnknownTraders,
   Users,
+  WaitingAlerts,
 } from './types'
 
 export const problemBody = {
@@ -428,6 +431,11 @@ export const dayAlerts = {
   ]
 } satisfies DayAlerts
 
+export const waitingAlerts = {
+  "breaches": 2,
+  "warnings": 5
+} satisfies WaitingAlerts
+
 export const acknowledged = {
   "acknowledged": 2,
   "already": 1
@@ -617,6 +625,42 @@ export const lotMargins = {
     }
   ]
 } satisfies LotMargins
+
+export const quotes = {
+  "quotes": [
+    {
+      "contract": 1,
+      "last": "100.5",
+      "traded_today": true,
+      "traded_at": "2026-12-29T09:30:00Z",
+      "previous": "100.5",
+      "official_close": null,
+      "underlying": "100.5",
+      "greeks": {
+        "volatility": 0.125,
+        "volatility_from": "last trade",
+        "underlying_traded_today": true,
+        "delta": 0.5,
+        "gamma": 0.0004,
+        "theta": -2.5,
+        "vega": 4.0,
+        "theoretical": "101.25"
+      },
+      "no_greeks": null
+    },
+    {
+      "contract": 1,
+      "last": null,
+      "traded_today": false,
+      "traded_at": null,
+      "previous": null,
+      "official_close": null,
+      "underlying": null,
+      "greeks": null,
+      "no_greeks": "the underlying has no price"
+    }
+  ]
+} satisfies Quotes
 
 export const contracts = {
   "found": 2,
@@ -901,6 +945,28 @@ export const dayLoad = {
     "answer": null
   }
 } satisfies DayLoad
+
+export const monthResults = {
+  "days": [
+    {
+      "day": "2026-12-29",
+      "mtm": "-125.5",
+      "missing": [
+        "MCX"
+      ],
+      "is_complete": true
+    },
+    {
+      "day": "2026-12-29",
+      "mtm": null,
+      "missing": [
+        "NSEFO",
+        "MCX"
+      ],
+      "is_complete": false
+    }
+  ]
+} satisfies MonthResults
 
 export const runs = {
   "runs": [

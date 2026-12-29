@@ -9,20 +9,46 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::Segment;
 use market_data::{CurrentMarket, Market};
+use positions::previous_price;
 use reference::{Contract, Identity, Side};
-use rpc::prices::{FindQuotesRequest, FindQuotesResponse, Greeks, PriceSource, Quote, find_quotes};
+use rpc::prices::{FindQuotesRequest, FindQuotesResponse, Greeks, ListedQuote, PriceSource, Quote, find_quotes};
 
 use crate::node::Role;
 use crate::settings::Installation;
 use crate::table::in_columns;
 
 /// What core answers.
-pub fn source(market: CurrentMarket) -> PriceSource {
-    Arc::new(move |request| {
-        let market = market.borrow().clone().ok_or("no trading day is loaded")?;
-        let expiry = request.expiry.map(|day| day.parse::<Date>()).transpose().map_err(|e| e.to_string())?;
-        answer(&market, &request.symbol, expiry, Timestamp::now())
-    })
+pub struct Answers(pub CurrentMarket);
+
+impl Answers {
+    fn market(&self) -> Result<Arc<Market>, String> {
+        self.0.borrow().clone().ok_or_else(|| "no trading day is loaded".into())
+    }
+}
+
+impl PriceSource for Answers {
+    fn find(&self, request: &FindQuotesRequest) -> Result<FindQuotesResponse, String> {
+        let expiry = request.expiry.as_deref().map(str::parse::<Date>).transpose().map_err(|e| e.to_string())?;
+        answer(&*self.market()?, &request.symbol, expiry, Timestamp::now())
+    }
+
+    fn list(&self, contracts: &[i64]) -> Result<Vec<ListedQuote>, String> {
+        Ok(listed(&*self.market()?, contracts, Timestamp::now()))
+    }
+}
+
+/// Without the contracts that the day does not have.
+fn listed(market: &Market, contracts: &[i64], now: Timestamp) -> Vec<ListedQuote> {
+    let found: Vec<(Segment, &Contract)> = contracts.iter().filter_map(|id| market.contract(*id)).collect();
+    let quotes = market.look(found.iter().map(|(_, contract)| contract.id), now);
+    let line = |((segment, contract), quote): (&(Segment, &Contract), market_data::Quote)| ListedQuote {
+        contract: contract.id,
+        previous: previous_price(contract).map(|found| found.price.to_string()),
+        traded_at: market.traded_at(contract.id).map(Timestamp::as_millisecond),
+        underlying: market.spot(contract.underlying_id).map(|price| price.to_string()),
+        quote: Some(on_the_wire(*segment, contract, &quote)),
+    };
+    found.iter().zip(quotes).map(line).collect()
 }
 
 fn answer(market: &Market, symbol: &str, expiry: Option<Date>, now: Timestamp) -> Result<FindQuotesResponse, String> {
@@ -42,7 +68,12 @@ fn answer(market: &Market, symbol: &str, expiry: Option<Date>, now: Timestamp) -
     let underlying = market.spot(first.underlying_id).map(|price| price.to_string());
     found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| by_strike(&a.1.identity, &b.1.identity)));
     let quotes = market.look(found.iter().map(|(_, contract)| contract.id), now);
-    let quotes = found.iter().zip(quotes).map(|((segment, contract), quote)| Quote {
+    let quotes = found.iter().zip(quotes).map(|((segment, contract), quote)| on_the_wire(*segment, contract, &quote));
+    Ok(FindQuotesResponse { quotes: quotes.collect(), underlying })
+}
+
+fn on_the_wire(segment: Segment, contract: &Contract, quote: &market_data::Quote) -> Quote {
+    Quote {
         segment: segment.to_string(),
         contract: contract_in_words(&contract.identity),
         last: quote.last.map(|p| p.to_string()),
@@ -59,8 +90,7 @@ fn answer(market: &Market, symbol: &str, expiry: Option<Date>, now: Timestamp) -
             theoretical: format!("{:.4}", g.theoretical),
         }),
         no_greeks: quote.no_greeks.map(|why| why.words().into()),
-    });
-    Ok(FindQuotesResponse { quotes: quotes.collect(), underlying })
+    }
 }
 
 fn by_strike(a: &Identity, b: &Identity) -> Ordering {
@@ -152,7 +182,7 @@ mod tests {
     use jiff::civil::date;
     use kernel::ist;
     use market_data::{Mark, News};
-    use reference::{DayState, SegmentDay, Snapshot, Terms, Underlying, UnderlyingKind};
+    use reference::{ClosingPrices, DayState, SegmentDay, Snapshot, Terms, Underlying, UnderlyingKind};
     use rust_decimal::{Decimal, dec};
 
     use super::*;
@@ -183,7 +213,10 @@ mod tests {
             option(4, dec!(24100), Side::Call),
             option(3, dec!(24000), Side::Put),
             option(2, dec!(24000), Side::Call),
-            contract(1, Identity::Future { symbol: "NIFTY".into(), expiry: EXPIRY }),
+            Contract {
+                closing: Some(ClosingPrices { settlement: Some(dec!(23990)), ..ClosingPrices::default() }),
+                ..contract(1, Identity::Future { symbol: "NIFTY".into(), expiry: EXPIRY })
+            },
             contract(5, Identity::Future { symbol: "NIFTY".into(), expiry: date(2027, 2, 23) }),
         ];
         let nifty = Underlying { kind: UnderlyingKind::Index, symbol: "NIFTY".into(), isin: None };
@@ -207,5 +240,12 @@ mod tests {
         assert!(lines[4].contains("24000 put") && lines[4].contains("at the money  -0.4688"), "{text}");
         assert!(lines[5].contains("24100 call"), "{text}");
         assert!(super::answer(&market, "NIFTY", None, now).unwrap_err().contains("no share NIFTY"));
+
+        let listed = listed(&market, &[2, 99, 1], now);
+        assert_eq!(listed.iter().map(|q| q.contract).collect::<Vec<_>>(), [2, 1], "the day does not have 99");
+        assert_eq!(listed[0].traded_at, Some(now.as_millisecond()));
+        assert_eq!((&listed[0].previous, &listed[1].previous), (&None, &Some("23990".into())));
+        let last = |at: usize| listed[at].quote.as_ref().and_then(|q| q.last.as_deref());
+        assert_eq!((last(0), last(1)), (Some("350.5"), Some("24050")));
     }
 }

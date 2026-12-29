@@ -190,8 +190,10 @@ fn a_price_says_whether_the_contract_traded_today() {
     );
     let old = quote(&m, FUTURE);
     assert_eq!((old.last, old.traded_today), (Some(dec!(24100)), false));
+    assert_eq!(m.traded_at(FUTURE), Some(at(10, 0) - Duration::from_secs(7 * 86_400)), "not when it was heard of");
     trade_at(&m, Segment::NseFo, FUTURE, dec!(24100), at(10, 1));
     assert!(quote(&m, FUTURE).traded_today);
+    assert_eq!(m.traded_at(FUTURE), Some(at(10, 1)));
 
     let by_quantity = |quantity| {
         let news = News::Trade { token: SHARE_AT_BSE + 1000, price: dec!(1500), mark: Mark::Quantity(quantity) };
@@ -199,7 +201,9 @@ fn a_price_says_whether_the_contract_traded_today() {
         quote(&m, SHARE_AT_BSE).traded_today
     };
     assert!(!by_quantity(0));
+    assert_eq!(m.traded_at(SHARE_AT_BSE), None, "nobody knows when it was");
     assert!(by_quantity(5));
+    assert_eq!(m.traded_at(SHARE_AT_BSE), Some(at(10, 0)));
 }
 
 /// BSE gives no time of a trade, and its line may repeat the picture of the evening before.
@@ -505,4 +509,15 @@ fn a_busy_line_and_many_greeks_are_no_trouble() {
     let start = Instant::now();
     assert_eq!(m.renew_greeks(at(10, 0)).wanted, 5_000);
     assert!(start.elapsed() < Duration::from_millis(50) * slower, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_contract_is_found_by_its_number_in_its_segment() {
+    let market = market();
+    for (segment, day) in &market.day().days {
+        for contract in day.contracts() {
+            assert_eq!(market.contract(contract.id), Some((*segment, contract)));
+        }
+    }
+    assert_eq!(market.contract(-1), None);
 }

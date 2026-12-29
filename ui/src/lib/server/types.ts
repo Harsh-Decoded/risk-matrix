@@ -138,6 +138,50 @@ export type UserChange =
   | 'unlock'
   | 'sign_out'
 
+// ───────────────────────────── results and prices ─────────────────────────────
+/** The trading days of the present month before the present day, in order. */
+export type MonthResults = { days: DayResult[] }
+export type DayResult = {
+  day: string
+  /** in rupees, of all clients that the user sees; nothing when no segment is closed */
+  mtm: string | null
+  /** codes of the segments that traded and are not closed */
+  missing: string[]
+  /** otherwise a price, a trade or an opening position is missing */
+  is_complete: boolean
+}
+
+/** Without the contracts that the present day does not have. */
+export type Quotes = { quotes: QuoteLine[] }
+export type QuoteLine = {
+  contract: number
+  last: string | null
+  /** otherwise the last price is of an earlier day */
+  traded_today: boolean
+  traded_at: string | null
+  /** what the trading day before ended at */
+  previous: string | null
+  /** today's, once the exchange has announced it */
+  official_close: string | null
+  underlying: string | null
+  /** of one unit, and only of options */
+  greeks: UnitGreeks | null
+  /** why an option has none */
+  no_greeks: string | null
+}
+export type UnitGreeks = {
+  /** 0.12 is 12% a year */
+  volatility: number
+  volatility_from: string
+  /** otherwise measured against its price at yesterday's close */
+  underlying_traded_today: boolean
+  delta: number
+  gamma: number
+  theta: number
+  vega: number
+  theoretical: string
+}
+
 // ───────────────────────────── contracts and holidays ─────────────────────────────
 export type ContractDay = {
   /** every day that can be asked for, the newest first */
@@ -322,6 +366,8 @@ export type ClientFundsList = {
 }
 
 export type Severity = 'breach' | 'warning'
+/** How many alerts of the present day nobody has seen as bad as they are. */
+export type WaitingAlerts = { breaches: number; warnings: number }
 export type DayAlert = {
   number: number
   /** the code of a client, or of a broker account whose clients count as one */

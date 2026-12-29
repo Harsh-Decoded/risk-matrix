@@ -7,7 +7,7 @@ mod wire {
     tonic::include_proto!("margins.v1");
 }
 
-use crate::Connection;
+use crate::{Connection, NoAnswer};
 use wire::margins_client::MarginsClient;
 use wire::margins_server::{Margins, MarginsServer};
 pub use wire::{Delivery, LotMargin, LotSide};
@@ -65,31 +65,6 @@ impl<S: MarginSource> Margins for MarginService<S> {
         let contracts = request.into_inner().contracts;
         let all = self.ask(move |source| source.lot_margins(&contracts)).await?;
         Ok(Response::new(FindLotMarginsResponse { all }))
-    }
-}
-
-/// Why there is no answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NoAnswer {
-    /// Core says so, in words.
-    Refused(String),
-    /// Core cannot be asked, in words that follow its name.
-    Away(String),
-}
-
-impl From<Status> for NoAnswer {
-    fn from(e: Status) -> Self {
-        match e.code() {
-            tonic::Code::FailedPrecondition => Self::Refused(e.message().into()),
-            _ => Self::Away(crate::problem(&e)),
-        }
-    }
-}
-
-impl std::fmt::Display for NoAnswer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Refused(reason) | Self::Away(reason)) = self;
-        f.write_str(reason)
     }
 }
 

@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::State;
 use jiff::Timestamp;
 use jiff::civil::Date;
-use limits::{About, Acknowledgement, IndexLook, IndexSide, Reason, StoredAlert};
+use limits::{About, Acknowledgement, IndexLook, IndexSide, Reason, Severity, StoredAlert};
 use reference::ContractName;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -181,6 +181,29 @@ pub async fn list(State(web): Web, asker: Asker, Asked(which): Asked<Which>) -> 
     alerts.retain(|a| sees_alert(&asker.person, &a.alert.subject.who, &a.alert.subject.reason.code()));
     let names = Names::of(&mut db, &alerts).await?;
     Ok(Json(Alerts { day: Some(day), alerts: alerts.into_iter().map(|a| AlertLine::new(a, &names)).collect() }))
+}
+
+/// How many alerts of the present day nobody has seen as bad as they are.
+#[derive(Default, Serialize)]
+pub struct WaitingAlerts {
+    pub breaches: usize,
+    pub warnings: usize,
+}
+
+pub async fn waiting(State(web): Web, asker: Asker) -> Answer<WaitingAlerts> {
+    let mut db = web.database.acquire().await?;
+    let Some(day) = newest_day(&mut db).await? else { return Ok(Json(WaitingAlerts::default())) };
+    let mut out = WaitingAlerts::default();
+    for stored in limits::read_alerts(&mut db, day).await? {
+        let subject = &stored.alert.subject;
+        if stored.is_unseen() && sees_alert(&asker.person, &subject.who, &subject.reason.code()) {
+            match stored.alert.severity {
+                Severity::Breach => out.breaches += 1,
+                Severity::Warning => out.warnings += 1,
+            }
+        }
+    }
+    Ok(Json(out))
 }
 
 #[derive(Deserialize)]

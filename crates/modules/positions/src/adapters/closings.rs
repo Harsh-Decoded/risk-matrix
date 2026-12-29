@@ -131,6 +131,45 @@ pub async fn client_days(
         .collect()
 }
 
+/// What everybody gained on a day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DayTotal {
+    pub day: Date,
+    /// Those that are closed.
+    pub segments: Vec<Segment>,
+    pub mtm: Decimal,
+    pub is_complete: bool,
+}
+
+/// The closed days from `first` to `last` in order, of these clients or of everybody.
+pub async fn day_totals(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+    clients: Option<&[String]>,
+) -> Result<Vec<DayTotal>, sqlx::Error> {
+    let rows: Vec<(String, Vec<String>, Decimal, bool)> = sqlx::query_as(
+        "SELECT c.trading_day::text, array_agg(DISTINCT c.segment), coalesce(sum(d.day_mtm), 0),
+                coalesce(bool_and(d.is_complete), true)
+         FROM positions.closing c
+         LEFT JOIN positions.client_day d
+             ON d.trading_day = c.trading_day AND d.segment = c.segment AND ($3::text[] IS NULL OR d.client = ANY($3))
+         WHERE c.trading_day BETWEEN $1::date AND $2::date
+         GROUP BY c.trading_day
+         ORDER BY c.trading_day",
+    )
+    .bind(first.to_string())
+    .bind(last.to_string())
+    .bind(clients)
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|(day, codes, mtm, is_complete)| {
+            let segments = codes.iter().map(|code| segment(code)).collect::<Result<_, _>>()?;
+            Ok(DayTotal { day: date(&day)?, segments, mtm, is_complete })
+        })
+        .collect()
+}
+
 /// What was held at the end of a day, by one client or by everybody, by client and contract.
 pub async fn closed_positions(
     db: &mut PgConnection,

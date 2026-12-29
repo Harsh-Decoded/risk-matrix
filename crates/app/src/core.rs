@@ -57,7 +57,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let bases = margins::watch(site, Arc::clone(&board), market.clone())?;
     let sources = Sources { bases, market: market.clone(), book: positions.book() };
     let about_margins = show_margins::Answers { margins, sources: sources.clone() };
-    let services = Routes::new(rpc::prices::server(show_prices::source(market.clone())))
+    let services = Routes::new(rpc::prices::server(show_prices::Answers(market.clone())))
         .add_service(rpc::positions::server(show_positions::source(Arc::clone(&positions))))
         .add_service(rpc::margins::server(about_margins))
         .add_service(rpc::live::server(live_figures::source(live)));
