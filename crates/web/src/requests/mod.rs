@@ -20,6 +20,8 @@ mod index_options;
 mod limits;
 mod margins;
 mod order_systems;
+mod quotes;
+mod results;
 mod rules;
 mod saved;
 mod session;
@@ -101,6 +103,7 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .put("/api/broker-accounts", MANAGE_CLIENTS, client_list::save_account)
         .post("/api/broker-accounts/list", MANAGE_CLIENTS, client_list::load_accounts)
         .get("/api/alerts", One(&[Right::SeeOwnPositions]), alerts::list)
+        .get("/api/alerts/waiting", One(&[Right::SeeOwnPositions]), alerts::waiting)
         .post("/api/alerts/acknowledge", One(&[Right::AcknowledgeAlerts]), alerts::acknowledge)
         .get("/api/limits", SEE_LIMITS, limits::list)
         .put("/api/limits", SET_LIMITS, limits::change)
@@ -122,6 +125,8 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .get("/api/deliveries", One(&[Right::SeeOwnPositions]), margins::deliveries)
         .get("/api/lot-margins", One(&[Right::SeeOwnPositions]), margins::per_lot)
         .get("/api/kept-margins", One(&[Right::SeeOwnPositions]), margins::kept)
+        .get("/api/quotes", One(&[Right::SeeOwnPositions]), quotes::list)
+        .get("/api/results/month", One(&[Right::SeeOwnPositions]), results::month)
         .get("/api/calendar", One(&[Right::SeeOwnPositions]), calendar::holidays)
         .get("/api/special-sessions", One(&[Right::SeeOwnPositions]), special_sessions::list)
         .put("/api/special-sessions", LOAD_DAYS, special_sessions::change)

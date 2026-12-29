@@ -14,6 +14,7 @@ use rpc::live::{
     Position, SegmentMargin, State, Underlying, UnderlyingMargin, Update, Usage,
 };
 use rpc::margins::{Delivery, LotMargin, LotSide, MarginSource};
+use rpc::prices::{self, FindQuotesRequest, FindQuotesResponse, ListedQuote, PriceSource, Quote};
 use tokio::sync::mpsc::Sender;
 
 /// Prices are in ten-thousandths of a rupee, and this many are one paisa.
@@ -163,7 +164,7 @@ impl Desk {
             contracts: if whole { self.contracts.clone() } else { Vec::new() },
             underlyings: underlyings.collect(),
             marks: marks.collect(),
-            alerts: whole.then(|| Alerts { open: alerts(&clients, now) }),
+            alerts: Some(Alerts { open: alerts(&clients, now) }),
             clients,
             accounts: whole.then_some(accounts),
             bans: Some(self.bans()),
@@ -401,12 +402,12 @@ fn position(held: &Held, contract: &Contract, prices: &[i64]) -> Position {
     }
 }
 
+/// They come and go with the prices.
 fn alerts(clients: &[Client], now: Timestamp) -> Vec<Alert> {
-    let limits = clients.iter().filter_map(|c| Some((c, c.state.as_ref()?.limits.first()?)));
+    let limits = clients.iter().zip(1..).filter_map(|(c, number)| Some((number, c, c.state.as_ref()?.limits.first()?)));
     limits
-        .filter(|(_, usage)| !usage.severity.is_empty())
-        .zip(1..)
-        .map(|((client, usage), number)| Alert {
+        .filter(|(_, _, usage)| !usage.severity.is_empty())
+        .map(|(number, client, usage)| Alert {
             number,
             who: client.code.clone(),
             severity: usage.severity.clone(),
@@ -428,6 +429,7 @@ fn margin_files() -> MarginFiles {
 }
 
 /// Answers for the desk of the browser that connected last.
+#[derive(Clone)]
 struct Answers(SharedDesk);
 
 impl Answers {
@@ -476,7 +478,44 @@ impl MarginSource for Answers {
     }
 }
 
+impl PriceSource for Answers {
+    fn find(&self, _: &FindQuotesRequest) -> Result<FindQuotesResponse, String> {
+        Err("made up figures have no list of contracts".into())
+    }
+
+    fn list(&self, contracts: &[i64]) -> Result<Vec<ListedQuote>, String> {
+        self.ask(|desk| {
+            let known = desk.contracts.iter().filter(|c| contracts.contains(&c.id));
+            Ok(known.map(|contract| desk.quote(contract)).collect())
+        })
+    }
+}
+
 impl Desk {
+    #[allow(clippy::cast_precision_loss)]
+    fn quote(&self, contract: &Contract) -> ListedQuote {
+        let paise = |price: i64| rupees(price / PRICE_PARTS);
+        let (price, delta) = worth(contract, &self.prices);
+        let traded_today = contract.id % 9 != 0;
+        let greeks = (contract.kind == "option").then(|| prices::Greeks {
+            volatility: 0.145,
+            volatility_from: "last trade".into(),
+            underlying_traded_today: true,
+            delta: delta as f64 / 100.0,
+            gamma: 0.0004,
+            theta: -2.5,
+            vega: 4.0,
+            theoretical: paise(price),
+        });
+        ListedQuote {
+            contract: contract.id,
+            quote: Some(Quote { last: Some(paise(price)), traded_today, greeks, ..Quote::default() }),
+            previous: contract.previous.map(paise),
+            traded_at: Some(Timestamp::now().as_millisecond() - if traded_today { 0 } else { 100_000_000 }),
+            underlying: self.prices.get(usize::try_from(contract.underlying - 1).unwrap()).copied().map(paise),
+        }
+    }
+
     fn number_of(&self, code: &str) -> Option<usize> {
         let number: usize = code.strip_prefix('C')?.parse().ok()?;
         number.checked_sub(1).filter(|at| *at < self.clients.len())
@@ -575,7 +614,8 @@ async fn main() {
     tonic::transport::Server::builder()
         .add_service(rpc::node_server(status))
         .add_service(rpc::live::server(live))
-        .add_service(rpc::margins::server(answers))
+        .add_service(rpc::margins::server(answers.clone()))
+        .add_service(rpc::prices::server(answers))
         .serve_with_incoming(incoming)
         .await
         .expect("the server runs");

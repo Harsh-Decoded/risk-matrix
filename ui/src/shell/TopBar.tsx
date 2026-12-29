@@ -1,5 +1,5 @@
 // The top bar, on the shell's grey ground with no line under it. Left: the brand while the sidebar is hidden (with the
-// button that shows it again) and on a phone. Right: the search, then the profile menu.
+// button that shows it again) and on a phone. Right: the search, the alerts, then the profile menu.
 import { KeyboardIcon, LogOutIcon, PaletteIcon, SearchIcon } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -18,11 +18,12 @@ import {
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Keys } from '@/components/app/text'
-import { session } from '@/lib/server/api'
+import { may, session } from '@/lib/server/api'
 import { useUser } from '@/lib/server/session'
-import { isBool, usePref, useSidebarMode } from '@/lib/prefs'
+import { isBool, useAlertMessages, usePref, useSidebarMode } from '@/lib/prefs'
 import { overlay } from '@/lib/shellState'
 import { AppBrand } from '@/components/app/brand'
+import { AlertBell } from './AlertBell'
 
 const initials = (name: string) =>
   name
@@ -35,6 +36,7 @@ const initials = (name: string) =>
 function ProfileMenu() {
   const user = useUser()
   const [statusBar, setStatusBar] = usePref<boolean>('shell.statusbar', true, isBool)
+  const [alertMessages, setAlertMessages] = useAlertMessages()
   const name = user?.display_name ?? ''
   return (
     <DropdownMenu>
@@ -67,6 +69,9 @@ function ProfileMenu() {
           <DropdownMenuCheckboxItem checked={statusBar} onCheckedChange={(v) => setStatusBar(v)}>
             Status bar
           </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem checked={alertMessages} onCheckedChange={(v) => setAlertMessages(v)}>
+            Messages about new alerts
+          </DropdownMenuCheckboxItem>
           <DropdownMenuItem onClick={() => overlay.open('shortcuts')}>
             <KeyboardIcon />
             Keyboard shortcuts
@@ -89,6 +94,7 @@ function ProfileMenu() {
 export function TopBar() {
   const { isMobile } = useSidebar()
   const { shown } = useSidebarMode()
+  const user = useUser()
   return (
     <header data-region="topbar" className="flex h-(--header-height) shrink-0 items-center gap-2 bg-sidebar px-2">
       {!isMobile && !shown && (
@@ -109,6 +115,7 @@ export function TopBar() {
             Search pages and actions <Keys keys="Ctrl K" />
           </TooltipContent>
         </Tooltip>
+        {may(user, ['positions.read.own']) && <AlertBell />}
         <ProfileMenu />
       </div>
     </header>

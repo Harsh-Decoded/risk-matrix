@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::{Exchange, Segment};
-use reference::{Identity, Side, Snapshot};
+use reference::{Contract, Identity, Side, Snapshot};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -164,8 +164,27 @@ impl Market {
         self.slots.get(&contract_id).copied()
     }
 
+    /// A contract of the day by its permanent number.
+    pub fn contract(&self, contract_id: i64) -> Option<(Segment, &Contract)> {
+        let slot = self.slot(contract_id)?.0;
+        let (segment, table) = self.segments.iter().find(|(_, table)| table.slots.contains(&slot))?;
+        // the places of a segment are in the order of its contracts
+        let contract = self.day.days.get(segment)?.contracts().get((slot - table.slots.start) as usize)?;
+        Some((*segment, contract))
+    }
+
     pub fn quote(&self, slot: Slot) -> Quote {
         lock(&self.place(slot).held).quote
+    }
+
+    /// When the last trade took place, which can be days ago. BSE gives no time, so there it is when the trade was heard
+    /// of, and nothing is known of an earlier day.
+    pub fn traded_at(&self, contract_id: i64) -> Option<Timestamp> {
+        let held = lock(&self.place(self.slot(contract_id)?).held);
+        match held.mark? {
+            Mark::Time(at) => Timestamp::from_nanosecond(at.into()).ok(),
+            Mark::Quantity(_) => held.quote.changed_at.filter(|_| held.quote.traded_today),
+        }
     }
 
     /// Rises with every change of the quote. Read it before the quote: then no change is missed.

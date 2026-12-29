@@ -6,7 +6,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use kernel::TraceId;
-use rpc::margins::NoAnswer;
+use rpc::NoAnswer;
 use serde::Serialize;
 
 #[derive(Debug)]

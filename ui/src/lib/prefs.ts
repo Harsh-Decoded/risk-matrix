@@ -12,23 +12,35 @@ export function usePrefs() {
   return useQuery({ queryKey: KEY, queryFn: () => api<Preferences>('/api/preferences').then((r) => r.preferences as Prefs), staleTime: Infinity })
 }
 
+/** The preferences at this moment. What a page has drawn can be older. */
+export const prefsNow = (qc: QueryClient) => qc.getQueryData<Prefs>(KEY)
+
+/** The last write of each preference, which the next one waits for: the server keeps what comes last. */
+const writes = new Map<string, Promise<boolean>>()
+
 /**
  * Writes one preference (null removes it): the cache changes at once, the server catches up; on failure the cache is
- * read again from the server. For code outside a component's own preference (the grid's auto-saved drafts).
+ * read again from the server. Says whether it is saved. For code outside a component's own preference (the grid's
+ * auto-saved drafts).
  */
-export async function writePref(qc: QueryClient, key: string, value: unknown): Promise<void> {
+export async function writePref(qc: QueryClient, key: string, value: unknown): Promise<boolean> {
   qc.setQueryData<Prefs>(KEY, (old) => {
     const next = { ...old }
     if (value === null) delete next[key]
     else next[key] = value
     return next
   })
-  try {
-    if (value === null) await api(`/api/preferences/${encodeURIComponent(key)}`, { method: 'DELETE' })
-    else await api(`/api/preferences/${encodeURIComponent(key)}`, { method: 'PUT', json: { value } })
-  } catch {
-    await qc.invalidateQueries({ queryKey: KEY })
-  }
+  const path = `/api/preferences/${encodeURIComponent(key)}`
+  const send = () => (value === null ? api(path, { method: 'DELETE' }) : api(path, { method: 'PUT', json: { value } }))
+  const isSaved = (writes.get(key) ?? Promise.resolve(true)).then(send).then(
+    () => true,
+    () => false,
+  )
+  writes.set(key, isSaved)
+  if (await isSaved) return true
+  // a later write says itself what stands on the server
+  if (writes.get(key) === isSaved) await qc.invalidateQueries({ queryKey: KEY })
+  return false
 }
 
 /** One preference with a typed default, and its setter (null = back to the default). */
@@ -51,6 +63,9 @@ export const isDensity = (v: unknown): v is Density => v === 'compact' || v === 
 export function useDensity(fallback: Density): [Density, (d: Density | null) => void] {
   return usePref<Density>('grid.density', fallback, isDensity)
 }
+
+/** Whether a message appears when an alert is raised. */
+export const useAlertMessages = () => usePref<boolean>('shell.alert-messages', true, isBool)
 
 /** Kinds of row marks turned off, one choice for every table. */
 export function useMarksOff(): [string[], (off: string[] | null) => void] {
