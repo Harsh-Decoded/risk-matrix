@@ -1,0 +1,22 @@
+[package]
+name = "access"
+description = "Access module: users, rights, sessions, saved settings and layouts, the audit record"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel.workspace = true
+argon2.workspace = true
+getrandom.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true

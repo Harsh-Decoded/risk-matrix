@@ -5,9 +5,9 @@ Docker containers on a Linux server.
 
 ## Where it stands
 
-Phases 1 to 4 of 8 are built or being built: the day snapshot, live prices with Greeks, trades with positions and MTM, and
-margins. Limits, screens, the end of the day and the switch-over follow. So far the results are seen on the status page and
-through commands.
+Phases 1 to 6 of 8 are built or being built: the day snapshot, live prices with Greeks, trades with positions and MTM,
+margins, and limits with alerts. Of the screens there are sign-in, users, the audit log and health; the others follow, then the
+end of the day and the switch-over. Until then most results are seen through commands.
 
 Everything is tested with made-up files and packets. A real trading day, real exchange lines and the Linux server itself are
 still to be tried, see [.agent/memory/KNOWN_ISSUES.txt](.agent/memory/KNOWN_ISSUES.txt).
@@ -24,7 +24,11 @@ docker compose up -d --build
 docker compose exec web app status
 ```
 
-The status page is on <http://127.0.0.1:8080>. Next: [loading a trading day](docs/runbooks/loading-a-day.md) and
+```sh
+./add-admin.sh NAME            # makes the first administrator, inside infra/
+```
+
+The screens are on <http://127.0.0.1:8080>. Next: [loading a trading day](docs/runbooks/loading-a-day.md) and
 [preparing a real server](docs/runbooks/server.md), then [trades and positions](docs/runbooks/trades-and-positions.md).
 
 ## Work on it
@@ -32,11 +36,14 @@ The status page is on <http://127.0.0.1:8080>. Next: [loading a trading day](doc
 ```sh
 git config core.hooksPath scripts/hooks   # once: checks format and lints before each commit
 scripts/check.sh                # format, lints, tests, module rules; needs Docker for a test database
+scripts/check-screens.sh        # the same for the screens in ui/; needs the Node version in ui/.node-version
 docker build -f infra/Dockerfile -t app:local . && scripts/smoke.sh
 ```
 
 `smoke.sh` starts every container with test packets in place of the exchange lines, then stops the database, crashes
 core, mistypes a setting and so on, and checks what happens.
+
+To change screens, start `web` as above, then `npm ci && npm run dev` in `ui/` and open <http://localhost:5174>.
 
 What is in which folder, how the code is divided and which rules the build enforces:
 [docs/architecture.md](docs/architecture.md). Why it is so: [docs/decisions](docs/decisions). Every setting is explained
@@ -49,7 +56,7 @@ Rules, open tasks and questions are in [.agent](.agent/README.txt). Read them be
 
 ## Give it another name
 
-Change `brand/name.txt`. The name users see comes from there. Everything else has neutral names, such as the program
+Change `brand/name.txt` and `brand/icon.svg`. The name and the icon users see come from there. Everything else has neutral names, such as the program
 `app` and its `APP_` settings, and `scripts/check.sh` fails when the product's name appears anywhere else.
 
 ## Licence

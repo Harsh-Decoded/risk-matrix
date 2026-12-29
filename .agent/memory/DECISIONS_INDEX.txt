@@ -28,6 +28,9 @@ NO. | DATE | TITLE | STATUS
 0044 | 2026-12-28 | The margin of one position is what it would need alone | accepted
 0050 | 2026-12-28 | The choices of phase 5, limits, bans and alerts | accepted
 0051 | 2026-12-28 | How positions in banned stocks are judged | accepted
+0060 | 2026-12-28 | The choices of phase 6, sign-in and screens | accepted
+0061 | 2026-12-28 | How the screens are built | accepted
 
 Numbers 0013 to 0019 are not used. Phases 2, 3 and 4 were built at the same time: 0020 to 0029 belong to prices, 0030 to
-0039 to positions, 0040 to 0049 to margin. 0050 to 0059 belong to limits.
+0039 to positions, 0040 to 0049 to margin. 0050 to 0059 belong to limits, 0060 to
+0069 to the screens.

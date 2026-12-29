@@ -32,6 +32,30 @@ with test packets.
    cd infra && docker compose up -d --build
    ```
 
+8. Make the first administrator, who then makes the other users on the page Users and roles:
+
+   ```sh
+   infra/add-admin.sh NAME
+   ```
+
+9. Open the pages to the office. Without this step they can be opened on the server only:
+
+   ```sh
+   infra/certificate.sh NAME-OR-ADDRESS-OF-THE-SERVER...
+   ```
+
+   Then set `APP_WEB_ADDRESS` in `infra/.env` to the server's address in the office network, and run
+   `docker compose up -d` in `infra/`. Install `infra/https/certificate.pem` as a trusted certificate on every computer
+   that opens the pages. If the office has its own certificate authority, use its files instead, as the script explains.
+   The certificate that the script makes ends after 825 days, and browsers then warn. Move the old files away, run the
+   script again and `docker compose restart web`.
+
+## Nobody can sign in
+
+- **An administrator forgot the password, or is locked**: `infra/add-admin.sh NAME` with a new password.
+- **Another user forgot it**: an administrator sets a new one on the page Users and roles.
+- **Five wrong passwords** lock a name for 15 minutes. An administrator can unlock it.
+
 ## Is it working?
 
 ```sh

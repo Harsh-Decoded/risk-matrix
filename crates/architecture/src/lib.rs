@@ -37,16 +37,17 @@ pub const MODULES: [Module; 10] = [
 ];
 
 /// The crates around the modules, with the crates of ours that they may use. `None` means any.
-pub const FRAME: [(&str, Option<&[&str]>); 5] = [
+pub const FRAME: [(&str, Option<&[&str]>); 6] = [
     ("kernel", Some(&[])),
     ("platform", Some(&["kernel"])),
     ("rpc", Some(&["kernel"])),
     ("architecture", Some(&[])),
+    ("web", Some(&["kernel", "platform", "rpc", "access", "reference"])),
     ("app", None),
 ];
 
 /// The folders a module may have, from the outside to the inside.
-pub const FOLDERS: [&str; 5] = ["ui", "api", "adapters", "application", "domain"];
+pub const FOLDERS: [&str; 3] = ["adapters", "application", "domain"];
 
 /// Names that have no place in a `domain` folder: the outer folders, files, network, database, threads and the clock.
 pub const NOT_PURE: [&str; 13] = [

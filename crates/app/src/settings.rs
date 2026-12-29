@@ -1,5 +1,7 @@
 //! What differs from one installation to the next. Everything the desk can choose will live in the database instead.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use anyhow::Result;
 use kernel::Segment;
 use market_data::FeedAddress;
@@ -15,6 +17,8 @@ pub struct Installation {
     pub logging: Logging,
     pub feeds: Vec<(Segment, FeedAddress)>,
     pub folders: FolderList,
+    /// Where the pages can be opened: on this server only, or by others too.
+    pub web_address: IpAddr,
     pub web_port: u16,
 }
 
@@ -24,13 +28,14 @@ const LOG_JSON: &str = "APP_LOG_JSON";
 const LOG_LEVEL: &str = "APP_LOG_LEVEL";
 const ENVIRONMENT: &str = "APP_ENVIRONMENT";
 const FOLDERS: &str = "APP_FOLDERS";
+const WEB_ADDRESS: &str = "APP_WEB_ADDRESS";
 const WEB_PORT: &str = "APP_WEB_PORT";
 const FEED: &str = "APP_FEED_";
 
 impl Installation {
     pub fn from_env() -> Result<Self> {
         let feed_names = Segment::ALL.map(|s| (s, format!("{FEED}{}", s.code())));
-        let mut known = vec![ROOT, DATABASE_HOST, LOG_JSON, LOG_LEVEL, ENVIRONMENT, FOLDERS, WEB_PORT];
+        let mut known = vec![ROOT, DATABASE_HOST, LOG_JSON, LOG_LEVEL, ENVIRONMENT, FOLDERS, WEB_ADDRESS, WEB_PORT];
         known.extend(feed_names.iter().map(|(_, name)| name.as_str()));
         let s = Settings::from_env(&known)?;
 
@@ -57,6 +62,7 @@ impl Installation {
             logging,
             feeds,
             folders: s.parse(FOLDERS, str::parse)?.unwrap_or_default(),
+            web_address: s.parse(WEB_ADDRESS, str::parse)?.unwrap_or(Ipv4Addr::LOCALHOST.into()),
             web_port: s.parse(WEB_PORT, str::parse)?.unwrap_or(8080),
         })
     }

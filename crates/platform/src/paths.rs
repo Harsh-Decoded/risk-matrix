@@ -54,6 +54,16 @@ impl Paths {
         self.shares().join(name)
     }
 
+    /// Certificate and key of the pages, if they have some.
+    pub fn https(&self) -> PathBuf {
+        self.root.join("https")
+    }
+
+    /// The built screens.
+    pub fn screens(&self) -> PathBuf {
+        self.root.join("ui")
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
