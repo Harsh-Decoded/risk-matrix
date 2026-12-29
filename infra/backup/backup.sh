@@ -206,14 +206,19 @@ copy() {
 
 # enter COPY [STARTED]: the row from which the status page takes how old the newest copy is.
 enter() {
-    local started=${2:-$(time_of "$1")} result=fine summary others
+    local started=${2:-$(time_of "$1")} result=fine summary own others
     summary="$(du -sh "/backups/$1" | cut -f1)${2:+ in $(seconds_since "$2") seconds}"
-    # those over the number go only after this row is written
-    summary+=", $(own_copies 2>/dev/null | tail -n $KEEP | wc -l) copies are kept"
-    others=$(($(copies 2>/dev/null | wc -l) - $(own_copies 2>/dev/null | wc -l)))
-    if [ $others -gt 0 ]; then
-        result=look
-        summary+="; $others copies of another database stay until somebody deletes them"
+    # without the count when a folder cannot be read, which tidying reports
+    if own=$(own_copies 2>/dev/null); then
+        # those over the number go only after this row is written
+        summary+=", $(tail -n $KEEP <<< "$own" | wc -l) copies are kept"
+        others=$(copies | grep -vxF "$own")
+        if [ -n "$others" ]; then
+            result=look
+            # by name, because the older copies are not always the ones that nobody needs
+            summary+="; $(wc -l <<< "$others") copies of another database stay in"
+            summary+=" $(cut -d/ -f1 <<< "$others" | uniq | paste -sd ' ' | sed 's/ /, /g') until somebody deletes them"
+        fi
     fi
     if is_on_this_server; then
         result=look

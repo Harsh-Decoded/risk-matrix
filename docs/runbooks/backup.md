@@ -27,7 +27,7 @@ The lines are in intake: `docker compose exec web app status intake`.
 |---|---|
 | `ok … copied at 02:00 on 29 Dec: 2.1G in 40 seconds, 7 copies are kept` | All is well. |
 | `… they are on this server and would be lost with it` | Set `APP_BACKUP_DIR`, see above. |
-| `… copies of another database stay until somebody deletes them` | The present database was made new, and the folder has copies of the one before. If something is missing now, get that one back, see below. If not, delete the folders with its copies. They do not count among the seven. |
+| `… copies of another database stay in … until somebody deletes them` | The folders that the line names do not belong to the present database. They do not count among the seven. There are two cases. The present database was made new, and the folders are of the one before: if something is missing now, get that one back, see below. Or the old database came back after a start by mistake, and the folders are of the empty one that was there for a short time. When nobody needs them, delete exactly the folders that the line names, and no other. |
 | `the newest copy is too old` | It is older than 26 hours. `docker compose logs backup` says why. |
 | `what has changed since is not being copied` | The container does not run, or cannot write. After a restore only the nights are safe until it runs again. |
 | `no copy could be made: …`, `the folder of the copies cannot be written: …` | With the reason. It is tried again every ten minutes. |

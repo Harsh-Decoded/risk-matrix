@@ -122,7 +122,7 @@ in_backups 'for n in 3 5; do mkdir -p files-before/2026-01-0${n}_020100/download
 in_backups 'other=2025-12-01_020000; mkdir -p $other/changes; cp -r 20*/2026-01-09* $other/2026-01-03_030000; sed -i "s/\(System-Identifier\": \)[0-9]*/\15/" $other/20*/backup_manifest'
 start backup
 expect 3 "$(runs backup)"
-expect "t|t" "$(newest backup "7 copies are kept; 1 copies of another database")"
+expect "t|t" "$(newest backup "7 copies are kept; 1 copies of another database stay in 2025-12-01_020000 until somebody deletes them")"
 in_backups 'until grep -q contracts files/downloads/2026-09-01/SCRIP.zip || [ $((n++)) -gt 50 ]; do sleep 0.1; done; cat files/downloads/2026-09-01/SCRIP.zip' |
     grep -q contracts || { echo "a kept file stays cut off in the copies"; exit 1; }
 in_backups 'ls -d 2025*/2026* files-before/2026-01-05* >/dev/null && ! ls -d files-before/2026-01-03* 2>/dev/null && rm -r 2025*'
@@ -220,6 +220,7 @@ expect "f|t" "$(newest backup "1 kept files are gone on this server")"
 [ "$(in_backups "$kept_files")" -eq 2 ] || { echo "the only copies of the kept files were deleted"; exit 1; }
 expect 1 "SELECT count(*) FROM day_cycle.run WHERE summary LIKE '%copies of another database%'"
 compose stop >/dev/null 2>&1
+started_by_mistake=$(in_backups 'ls -d 20* | tail -1')
 if text=$(compose run --rm restore 2>/dev/null); then echo "should have failed: $text"; exit 1; fi
 older=$(grep -m 1 'run --rm restore "' <<<"$text" | cut -d'"' -f2) || { echo "no command in: $text"; exit 1; }
 text=$(compose run --rm restore "$older" 2>&1) || { echo "$text"; exit 1; }
@@ -235,6 +236,8 @@ step "when the newest copy is damaged, the one before it and the changes since g
 made=$(sql "$(runs backup)")
 start backup
 expect $((made + 1)) "$(runs backup)"
+# here the copies of the other database are the later ones
+expect "t|t" "$(newest backup "; 1 copies of another database stay in $started_by_mistake until somebody deletes them")"
 compose stop backup >/dev/null 2>&1
 in_backups 'cd $(ls -d 20* | tail -1); mv 20* 2026-01-11_020000'
 start backup
