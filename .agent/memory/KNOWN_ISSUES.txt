@@ -56,3 +56,7 @@ K-60 | HTTPS uses the library ring, which has no key exchange that is safe again
 K-62 | A trader does not see an alert about a broker account whose clients count as one, nor one about a trade between two
       clients, because both tell about clients of others | the trader may add to a position that the account is not allowed to
       add to | the desk sees the alert and calls | owner decides whether the trader sees them without the other client
+K-70 | No real expiry day was seen yet: delivery of shares, options of MCX and currency are tried with made-up files only | a
+      rule of the broker can differ, which compare-opening would show | compare the first real expiry line by line | agent
+K-71 | A position whose final price or price of the day before is missing has no result, so its gain is not in our own count |
+      only its quantity and delivery are; the opening names it as left out | load the missing price file | agent

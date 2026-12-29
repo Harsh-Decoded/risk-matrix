@@ -12,7 +12,7 @@ use jiff::civil::{Date, date};
 use kernel::Segment::NseFo;
 use kernel::{Check, State, ist};
 use market_data::{Mark, Market, News};
-use positions::{Keeper, Opened, OpeningLine, TotalOf, store_opening};
+use positions::{Keeper, Opened, OpenedBy, OpeningLine, TotalOf, store_opening};
 use reference::{
     ContractLine, DayState, Finder, Identity, Terms, UnderlyingKind, UnderlyingName, finish_day, read_snapshot,
     store_contracts,
@@ -99,7 +99,7 @@ impl Desk {
             cost: Decimal::from(quantity * 90),
         };
         let opened = Opened { lines: positions.iter().map(line).collect(), ..Opened::default() };
-        store_opening(&mut self.db.acquire().await.unwrap(), DAY, &opened).await.unwrap();
+        store_opening(&mut self.db.acquire().await.unwrap(), DAY, OpenedBy::Broker, &opened).await.unwrap();
     }
 
     async fn trades(&mut self, lines: &str) {

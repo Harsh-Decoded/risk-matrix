@@ -1,7 +1,10 @@
 pub mod book;
 pub mod broker_file;
 pub mod closing;
+pub mod comparison;
 pub mod corrections;
+pub mod ending;
+pub mod expected;
 pub mod figures;
 pub mod live;
 pub mod matching;

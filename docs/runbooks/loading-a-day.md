@@ -17,6 +17,7 @@ order, and a corrected file replaces what the wrong one gave. What is still miss
 |---|---|
 | `Files of today`, `Files of 30 Dec 2026` | What is loaded, still to come, refused or worth a look. From 08:45 on, contracts of today that are missing are a fault. |
 | `Days to close` | Days that ended and wait for their closing prices or never had opening positions. |
+| `Opening positions` | Whether the broker's file says the same as [our own count](trades-and-positions.md#the-brokers-file-against-our-own-count), or that the day was opened without it. |
 | `Holiday lists` | From 15 December on it asks for the list of the next year. |
 | `Settings of the opening file` | Only when there is a mistake in them. |
 | `Load of a day`, `Closing of a day`, `Clean-up` | Only while the last try failed, and why. |

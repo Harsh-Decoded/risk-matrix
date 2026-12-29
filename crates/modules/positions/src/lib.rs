@@ -7,13 +7,18 @@ mod domain;
 pub use adapters::broker_file::read as read_broker_file;
 pub use adapters::closings::{ClientDay, client_days, closed_positions, closed_segments, newest_closed};
 pub use adapters::database::{
-    delete_left_out_before, opening_left_out, opening_load, opening_names, read_opening, store_opening,
+    OpenedBy, delete_left_out_before, opened_by, opening_left_out, opening_load, opening_names, read_opening,
+    store_opening,
 };
 pub use application::closing::{Closing, Due, close_segment, is_due};
 pub use application::keeper::{Keeper, Positions};
+pub use application::morning::{Before, before, compare_opening, expected_opening, settlements};
 pub use domain::book::{Book, ClientBook, Holding};
 pub use domain::broker_file::{BrokerLine, Layout};
 pub use domain::closing::{ClosedClient, ClosedPosition, ClosedSegment, Gains, close};
+pub use domain::comparison::{Compared, Comparison, Difference, Side};
+pub use domain::ending::{Becomes, Settlement};
+pub use domain::expected::{Expected, ExpectedLine};
 pub use domain::figures::{Basis, Figures, Kind, Mark, Money, Sensitivity, Totals};
 pub use domain::live::{Live, PositionView, TotalOf};
 pub use domain::matching::{LeftOut, Matching, Opened};

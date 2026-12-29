@@ -8,19 +8,23 @@ pub enum Job {
     Load,
     Close,
     CleanUp,
+    /// A day that the broker's file did not open.
+    OpenFromOwn,
     /// A full copy of the database, made by the container backup.
     Backup,
     RestoreTest,
 }
 
 impl Job {
-    pub const ALL: [Self; 5] = [Self::Load, Self::Close, Self::CleanUp, Self::Backup, Self::RestoreTest];
+    pub const ALL: [Self; 6] =
+        [Self::Load, Self::Close, Self::CleanUp, Self::OpenFromOwn, Self::Backup, Self::RestoreTest];
 
     pub fn code(self) -> &'static str {
         match self {
             Self::Load => "load",
             Self::Close => "close",
             Self::CleanUp => "clean_up",
+            Self::OpenFromOwn => "open_from_own",
             Self::Backup => "backup",
             Self::RestoreTest => "restore_test",
         }
@@ -31,6 +35,7 @@ impl Job {
             Self::Load => "Load of a day",
             Self::Close => "Closing of a day",
             Self::CleanUp => "Clean-up",
+            Self::OpenFromOwn => "Opening from our own positions",
             Self::Backup => "Copy of the database",
             Self::RestoreTest => "Test of a copy",
         }
@@ -75,15 +80,18 @@ pub enum Wish {
     Load,
     /// The same, and take files that look too short or have too many bad lines.
     LoadDoubtful,
+    /// Open the day from our own closing positions, because the broker's file does not come.
+    OpenFromOwn,
 }
 
 impl Wish {
-    pub const ALL: [Self; 2] = [Self::Load, Self::LoadDoubtful];
+    pub const ALL: [Self; 3] = [Self::Load, Self::LoadDoubtful, Self::OpenFromOwn];
 
     pub fn code(self) -> &'static str {
         match self {
             Self::Load => "load",
             Self::LoadDoubtful => "load_doubtful",
+            Self::OpenFromOwn => "open_from_own",
         }
     }
 }

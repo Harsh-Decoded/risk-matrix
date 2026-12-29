@@ -2,24 +2,19 @@
 
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use jiff::Timestamp;
 use jiff::civil::Date;
-use kernel::{State, ist};
+use kernel::ist;
 use limits::{StoredAlert, read_alerts};
-use platform::db;
 use reference::in_words;
 
-use crate::day;
 use crate::settings::Installation;
 use crate::table::in_columns;
+use crate::{database, day};
 
 pub async fn print(site: &Installation, day: Option<Date>) -> Result<ExitCode> {
-    let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
-    let pool = db::pool(&login, 1);
-    let check = db::check(&pool).await;
-    ensure!(check.state == State::Ok, "the database {}", check.detail);
-    let mut db = pool.acquire().await.context("connecting to the database")?;
+    let mut db = database::connect(site).await?;
     let day = day::or_newest(day, &mut db).await?;
     print!("{}", text(day, read_alerts(&mut db, day).await?));
     Ok(ExitCode::SUCCESS)

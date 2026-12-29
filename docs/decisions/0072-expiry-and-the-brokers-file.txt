@@ -1,0 +1,39 @@
+DECISION 0072: What becomes of contracts that end, and how the broker's opening file is compared
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. Futures of an index, a commodity or a currency and options of an index or a currency pair end in money, at the final
+   price of the exchange.
+2. A future on a share is delivered at the settlement price of the share, a share option in the money at its strike. The
+   shares are those of NSE in series EQ, then of another series on NSE, then of BSE, whichever is listed.
+3. An option on a commodity that is in the money becomes the next future of the same commodity that ends after it, at the
+   strike. An option that is not in the money ends without anything.
+4. A delivered option books what was paid for it. What it was worth lies in the price of the delivery and counts once.
+5. Our own count of the opening is what was held at the close of each segment, less what ended, plus what was delivered,
+   with the gains of the month as they are.
+6. In the comparison the quantity must be the same. The cost may differ by one rupee, or be the value at the closing price,
+   because the broker starts a new month that way.
+7. Shares are compared by company over both exchanges and all series, because the broker may keep them under another one.
+8. A contract of which nothing is held is compared only when the broker's file names it.
+9. A difference is shown on the status page and by a command, and changes nothing. The broker's file opens the day.
+10. Our own positions open a day only when a person asks for it, and only when every loaded segment is closed. They never
+    start a new month. The status page says so all day, and the broker's file takes their place when it comes.
+
+OPTIONS CONSIDERED:
+Settling share derivatives in money; comparing every exchange and series by itself; correcting the broker's costs with ours;
+opening from our own positions by itself after a deadline; storing settlements and differences.
+
+WHY:
+These are the rules of the exchanges, and the broker's file is the book that the back office answers for. A tolerance above
+one rupee would hide a wrong price of a small position. Opening by itself after a deadline would make a day look complete
+although a client's transfer or a correction of the back office is missing in it, so a person must want it.
+
+CONSEQUENCES:
+Shares that are delivered on expiry show in our own count on the next trading day, and the broker may show them later: such
+a line is a difference until then. After a month's first day that was opened from our own positions, the month's MTM goes on
+from the old month until the broker's file comes.
+
+REVISIT WHEN:
+A real expiry shows another rule of the broker, or the desk wants to settle a difference on a page.

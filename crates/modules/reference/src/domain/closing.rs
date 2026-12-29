@@ -1,6 +1,7 @@
 //! What a contract closed at.
 
 use jiff::civil::Date;
+use kernel::Segment;
 use rust_decimal::Decimal;
 
 use crate::domain::contract::{Identity, Side};
@@ -35,8 +36,9 @@ pub struct IndexLine {
 
 /// On its last day an option is worth what it is in the money, against the underlying's final price. The exchanges'
 /// files do not say so: in the settlement column, and at BSE in the closing column too, they give the price of the
-/// underlying instead. Without that price nothing usable is left.
-pub fn correct_expiring_option(identity: &Identity, date: Date, prices: &mut ClosingPrices) {
+/// underlying instead. Without that price nothing usable is left, except the close of a commodity option: MCX need not
+/// name the price of the future, and its option turns into that future.
+pub fn correct_expiring_option(segment: Segment, identity: &Identity, date: Date, prices: &mut ClosingPrices) {
     let Identity::Option { expiry, strike, side, .. } = identity else { return };
     if *expiry != date {
         return;
@@ -48,7 +50,9 @@ pub fn correct_expiring_option(identity: &Identity, date: Date, prices: &mut Clo
         };
         gain.max(Decimal::ZERO)
     });
-    prices.close = value;
+    if segment != Segment::Mcx || value.is_some() {
+        prices.close = value;
+    }
     prices.settlement = value;
 }
 
@@ -60,6 +64,7 @@ mod tests {
     use super::*;
 
     fn closing(
+        segment: Segment,
         side: Side,
         strike: Decimal,
         day: Date,
@@ -72,7 +77,7 @@ mod tests {
             underlying,
             ..Default::default()
         };
-        correct_expiring_option(&identity, day, &mut p);
+        correct_expiring_option(segment, &identity, day, &mut p);
         (p.close, p.settlement)
     }
 
@@ -80,19 +85,24 @@ mod tests {
     fn an_expiring_option_closes_at_what_it_is_in_the_money() {
         let last_day = date(2026, 11, 12);
         let at = Some(dec!(81911.01));
-        assert_eq!(closing(Side::Call, dec!(84000), last_day, at), (Some(dec!(0)), Some(dec!(0))));
-        assert_eq!(closing(Side::Call, dec!(81900), last_day, at), (Some(dec!(11.01)), Some(dec!(11.01))));
-        assert_eq!(closing(Side::Put, dec!(83400), last_day, at), (Some(dec!(1488.99)), Some(dec!(1488.99))));
+        for segment in [Segment::NseFo, Segment::NseCurrency, Segment::BseFo, Segment::Mcx] {
+            let worth = |side, strike| closing(segment, side, strike, last_day, at);
+            assert_eq!(worth(Side::Call, dec!(84000)), (Some(dec!(0)), Some(dec!(0))));
+            assert_eq!(worth(Side::Call, dec!(81900)), (Some(dec!(11.01)), Some(dec!(11.01))));
+            assert_eq!(worth(Side::Put, dec!(83400)), (Some(dec!(1488.99)), Some(dec!(1488.99))));
+        }
     }
 
     #[test]
-    fn an_expiring_option_without_the_price_of_its_underlying_has_no_close() {
-        assert_eq!(closing(Side::Call, dec!(84000), date(2026, 11, 12), None), (None, None));
+    fn an_expiring_option_without_the_price_of_its_underlying_has_no_close_but_on_mcx() {
+        let without = |segment| closing(segment, Side::Call, dec!(84000), date(2026, 11, 12), None);
+        assert_eq!(without(Segment::BseFo), (None, None));
+        assert_eq!(without(Segment::Mcx), (Some(dec!(81911.01)), None));
     }
 
     #[test]
     fn before_its_last_day_an_option_keeps_the_prices_of_the_file() {
-        let before = closing(Side::Call, dec!(84000), date(2026, 11, 11), Some(dec!(80000)));
+        let before = closing(Segment::BseFo, Side::Call, dec!(84000), date(2026, 11, 11), Some(dec!(80000)));
         assert_eq!(before, (Some(dec!(81911.01)), Some(dec!(81911.01))));
     }
 }
