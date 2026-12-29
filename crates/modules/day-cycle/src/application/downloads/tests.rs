@@ -629,6 +629,37 @@ async fn r24_after_a_break_at_the_file_server_the_others_wait_their_time_and_com
 }
 
 #[tokio::test]
+async fn r24_editions_of_mcx_at_which_the_connection_breaks_every_time_keep_no_later_one_away() {
+    let mut desk = Desk::new(Segment::Mcx).await;
+    desk.write("mcx", &mcx_login());
+    let edition = |name: &str| format!("MCXRPF-20261229-{name}-i.spn");
+    for name in ["0930-01", "1130-02", "1230-03", "1330-04", "1430-05"] {
+        desk.exchanges.publish(&format!("Common/RPFFile/{}", edition(name)), vec![7; 1000]);
+    }
+    for name in ["1130-02", "1230-03"] {
+        desk.exchanges.breaks_off(&format!("Common/RPFFile/{}", edition(name)));
+    }
+    for minute in [40, 45, 50] {
+        let check = desk.at(TUESDAY, 14, minute).await;
+        assert_eq!(check.state, State::Warning, "{check:?}");
+        assert!(check.detail.contains("-i.spn: files.example: the server says 426 connection closed"), "{check:?}");
+    }
+    for name in ["0930-01", "1330-04", "1430-05"] {
+        assert!(desk.has(&format!("2026-12-29/{}", edition(name))), "{name}");
+    }
+    // each of the two has its turn again
+    desk.exchanges.heard();
+    for minute in [55, 59] {
+        desk.at(TUESDAY, 14, minute).await;
+    }
+    desk.at(TUESDAY, 15, 0).await;
+    let heard = desk.exchanges.heard();
+    for name in ["1130-02", "1230-03"] {
+        assert!(heard.contains(&format!("RETR Common/RPFFile/{}", edition(name))), "{heard:?}");
+    }
+}
+
+#[tokio::test]
 async fn r24_the_page_names_the_newest_edition_of_mcx_because_nobody_knows_when_the_next_is_due() {
     let mut desk = Desk::new(Segment::Mcx).await;
     desk.write("mcx", &mcx_login());

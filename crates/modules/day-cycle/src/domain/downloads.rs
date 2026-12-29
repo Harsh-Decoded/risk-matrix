@@ -1,5 +1,7 @@
 //! Where the exchanges put the files of a day, and when they are asked for them.
 
+use std::collections::BTreeMap;
+
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use kernel::{Exchange, Segment, ist};
@@ -104,6 +106,8 @@ pub struct Missing {
     pub wanted: Wanted,
     /// What is there in its place, and is not good enough or not all.
     pub kept: Vec<Kept>,
+    /// The files of a pattern at which the connection broke, and when it did so last.
+    pub broken: BTreeMap<String, Timestamp>,
 }
 
 impl Source {
@@ -165,6 +169,13 @@ impl Missing {
     /// Whether a file of this name is there and of use.
     pub fn has(&self, name: &str) -> bool {
         self.kept.iter().any(|k| k.name == name && k.said != Some(Said::Refused))
+    }
+
+    /// Puts the names of files in the order in which they are asked for. One at which the connection breaks every time must
+    /// not keep the others away, so its turn comes after theirs.
+    pub fn in_order(&self, mut names: Vec<String>) -> Vec<String> {
+        names.sort_by_key(|name| self.broken.get(name).copied());
+        names
     }
 
     /// The names of files that the load has refused, as long as nothing else has come in their place.
@@ -574,6 +585,7 @@ mod tests {
         let mut span = Missing {
             wanted: one(&Calendar::default(), TUESDAY, "MCXRPF-20261229*.spn"),
             kept: vec![kept("a", Some(TUESDAY), Some(Said::New)), kept("b", Some(TUESDAY), Some(Said::Refused))],
+            broken: BTreeMap::new(),
         };
         assert!(span.has("a") && !span.has("b") && !span.has("c"));
         assert_eq!(span.refused().collect::<Vec<_>>(), ["b"]);

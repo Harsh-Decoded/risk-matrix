@@ -79,7 +79,7 @@ impl Fetcher {
         };
         let mut out = Results::new();
         for (at, missing) in due.iter().enumerate() {
-            let result = self.fetch_from_mcx(&mut session, missing).await;
+            let result = self.fetch_from_mcx(&mut session, missing, &mut out).await;
             let broken = match &result {
                 Err(Fault::Broken(why)) => Some(Fault::NotAsked(why.clone())),
                 _ => None,
@@ -95,7 +95,13 @@ impl Fetcher {
         (Ok(()), out)
     }
 
-    async fn fetch_from_mcx(&self, session: &mut mcx_members::Session<'_>, missing: &Missing) -> Result<(), Fault> {
+    /// A file of a pattern at which the connection breaks goes into `broken` by its own name.
+    async fn fetch_from_mcx(
+        &self,
+        session: &mut mcx_members::Session<'_>,
+        missing: &Missing,
+        broken: &mut Results,
+    ) -> Result<(), Fault> {
         let wanted = &missing.wanted;
         let Source::McxMembers { folder, file } = &wanted.source else { return Ok(()) };
         if !wanted.has_several() {
@@ -106,7 +112,7 @@ impl Fetcher {
             return Err(Fault::NotThere("the server has none yet".into()));
         }
         let mut out = Ok(());
-        for name in names {
+        for name in missing.in_order(names) {
             if missing.has(&name) {
                 continue;
             }
@@ -115,7 +121,11 @@ impl Fetcher {
                 // the ones after it can be good all the same
                 Err(Fault::NotThere(why)) => out = out.and(Err(Fault::NotThere(format!("{name}: {why}")))),
                 Err(Fault::Unusable(why)) => out = out.and(Err(Fault::Unusable(format!("{name}: {why}")))),
-                Err(problem) => return Err(problem),
+                Err(problem) => {
+                    let problem = Fault::Broken(format!("{name}: {problem}"));
+                    broken.push(((wanted.day, name), Err(problem.clone())));
+                    return Err(problem);
+                }
             }
         }
         out

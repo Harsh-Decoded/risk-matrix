@@ -142,7 +142,7 @@ impl Downloads {
                 let kept: Vec<Kept> =
                     all.iter().filter(|(input, _)| wanted.is_for(*input)).map(|(_, kept)| kept.clone()).collect();
                 if !kept.iter().any(|k| wanted.is_done_with(k, now)) {
-                    out.push(Missing { wanted, kept });
+                    out.push(Missing { broken: self.broken(&wanted), wanted, kept });
                 }
             }
         }
@@ -156,7 +156,7 @@ impl Downloads {
         refused.retain(|(_, kept)| kept.said == Some(Said::Refused));
         let all = lists(today).into_iter().map(|wanted| {
             let mine = refused.iter().filter(|(_, kept)| kept.name == wanted.name);
-            Missing { kept: mine.map(|(_, kept)| kept.clone()).collect(), wanted }
+            Missing { kept: mine.map(|(_, kept)| kept.clone()).collect(), wanted, broken: BTreeMap::new() }
         });
         Ok(all.filter(|m| !m.kept.is_empty() || !self.has_come(&m.wanted, today)).collect())
     }
@@ -164,6 +164,13 @@ impl Downloads {
     /// What came of it when the file was asked for last.
     fn last(&self, wanted: &Wanted) -> Option<&Result<(), Fault>> {
         self.asked.get(&key(wanted)).map(|(_, result)| result)
+    }
+
+    /// The files of a pattern at which the connection broke when they were asked for last.
+    fn broken(&self, wanted: &Wanted) -> BTreeMap<String, Timestamp> {
+        let of_day = self.asked.iter().filter(|((day, _), _)| *day == wanted.day && wanted.has_several());
+        let broken = of_day.filter(|(_, (_, result))| matches!(result, Err(Fault::Broken(_))));
+        broken.map(|((_, name), (at, _))| (name.clone(), *at)).collect()
     }
 
     /// Whether a list was fetched today. Its file does not tell, because it is the same on most days.
