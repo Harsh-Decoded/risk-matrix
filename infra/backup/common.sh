@@ -75,8 +75,13 @@ made_at() {
     date -d "${at:-1970-01-01}" +%s
 }
 
-# Whether the copy was made before the time in its name. It was not when the clock was ahead then and the name was put right.
-is_dated_right() { [ "$(made_at "$1")" -le "$(date -d "$(time_of "$1")" +%s)" ]; }
+# Whether the time in the name of the copy leads to it: it is over, and the copy was made before it. That is not so when the
+# clock was ahead then, whether or not the name was put right since.
+is_dated_right() {
+    local named
+    named=$(date -d "$(time_of "$1")" +%s)
+    [ "$(made_at "$1")" -le "$named" ] && [ "$named" -lt "$(date +%s)" ]
+}
 
 # The kept files in a folder as SIZE TIME NAME. Those that intake is still writing, and what it notes for itself and deletes
 # again, have a name that begins with a dot.
@@ -131,19 +136,27 @@ is_at_the_time() { grep -q "recovery stopping" "$scratch/log"; }
 # The time of the last change that came back. There is none when nothing was changed after the copy was made.
 last_change() { sed -n 's/.*last completed transaction was at log time //p' "$scratch/log" | tail -1; }
 
-# late_change CHANGES TIME: PostgreSQL stops at the first change that is later than the time. When the clock was ahead for a
-# while, that is one from then, and what was changed until the time stands behind it. Gives the time of the first such change,
-# at which the clock was right again. Those that are made at once can stand in another order, so a few seconds do not count.
-late_change() {
+# The time of the first change that did not come back, when the database stopped at a time.
+next_change() { sed -n 's/.*recovery stopping .*, time \(.*\)$/\1/p' "$scratch/log" | tail -1; }
+
+# older_change CHANGES: PostgreSQL stops at the first change that is later than the time. When the clock was ahead for a
+# while, that is one from then, and what was changed until the time stands behind it. Gives the time of the first change
+# behind that place that is older than the one there. Those that are made at once can stand in another order, so a few
+# seconds do not count. The files that cannot be read are named in $scratch/not-read.
+older_change() {
     local high low its limit name found
     # where it stopped, with as many digits as in the names of the files
     IFS=/ read -r high low < <(sed -n 's|.*redo done at \([0-9A-F/]*\) .*|\1|p' "$scratch/log" | tail -1)
     its=$(printf '%08X%08X' "0x$high" "0x$low")
-    limit=$(TZ=Asia/Kolkata date -d "@$(($(date -d "$2" +%s) - 5))" "+%Y-%m-%d %H:%M:%S")
+    limit=$(TZ=Asia/Kolkata date -d "@$(($(date -d "$(next_change)" +%s) - 5))" "+%Y-%m-%d %H:%M:%S")
     for name in $(find "$1" -type f -printf '%f\n' | cut -d. -f1 | grep -xE '[0-9A-F]{24}' | sort -u); do
         [[ ! ${name:8:16} < ${its:0:8}000000${its:8:2} ]] || continue
-        # a damaged one after the time takes nothing from what comes back
-        bash "$here/fetch-change.sh" "$1" "$name" "$scratch/$name" 2>/dev/null || continue
+        # this takes nothing from what comes back
+        if ! bash "$here/fetch-change.sh" "$1" "$name" "$scratch/$name" 2>/dev/null; then
+            rm -f "$scratch/${name:?}"
+            echo "$name" >> "$scratch/not-read"
+            continue
+        fi
         found=$(TZ=Asia/Kolkata pg_waldump --rmgr=Transaction "$scratch/$name" 2>/dev/null |
             sed -n 's|.* lsn: \([0-9A-F]*\)/\([0-9A-F]*\),.* COMMIT[A-Z_]* \([-0-9]* [0-9:]*\).*|\1 \2 \3|p' |
             awk -v its="$its" -v limit="$limit" '{

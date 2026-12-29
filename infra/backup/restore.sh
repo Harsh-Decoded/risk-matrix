@@ -1,6 +1,7 @@
 # Puts the database back from the copies: docker compose run --rm restore [TIME]
 #   without a time   as it was when the last change was copied
 #   TIME             as it was then, in India time, such as "2026-12-29 14:30"
+#   TIME anyway      the same, after it has said that the clock of the server was wrong
 # The present database is set aside, not deleted. The kept files that are missing here are put back too.
 #   files            only the kept files, which can be done while everything runs
 set -uo pipefail
@@ -78,6 +79,11 @@ is_stopped() {
 }
 
 until=$*
+anyway=""
+if [[ $until == *" anyway" ]]; then
+    anyway=yes
+    until=${until% anyway}
+fi
 if [ -n "$until" ]; then
     # One form only: a day alone would mean its first moment, and 11/01 the first of November.
     { [[ $until =~ $WRITTEN_TIME ]] && until=$(date -d "$until" "+%Y-%m-%d %H:%M:%S%:z" 2>/dev/null); } ||
@@ -208,7 +214,8 @@ if ! is_at_the_time || [[ $running > ${copy%/*} ]]; then
         done | head -1)
         if [ -n "$first" ]; then
             echo "They go on at $(time_of "$first"). For the state of then:"
-            command_for "$(time_of "$first")"
+            # it was ready within that second
+            command_for "$(time_of "$first") 1 second"
         elif [ -n "$(copies_of "$next")" ]; then
             echo "The clock of the server was wrong when the full copy after that was made, so what came then can only be had \
 together with everything since:
@@ -220,20 +227,34 @@ $COMMAND_FOR_ALL"
     done
 fi
 
-if [ -n "$until" ] && is_at_the_time; then
+# What the clock of the server said later than the first change that did not come back, and was earlier than that one.
+# Nothing when it went on as it should: among the changes, at the start of the next series, and now.
+earlier_again() {
+    local one next
+    older_change "/backups/${copy%/*}/changes" | grep . && return
+    next=$(date -d "$(next_change)" +%Y-%m-%d_%H%M%S)
+    for one in $(series); do
+        [[ $one > ${copy%/*} && $one < $next ]] && [ "$(database_of "$one")" = "$present" ] && time_of "$one" && return
+    done
+    one=$(name_now)
+    [[ ! $one < $next ]] || time_of "$one"
+}
+if [ -n "$until" ] && [ -z "$anyway" ] && is_at_the_time; then
     echo "reading the changes after that time, to see whether the clock of the server was right"
-    late=$(late_change "/backups/${copy%/*}/changes" "$until")
-    if [ -n "$late" ]; then
-        echo "the clock of the server was ahead for a while and was put right at about $late. So that moment cannot be found among \
-the changes, and the present database is as it was."
-        until=$late
-        # shellcheck disable=SC2086
-        [ -z "$(until_then $all)" ] || echo "For the state before the clock was wrong:
-$(command_for "$late")"
+    again=$(earlier_again)
+    if [ -n "$again" ]; then
+        last=$(last_change)
+        echo "the clock of the server was wrong at some time, and the present database is as it was. The last change in this \
+state is from $(date -d "${last:-$(time_of "$copy")}" "+%Y-%m-%d %H:%M:%S"), and the first one after it says \
+$(date -d "$(next_change)" "+%Y-%m-%d %H:%M:%S"). Later still, the clock said $again. If it was ahead at that first one, changes \
+from before your moment are missing here too. When this is the state that you want:"
+        echo "$(command_for "$until") anyway"
         echo "For everything until the last change:
 $COMMAND_FOR_ALL"
         exit 1
     fi
+    [ ! -s "$scratch/not-read" ] || echo "whether the clock of the server was right cannot be seen in all changes, because \
+$(wc -l < "$scratch/not-read") files with changes after that time cannot be read, the first is $(head -1 "$scratch/not-read")"
 fi
 
 # The password of this installation counts, also when the copy comes from another one. psql reads it by itself, because

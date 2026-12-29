@@ -304,17 +304,13 @@ refuses "is still to come" compose run --rm restore "$(TZ=Asia/Kolkata date -d '
 in_backups 'cd $(ls -d 20* | tail -1); cp -r $(ls -d 20* | tail -1) 2025-01-01_020000'
 refuses "this copy cannot be used: it was made after that time" compose run --rm restore "2025-01-02 14:30"
 in_backups 'rm -r 20*/2025-01-01_020000'
-# A clock that was ahead and was put right: here the changes after that moment say that they are from before it. Those before
-# it always do, so every restore for a moment fails when they are taken for some that stand behind it.
+# A clock that was ahead and was put right: here the changes after that moment say that they are from the day before. Those
+# before it are older too, so every restore for a moment fails when they are taken for some that stand behind it.
 yesterday=$(TZ=Asia/Kolkata date -d "1 day ago" +%F)
 printf '#!/bin/sh\n/usr/lib/postgresql/18/bin/pg_waldump "$@" | sed "s/COMMIT 20[0-9-]*/COMMIT %s/"\n' "$yesterday" > "$work/pg_waldump"
 chmod 755 "$work/pg_waldump"
-if text=$(compose run --rm -v "$work/pg_waldump:/usr/local/bin/pg_waldump:ro" restore "$moment" 2>&1); then
-    echo "should have failed: $text"
-    exit 1
-fi
-[[ $text == *"clock of the server was ahead"* && $(offered "$text") == "$yesterday "* && $text == *"For everything until"* ]] ||
-    { echo "no way out of a clock that was ahead: $text"; exit 1; }
+refuses "Later still, the clock said $yesterday " compose run --rm -v "$work/pg_waldump:/usr/local/bin/pg_waldump:ro" restore "$moment"
+restore -v "$work/pg_waldump:/usr/local/bin/pg_waldump:ro" restore "$moment" anyway
 printf '#!/bin/sh\necho "$@" >> /backups/arguments\nexec /usr/bin/psql "$@"\n' > "$work/psql"
 chmod 755 "$work/psql"
 # shellcheck disable=SC2086 # the time without quotation marks counts as well
@@ -468,8 +464,10 @@ in_backups 'chmod 0 $(ls -d 20* | tail -1)/changes'
 refuses "Permission denied" compose run --rm restore
 in_backups 'chmod 755 $(ls -d 20* | tail -1)/changes; rm $(ls 20*/changes/???????????????????????? | tail -2 | head -1)'
 refuses "a file with changes is missing or damaged" compose run --rm restore
-# what does not need it can still be had
+# what does not need it can still be had, and it says that it could not look into all of them
+in_backups 'truncate -s 1000 $(ls 20*/changes/???????????????????????? | tail -1)'
 restore restore "$moment"
+[[ $text == *"cannot be seen in all changes"* ]] || { echo "nobody hears of a file that cannot be read: $text"; exit 1; }
 start db
 expect "before_it,last,more" "$TABLES"
 
