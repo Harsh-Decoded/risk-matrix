@@ -38,6 +38,7 @@ docker compose exec intake app load-day 2026-12-29
 shares/day-files/
   holidays-2026.json          the exchange's holiday list, one file for each year
   broker-accounts.csv         templates: docs/templates
+  cf-ca-equities-….csv        NSE's list of company actions, see below
   clients.csv
   other-names.csv             only if others call an index otherwise than the exchange
   limits.csv                  see limits-and-alerts.md
@@ -58,6 +59,31 @@ sessions in it.
 
 Sessions can also be entered on the page Market calendar. A list that somebody changes on the server **takes the place of
 all sessions of the page**.
+
+## Company actions
+
+Bonus, split and rights change what a client holds and what yesterday's price is worth today. NSE lists them on its website
+under Corporate Filings, Corporate Actions, Equities. Download the file for today and the next two weeks, `CF-CA-equities-….csv`,
+and put it beside the folders of the days, about once a week. Each list takes the place of the earlier ones for the time
+between its first and its last ex-date, and older files may stay.
+
+What it says is applied on the ex-date. The strikes and lots of futures and options need no list: the exchange's contract
+file of the day is compared with that of the day before. The result of the load tells what was found:
+
+| It says | Meaning |
+|---|---|
+| `ACME: a company action changed 84 contracts, 100 are what 50 were` | Strikes and lots have changed. Positions and closing prices follow. |
+| `… The list of company actions does not have it` | The contracts have changed, but the shares have not. Download the list again. |
+| `the exchange took 10.25 off 84 contracts for a dividend` | The strikes are lower. Options keep their price, futures fall by it. |
+| `another name, 84 contracts` | The share is traded under a new symbol. The old one is still understood. |
+| `futures and options left the file before they expired` | Nobody can say what they are now. Compare the positions with the exchange's circular. |
+| `ACME: "Demerger": this changes the share, and only a person can say how` | Nothing was changed. The broker's file must have the new positions. |
+| `no list of company actions reaches …` | The list is missing or ends before this day. |
+
+```sh
+docker compose exec core app company-actions              # of the newest loaded day
+docker compose exec core app company-actions 2026-12-30
+```
 
 ## Clients
 

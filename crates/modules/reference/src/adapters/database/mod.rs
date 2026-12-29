@@ -1,7 +1,10 @@
 //! The module's tables in PostgreSQL.
 
+mod adjusted;
 mod clients;
 mod codes;
+mod company_actions;
+mod contract_changes;
 mod contracts;
 mod days;
 mod funds;
@@ -12,6 +15,10 @@ mod search;
 mod snapshot;
 
 pub use clients::{ClientsStored, read_accounts, read_clients, store_clients};
+pub use company_actions::{ActionOf, company_actions, company_actions_reach, store_company_actions};
+pub use contract_changes::{
+    Changed, Overnight, changed_overnight, contract_changes, read_changed, store_contract_changes,
+};
 pub use contracts::{ContractsStored, index_symbols, store_contracts};
 pub use days::{
     calendar, change_special_sessions, close_day, data_version, finish_day, has_contracts, newest_day,

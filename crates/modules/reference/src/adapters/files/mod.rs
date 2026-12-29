@@ -6,6 +6,7 @@
 pub mod bse;
 pub mod clients;
 pub mod closing_prices;
+pub mod company_actions;
 pub mod funds;
 pub mod holidays;
 pub mod index_closes;

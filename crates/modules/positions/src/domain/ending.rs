@@ -194,7 +194,7 @@ pub mod tests {
     pub const DOLLAR: i64 = 31;
 
     const INDEX: i64 = 100;
-    const ACME: i64 = 101;
+    pub const ACME: i64 = 101;
     const METAL: i64 = 102;
     const PAIR: i64 = 103;
 

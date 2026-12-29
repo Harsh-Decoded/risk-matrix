@@ -1,6 +1,6 @@
 //! Contracts and their versions.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use jiff::civil::Date;
 use kernel::{Exchange, Segment};
@@ -8,6 +8,7 @@ use rust_decimal::Decimal;
 use sqlx::PgConnection;
 
 use super::codes::Code;
+use super::contract_changes::delete_changes;
 use super::days::set_state;
 use super::{StoreError, to_date, unexpected};
 use crate::domain::changes::{Changes, Known, compare};
@@ -79,6 +80,7 @@ pub async fn store_contracts(
     let new: Vec<(i64, usize)> = new_ids.into_iter().zip(changes.new.iter().copied()).collect();
     insert_contracts(db, segment, lines, &new, &underlying).await?;
     update_contracts(db, lines, &stored, &changes, &underlying).await?;
+    keep_former_symbols(db, segment, lines, &stored, &changes).await?;
 
     let (first_versions, changed) = (new.len(), changes.kept.iter().filter(|k| k.new_terms));
     let versions: Vec<(i64, usize)> = new.into_iter().chain(changed.map(|k| (k.id, k.line))).collect();
@@ -109,6 +111,7 @@ pub(super) async fn undo_day(db: &mut PgConnection, segment: Segment, date: Date
     if let Some(after) = after {
         return Err(StoreError::LaterDayLoaded(in_words(to_date(&after)?)));
     }
+    delete_changes(db, segment, date).await?;
     sqlx::query(
         "DELETE FROM reference.contract_version WHERE segment = $1::reference.segment AND first_day = $2::date",
     )
@@ -312,6 +315,41 @@ async fn update_contracts(
     .bind(changed.iter().map(|(_, line)| lines[*line].identity.symbol()).collect::<Vec<_>>())
     .bind(changed.iter().map(|(_, line)| lines[*line].identity.series()).collect::<Vec<_>>())
     .bind(changed.iter().map(|(_, line)| underlying[*line]).collect::<Vec<_>>())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The futures and options of the exchange carry the symbol of the share, so its old one is kept for both segments.
+async fn keep_former_symbols(
+    db: &mut PgConnection,
+    segment: Segment,
+    lines: &[ContractLine],
+    stored: &Stored,
+    changes: &Changes,
+) -> Result<(), sqlx::Error> {
+    let segments = match segment {
+        Segment::NseCash => [segment, Segment::NseFo],
+        Segment::BseCash => [segment, Segment::BseFo],
+        _ => return Ok(()),
+    };
+    let symbols: HashMap<i64, &str> = stored.known.iter().map(|k| (k.id, k.identity.symbol())).collect();
+    let renamed: BTreeMap<&str, i64> = changes
+        .kept
+        .iter()
+        .filter_map(|k| Some((*symbols.get(&k.id)?, k)))
+        .filter(|(before, k)| *before != lines[k.line].identity.symbol())
+        .map(|(before, k)| (before, k.id))
+        .collect();
+    sqlx::query(
+        "INSERT INTO reference.former_symbol (segment, symbol, contract_id)
+         SELECT s.segment, n.* FROM unnest($1::text[]::reference.segment[]) s (segment),
+                                    unnest($2::text[], $3::bigint[]) n
+         ON CONFLICT (segment, symbol) DO UPDATE SET contract_id = excluded.contract_id, updated_at = now()",
+    )
+    .bind(segments.map(Segment::code))
+    .bind(renamed.keys().copied().collect::<Vec<_>>())
+    .bind(renamed.values().copied().collect::<Vec<_>>())
     .execute(db)
     .await?;
     Ok(())

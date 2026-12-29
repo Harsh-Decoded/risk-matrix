@@ -16,6 +16,19 @@ pub struct ClosingPrices {
     pub open_interest: Option<i64>,
 }
 
+impl ClosingPrices {
+    /// The same prices after something happened to all of them.
+    pub fn changed(&self, price: impl Fn(Decimal) -> Decimal) -> Self {
+        Self {
+            close: self.close.map(&price),
+            previous_close: self.previous_close.map(&price),
+            settlement: self.settlement.map(&price),
+            underlying: self.underlying.map(&price),
+            open_interest: self.open_interest,
+        }
+    }
+}
+
 /// One usable line of a closing price file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClosingLine {

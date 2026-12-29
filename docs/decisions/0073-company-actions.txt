@@ -1,0 +1,38 @@
+DECISION 0073: How bonus, split, rights and dividends change prices, contracts and positions
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. Shares follow NSE's list of company actions. Bonus, split and consolidation change the quantity and the price, rights only
+   the price. The list is kept as the exchange writes it, and what it means is read again at every use.
+2. Futures and options follow the exchange's contract files, not the list. The contracts of a share are compared with those
+   of the day before: all strikes divided by one number, all strikes lower by one amount, or the same strikes under another
+   name. The one that explains most of the old strikes counts, when it explains at least 80 in 100 of them and no other
+   explains as many. The lots say how many a holder has now.
+3. When no single explanation fits, nothing is changed, and the result of the load names the share.
+4. The closing price of the day before is put into the terms of the day. An option whose strike falls for a dividend keeps
+   its price, and a future falls by the dividend. A share keeps its closing price on a dividend, as on the exchange.
+5. A position keeps its cost. A part of a share or of a contract is dropped, because the exchange pays it out in money.
+6. The broker's file is read in old terms, for one share of one segment as a whole, when one of its lines names a contract
+   that no longer exists, or a quantity fits only the lot from before. The result of the load says so for every line.
+7. Demergers, mergers and texts that nobody can read are named every time the day is loaded, and change nothing.
+8. The result of a load says when no list reaches the day.
+
+OPTIONS CONSIDERED:
+Calculating the new strikes from the list; matching the old strike of the broker's file with the nearest new one; reading
+every line of the broker's file by itself; keeping the numbers of a list instead of its text.
+
+WHY:
+The exchange rounds strikes and lots by rules of its own and also lowers strikes for large dividends, which the list does not
+tell. Its contract file is what trades. One line by itself can be read wrongly, because after a split 1:2 the strike 100 can
+be both the old 200 and a strike of its own, while all lines of a share together show which it is. A text that is kept can be
+read again when a rule for it is added.
+
+CONSEQUENCES:
+Without the list, futures and options are right and shares keep their old quantity in our own count until the broker's file
+comes. The broker's file is taken for new when a client holds only a future of which the quantity fits both lots.
+
+REVISIT WHEN:
+A real split shows that the broker writes the morning's file another way, or BSE's list is needed for shares that NSE does
+not have.

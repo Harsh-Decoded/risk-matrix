@@ -55,6 +55,13 @@ impl Files {
             "holidays-2026.json",
             &format!(r#"{{"CM":{shares},"FO":{shares},"CD":{new_year},"COM":{new_year}}}"#),
         );
+        self.company_actions("");
+    }
+
+    /// Until the end of the year, and `lines` more: symbol, purpose and day.
+    pub fn company_actions(&self, lines: &str) {
+        let last = "OTHER,Dividend - Rs 2 Per Share,31-Dec-2026";
+        self.list("cf-ca-equities.csv", &format!("SYMBOL,PURPOSE,EX-DATE\n{lines}{last}\n"));
     }
 
     /// `options` calls on NIFTY with ever higher strikes, and one future.
