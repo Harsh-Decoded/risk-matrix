@@ -93,6 +93,6 @@ P-7.6 | Downloads | done | agent | 2026-12-29 | 2026-12-29 |
         pull request 32
 P-7.7 | Reports | done | agent | 2026-12-29 | 2026-12-29 | crates/modules/reports; decision 0075; pull request 34
 P-7.9 | Repair of what an independent review of the day cycle found | done | agent | 2026-12-29 | 2026-12-29 |
-        decisions 0076 to 0078; migrations 0075, 0076; K-76 to K-79; pull requests 37, 38 and the one with this line
+        decisions 0076 to 0079; migrations 0075, 0076; K-76 to K-79; pull requests 37 to 39 and the one with this line
 P-7.8 | Five trading days without a person | blocked | agent | 2026-12-29 | 2026-12-29 | - | needs the server and Q-1, Q-30
 P-8   | Switch-over | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief

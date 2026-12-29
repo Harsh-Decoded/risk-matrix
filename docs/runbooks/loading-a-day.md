@@ -11,7 +11,7 @@ cp /where/you/downloaded/* shares/day-files/2026-12-29/
 The rest goes by itself. Intake looks at the folders every five seconds and loads a file ten seconds after its last change.
 It loads today, and from the moment a segment closes on also the next trading day. Files may come one by one and in any
 order, and a corrected file replaces what the wrong one gave. In the folders of the last three trading days it also takes
-files that come late or are corrected, for every day that was loaded before. What is still missing stands on the status
+files that come late or are corrected, and it makes up for a day that was missed. What is still missing stands on the status
 page and in `docker compose exec web app status intake`:
 
 | Line | What it says |
@@ -285,20 +285,37 @@ Files in `shares/day-files` are yours: delete old folders when you like.
 
 ## After a day without the server
 
-By itself intake loads only today and the next trading day, and a day cannot be loaded any more once a later one is. So when
-the server stood still for a trading day or longer, load the days between first, the oldest first, before anything starts:
+The containers start with the server. Intake then makes up for the days that were missed, up to three trading days back: each
+one that has files in its folder is loaded, the oldest first, and then today. Nobody has to do anything when the files are
+there.
+
+**The files of the missed days have to come before those of today**, because contracts cannot be loaded for a day once those
+of a later one are. The program fetches only the files of today and of the next trading day, so put the others into their
+folders, the earliest day first, as soon as the server runs. When today is loaded already, a missed day stays away, and
+`load-day` says `… is loaded already`. If you need it, go back to a moment before today was loaded, see
+[Getting the database back](backup.md#getting-the-database-back). The page Day load shows under `Runs` when that was.
 
 ```sh
 docker compose stop
-docker compose run --rm intake load-day 2026-12-24
-docker compose run --rm intake load-day 2026-12-28
+docker compose run --rm restore "2026-12-29 07:10"    # a minute before it
+cp /where/you/downloaded/* shares/day-files/2026-12-28/
 docker compose up -d
 ```
 
-Put the files of these days into their folders before. After the start intake reads the trades of the last three trading days
-from the files of the order systems, when these have the day in their names. Of an older day, or when a file is gone, the
-trades stay missing. The results of such a day are marked, and are not to be relied on. A day that was not loaded in time is
-named in the line `Days to close`.
+What people changed on the pages since that moment is gone then.
+
+Days before the last three have to be loaded by hand, the oldest first, while nothing runs:
+
+```sh
+docker compose stop
+docker compose run --rm intake load-day 2026-12-21
+docker compose run --rm intake load-day 2026-12-22
+docker compose up -d
+```
+
+Intake reads the trades of the last three trading days from the files of the order systems, when these have the day in their
+names. Of an older day, or when a file is gone, the trades stay missing. The results of such a day are marked, and are not to
+be relied on. A day that was not loaded in time is named in the line `Days to close`.
 
 ## Limits
 

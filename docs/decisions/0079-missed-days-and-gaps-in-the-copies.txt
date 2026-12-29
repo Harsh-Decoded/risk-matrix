@@ -1,0 +1,42 @@
+DECISION 0079: Days that were missed, and moments that no copy covers
+DATE: 2026-12-29
+STATUS: accepted, changes rule R4 of phase 7 and adds to 0076 and 0078
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. A day that was never loaded is made up for by itself when it is one of the last three trading days, has files in its folder,
+   and nothing after it is loaded. The oldest comes first, and today after them. A day that cannot be loaded holds up no later
+   one. After a start, today waits while somebody is still copying files of the days before.
+2. A restore that would end before the moment that was asked for changes nothing. This happens when the moment lies between two
+   series of the same database, or after a series whose first full copy was not ready. It names the last moment before the gap
+   and the first one after it, and gives the command for each.
+3. A restore without a time does the same when a newer series of the same database has something that the newest usable copy
+   does not have.
+4. Every series says in a file of its own which database it is of. When there are several databases, the restore lists for each
+   how many copies there are, from when to when, and leaves the choice to a person.
+5. The last whole file with changes is read completely when the end of the changes lies in it. A file with changes must have its
+   full size, except the one that was being written.
+6. A name from the future, which a clock that was ahead leaves behind, gets the present time. Without that the newest copies
+   would count as the oldest for as long as the clock was ahead.
+7. A copy is deleted when there are seven newer ones and it is older than six and a half days, so copies that were made in
+   between push no night out.
+8. Kept files are copied every ten minutes, not only after the nightly copy.
+9. Only one restore runs at a time, and what an earlier one has left behind is deleted first.
+
+OPTIONS CONSIDERED:
+Making up for any number of days; loading today first and older days with a way around the order of the contracts; a restore that
+goes on and says afterwards what is missing; a list of all restorable moments for the choice; deleting what a newer series makes
+unreachable.
+
+WHY:
+After a restore to an earlier day the files of the days between are there, because the program had fetched them. Loading today
+first made these days impossible for good, and somebody had to know that beforehand. Three trading days are the time for which
+trades are read again, so an older day would come without them. Whoever restores is in a hurry and reads the last line, so
+"done" must mean that everything is there.
+
+CONSEQUENCES:
+After a longer standstill the first load of today comes some seconds later. A moment in a gap needs a second command. After a
+clock was wrong, the times inside the database stay wrong, and a restore to a moment follows those.
+
+REVISIT WHEN:
+Loads of three missed days take longer than the time before the market opens.

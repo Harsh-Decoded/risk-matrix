@@ -1,6 +1,17 @@
 PROGRESS LOG (newest first)
 
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.9
+DONE: A last look at the backup reproduced cases in which a restore said "done" with something missing. They are repaired, and
+  each has a step in scripts/smoke-backup.sh. Intake makes up for days that were missed, before it loads today.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-7.8, five trading days on the server.
+BLOCKERS / WAITING ON: the server, the logins of the desk, and real files (Q-1, Q-20, Q-30).
+DECISIONS MADE: 0079.
+NOTES: This takes the place of what the next entry says about days between: only days before the last three trading days are
+  loaded by hand. scripts/smoke-backup.sh takes two and a half minutes. A trial of a restore to a moment needs a change after
+  that moment, because PostgreSQL knows only then that it has reached it.
+
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.9
 DONE: An independent review of the whole day cycle found about 50 faults, 9 of them serious. They are repaired: closed days and
   the history of the clients, loading, status lines, the start of the next day, instructions (pull request 37), downloads
   (38), backup and restore (the one with this entry). What cannot be repaired here stands in K-76 to K-79.

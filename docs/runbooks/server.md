@@ -106,10 +106,26 @@ Update core only outside trading hours: prices, margins and limits stand still w
 
 ## Going back to the version before
 
-The database schema moves forward only. If the update brought no new file in `migrations/`, check out the version before
-and start it as above, with the restart of the backup. If it did, the older program reports a failure until the database is
-as it was before the update. Note the time before every update. To go back, restore the database to that moment as [backup.md](backup.md) describes, then
-check out the version before and start it as above.
+Note the time before every update, and the version that runs: `git rev-parse HEAD`. The database schema moves forward only. If
+the update brought no new file in `migrations/`, this is enough, in `infra/`:
+
+```sh
+git checkout THE_VERSION_BEFORE
+docker compose up -d --build && docker compose restart backup
+```
+
+If it did, the older program reports a failure with the newer database. Restore the database to the moment before the update, and
+start nothing in between, because the newer program would change it again at once:
+
+```sh
+docker compose stop
+docker compose run --rm restore "2026-12-29 18:40"    # the time that you have noted
+git checkout THE_VERSION_BEFORE
+docker compose up -d --build && docker compose restart backup
+```
+
+What came into the database since that moment is gone. [backup.md](backup.md#getting-the-database-back) says what is read again
+from the files. `git checkout main` leads back to the newest version for the next update.
 
 ## Stopping and starting
 
