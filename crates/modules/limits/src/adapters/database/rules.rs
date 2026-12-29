@@ -2,7 +2,7 @@
 
 use sqlx::PgConnection;
 
-use super::{raise_version, unexpected};
+use super::{LimitChange, raise_version, unexpected};
 use crate::domain::alert::Severity;
 use crate::domain::rule::Rule;
 use crate::domain::rule::figure::Figure;
@@ -28,9 +28,41 @@ pub async fn save_rule(db: &mut PgConnection, line: &RuleLine) -> Result<(), sql
 
 /// False when there was no rule with this name.
 pub async fn remove_rule(db: &mut PgConnection, name: &str) -> Result<bool, sqlx::Error> {
-    let done =
-        sqlx::query("DELETE FROM limits.rule WHERE lower(name) = lower($1)").bind(name).execute(&mut *db).await?;
+    let was_there = delete(db, name).await?;
     raise_version(db).await?;
+    Ok(was_there)
+}
+
+/// Puts `now` in the place of `was`, if that is still there as somebody saw it. Without `was` the rule is new, without
+/// `now` it goes away. A rule keeps its alerts, also with a new name.
+pub async fn change_rule(
+    db: &mut PgConnection,
+    was: Option<&RuleLine>,
+    now: Option<&RuleLine>,
+) -> Result<LimitChange, sqlx::Error> {
+    // until this one is through, another change waits here
+    raise_version(db).await?;
+    let lines: Vec<RuleLine> = read_rules(db).await?.into_iter().map(|rule| rule.line).collect();
+    let same_name = |a: &RuleLine, b: &RuleLine| a.name.to_lowercase() == b.name.to_lowercase();
+    let change = LimitChange::check(&lines, was, now, same_name);
+    match (change, was, now) {
+        (LimitChange::Done, Some(was), Some(now)) => {
+            sqlx::query("UPDATE limits.rule SET name = $2 WHERE lower(name) = lower($1)")
+                .bind(&was.name)
+                .bind(&now.name)
+                .execute(&mut *db)
+                .await?;
+            insert(db, now).await?;
+        }
+        (LimitChange::Done, None, Some(now)) => insert(db, now).await?,
+        (LimitChange::Done, Some(was), None) => _ = delete(db, &was.name).await?,
+        _ => {}
+    }
+    Ok(change)
+}
+
+async fn delete(db: &mut PgConnection, name: &str) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("DELETE FROM limits.rule WHERE lower(name) = lower($1)").bind(name).execute(db).await?;
     Ok(done.rows_affected() > 0)
 }
 

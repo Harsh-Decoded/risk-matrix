@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use axum::extract::ws::Utf8Bytes;
-use rpc::live::{Alerts, Update};
+use rpc::live::{Alerts, Bans, IndexOptions, Update};
 use serde::Serialize;
 use tokio::sync::broadcast;
 use tokio::time::{sleep, timeout};
@@ -28,7 +28,7 @@ const MAY_BE_BEHIND: usize = 16;
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
-    Book(Update),
+    Book(Box<Update>),
     Alerts(Alerts),
     /// The figures stand still for this reason. `None` when they move again.
     Problem {
@@ -82,19 +82,29 @@ impl Live {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// As core said it last. Nothing is known before that.
+    pub fn bans(&self) -> Bans {
+        self.known().book.as_ref().map(|book| book.bans().clone()).unwrap_or_default()
+    }
+
+    /// The same.
+    pub fn index_options(&self) -> IndexOptions {
+        self.known().book.as_ref().map(|book| book.index_options().clone()).unwrap_or_default()
+    }
+
     fn tell(&self, message: Message) {
         // nobody listens while no page is open
         let _ = self.news.send(Arc::new(News { message, text: OnceLock::new() }));
     }
 
-    fn take(&self, mut update: Update) {
+    pub(crate) fn take(&self, mut update: Update) {
         let mut known = self.known();
         known.book.get_or_insert_default().take(&update);
         if known.problem.take().is_some() {
             self.tell(Message::Problem { message: None });
         }
         let alerts = update.alerts.take();
-        self.tell(Message::Book(update));
+        self.tell(Message::Book(Box::new(update)));
         if let Some(alerts) = alerts {
             self.tell(Message::Alerts(alerts));
         }

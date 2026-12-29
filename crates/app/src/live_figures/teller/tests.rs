@@ -1,6 +1,9 @@
 use std::time::{Duration, Instant};
 
-use ::limits::{Limited, Severity, Usage};
+use ::limits::{
+    BanHolder, BanStanding, BannedBy, BannedStock, Cost, IndexPosition, IndexSide, IndexUsage, Judgement, Limited,
+    Severity, Usage,
+};
 use jiff::civil::date;
 use margin::{AccountMargin, Gap, Peak};
 use market_data::Quote;
@@ -248,6 +251,65 @@ fn margins_and_limits_of_another_day_are_not_known_yet() {
     let update = teller.next(&Picture { standing: Some(&standing), ..only(&live, &funds) }, AT).update;
     let limit = &update.clients[0].state.as_ref().unwrap().limits[0];
     assert_eq!((&*limit.about, limit.share, &*limit.severity), ("XYZ 25 Jan 2027 100 call", Some(25.0), "warning"));
+}
+
+#[test]
+fn bans_and_index_options_are_told_when_they_change() {
+    let day = day(&["C1"], 1);
+    let (live, funds, mut teller) = (live(&day, &["C1"]), Funds::default(), Teller::default());
+    let update = teller.next(&only(&live, &funds), AT).update;
+    assert!(update.bans.is_none() && update.index_options.is_none(), "nobody has looked yet");
+
+    let result = Judgement { base: dec!(-10), now: dec!(12.5), over: dec!(12.5), estimated: 1, unknown: 0 };
+    let cost = Some(Cost { value: dec!(1250.50), penalty: None });
+    let holders = vec![BanHolder { who: "C1".into(), result, cost }];
+    let stock = BannedStock { underlying: 7, symbol: "XYZ".into(), by: BannedBy::Desk, holders };
+    let bans = BanStanding { banned: vec![stock], near: vec![("ABC".into(), dec!(91.234))] };
+    let usage = IndexUsage {
+        side: IndexSide::Net,
+        value: dec!(100),
+        limit: dec!(80),
+        value_at_the_end: dec!(0),
+        limit_at_the_end: dec!(50),
+        severity: Some(Severity::Breach),
+    };
+    let position = IndexPosition {
+        who: "A1".into(),
+        underlying: 8,
+        symbol: "INDEX".into(),
+        long: dec!(1.005),
+        short: dec!(0),
+        price: Some(dec!(24000.5)),
+        sides: vec![usage],
+        is_estimate: false,
+    };
+    let mut standing = Standing {
+        day: TODAY,
+        usage: BTreeMap::new(),
+        alerts: vec![],
+        bans: Some(Arc::new(bans)),
+        index_options: vec![position],
+    };
+    let mut told =
+        |standing: &Standing| teller.next(&Picture { standing: Some(standing), ..only(&live, &funds) }, AT).update;
+    let update = told(&standing);
+    let bans = update.bans.unwrap();
+    let holder = &bans.stocks[0].holders[0];
+    assert!(bans.known && bans.stocks[0].by_the_desk && holder.changed_side);
+    assert_eq!((holder.allowed, holder.now, holder.value, holder.penalty), (-10.0, 12.5, Some(125_050), None));
+    assert_eq!((&*bans.near[0].symbol, bans.near[0].share), ("ABC", 91.23));
+    let position = &update.index_options.unwrap().all[0];
+    let side = &position.sides[0];
+    assert_eq!(
+        (position.price, &*side.side, side.value, &*side.severity),
+        (Some(240_005_000), "net", 10_000, "breach")
+    );
+
+    let update = told(&standing);
+    assert!(update.bans.is_none() && update.index_options.is_none(), "nothing has changed");
+    standing.index_options.clear();
+    let update = told(&standing);
+    assert!(update.bans.is_none() && update.index_options.is_some_and(|i| i.known && i.all.is_empty()));
 }
 
 /// Positions stand still while somebody looks at them. For the real figure: `cargo test --release -p app speed -- --nocapture`

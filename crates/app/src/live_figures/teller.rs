@@ -12,8 +12,8 @@ use market_data::Market;
 use positions::{Live, PositionView};
 use reference::{Funds, Snapshot};
 use rpc::live::{
-    Account, Accounts, Alerts, Client, ContractMargin, Margin, Mark, Position, SegmentMargin, State, Underlying,
-    UnderlyingMargin, Update,
+    Account, Accounts, Alerts, Bans, Client, ContractMargin, IndexOptions, Margin, Mark, Position, SegmentMargin,
+    State, Underlying, UnderlyingMargin, Update,
 };
 use rust_decimal::Decimal;
 
@@ -58,6 +58,8 @@ struct Day {
     clients: BTreeMap<Arc<str>, ToldClient>,
     accounts: Accounts,
     alerts: Alerts,
+    bans: Bans,
+    index_options: IndexOptions,
 }
 
 struct Told {
@@ -106,6 +108,8 @@ impl Day {
             clients: BTreeMap::new(),
             accounts: Accounts::default(),
             alerts: Alerts::default(),
+            bans: Bans::default(),
+            index_options: IndexOptions::default(),
             snapshot,
         }
     }
@@ -124,11 +128,19 @@ impl Day {
         let open = standing.map_or(&[][..], |s| &s.alerts).iter();
         let alerts = Alerts { open: open.map(|a| wire::alert(a, self.about(a.subject.about))).collect() };
         out.alerts = news(&mut self.alerts, alerts);
+        let bans = standing.and_then(|s| s.bans.as_deref()).map(wire::bans).unwrap_or_default();
+        out.bans = news(&mut self.bans, bans);
+        let in_index_options = |s: &Standing| s.index_options.iter().map(wire::index_position).collect();
+        let index_options =
+            IndexOptions { known: standing.is_some(), all: standing.map(in_index_options).unwrap_or_default() };
+        out.index_options = news(&mut self.index_options, index_options);
         out.missing_sources.clone_from(&now.live.book().missing_sources);
         let has_other_sources = news(&mut self.missing_sources, out.missing_sources.clone()).is_some();
         let is_new = has_other_sources
             || out.accounts.is_some()
             || out.alerts.is_some()
+            || out.bans.is_some()
+            || out.index_options.is_some()
             || !(out.contracts.is_empty()
                 && out.underlyings.is_empty()
                 && out.marks.is_empty()

@@ -9,8 +9,9 @@ use std::time::Duration;
 use jiff::{Timestamp, ToSpan};
 use kernel::{Check, NodeStatus, State as Condition};
 use rpc::live::{
-    Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, Mark, Money, Parts,
-    Peak, Position, SegmentMargin, State, Underlying, UnderlyingMargin, Update, Usage,
+    Account, Accounts, Alert, Alerts, BanHolder, BannedStock, Bans, Client, Contract, ContractMargin, Funds, Greeks,
+    IndexOptions, IndexPosition, IndexUsage, Margin, Mark, Money, NearBan, Parts, Peak, Position, SegmentMargin, State,
+    Underlying, UnderlyingMargin, Update, Usage,
 };
 use tokio::sync::mpsc::Sender;
 
@@ -29,6 +30,11 @@ const SYMBOLS: [(&str, i64); 8] = [
     ("SIGMA", 415),
 ];
 const STRIKES: i64 = 10;
+/// Those that the exchange and the desk have banned, and one that is close to it.
+const BANNED: [(&str, bool); 2] = [("ALPHA", false), ("DELTA", true)];
+const NEAR_A_BAN: &str = "SIGMA";
+/// So low that some are over them.
+const INDEX_LIMIT: i64 = 60 * LAKH;
 
 /// Numbers that look random and are the same in every run.
 struct Dice(u64);
@@ -154,7 +160,103 @@ impl Desk {
             alerts: whole.then(|| Alerts { open: alerts(&clients, now) }),
             clients,
             accounts: whole.then_some(accounts),
+            bans: Some(self.bans()),
+            index_options: Some(self.index_options()),
         }
+    }
+
+    /// What a client has in one symbol, counted in futures: brought into the day, now, and now without futures as long
+    /// and short side.
+    #[allow(clippy::cast_precision_loss)]
+    fn in_futures(&self, held: &[Held], symbol: usize) -> (f64, f64, f64, f64) {
+        let mut out = (0.0, 0.0, 0.0, 0.0);
+        for h in held {
+            let contract = &self.contracts[h.contract];
+            if usize::try_from(contract.underlying).unwrap() != symbol + 1 || contract.kind == "share" {
+                continue;
+            }
+            let delta = worth(contract, &self.prices).1 as f64 / 100.0;
+            let now = (h.carried + h.bought - h.sold) as f64 * delta;
+            out.0 += h.carried as f64 * delta;
+            out.1 += now;
+            if contract.kind == "option" {
+                out.2 += now.max(0.0);
+                out.3 -= now.min(0.0);
+            }
+        }
+        out
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    fn bans(&self) -> Bans {
+        let stock = |(symbol, by_the_desk): (&str, bool)| {
+            let at = SYMBOLS.iter().position(|(s, _)| *s == symbol).unwrap();
+            let holder = |(number, held): (usize, &Vec<Held>)| {
+                let (allowed, now, ..) = self.in_futures(held, at);
+                let changed_side = allowed * now < 0.0;
+                let over = if changed_side { now.abs() } else { (now.abs() - allowed.abs()).max(0.0) };
+                let value = (over * self.prices[at] as f64 / PRICE_PARTS as f64) as i64;
+                let is_violation = over > 0.0;
+                (now != 0.0).then(|| BanHolder {
+                    who: format!("C{:04}", number + 1),
+                    allowed,
+                    now,
+                    over,
+                    changed_side,
+                    value: is_violation.then_some(value),
+                    penalty: (is_violation && !by_the_desk).then(|| (value / 100).clamp(LAKH / 20, LAKH)),
+                    estimated: i64::from(number % 7 == 0),
+                    unknown: i64::from(number % 31 == 0),
+                })
+            };
+            let holders = self.clients.iter().enumerate().filter_map(holder).collect();
+            BannedStock { symbol: symbol.into(), by_the_desk, holders }
+        };
+        let near = vec![NearBan { symbol: NEAR_A_BAN.into(), share: 91.37 }];
+        Bans { known: true, stocks: BANNED.into_iter().map(stock).collect(), near }
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    fn index_options(&self) -> IndexOptions {
+        let mut all = Vec::new();
+        for (number, held) in self.clients.iter().enumerate() {
+            for (at, price) in self.prices.iter().enumerate().take(2) {
+                let (_, _, long, short) = self.in_futures(held, at);
+                if long + short == 0.0 {
+                    continue;
+                }
+                let usage = |side: &str, count: f64, limit: i64| {
+                    let value = (count * *price as f64 / PRICE_PARTS as f64) as i64;
+                    let severity = match value * 10 / limit {
+                        10.. => "breach",
+                        8.. => "warning",
+                        _ => "",
+                    };
+                    IndexUsage {
+                        side: side.into(),
+                        value,
+                        limit,
+                        value_at_the_end: value * 3 / 4,
+                        limit_at_the_end: limit,
+                        severity: severity.into(),
+                    }
+                };
+                all.push(IndexPosition {
+                    who: format!("C{:04}", number + 1),
+                    symbol: SYMBOLS[at].0.into(),
+                    price: Some(*price),
+                    long,
+                    short,
+                    is_estimate: at == 1,
+                    sides: vec![
+                        usage("net", (long - short).abs(), INDEX_LIMIT),
+                        usage("long", long, 2 * INDEX_LIMIT),
+                        usage("short", short, 2 * INDEX_LIMIT),
+                    ],
+                });
+            }
+        }
+        IndexOptions { known: true, all }
     }
 
     fn client(&self, number: usize, held: &[Held]) -> Client {

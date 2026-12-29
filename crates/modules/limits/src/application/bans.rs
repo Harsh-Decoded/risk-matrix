@@ -19,7 +19,7 @@ use crate::adapters::delta_files::{self, DayDeltas, Names, SEGMENTS};
 use crate::application::round::has_all_positions;
 use crate::domain::alert::{About, Finding, Reason, Severity, Subject};
 use crate::domain::ban::{ByClient, Delta, Judgement, judge, judge_day, together};
-use crate::domain::ban_words::{BannedBy, holding, violation};
+use crate::domain::ban_words::{BannedBy, Cost, holding, violation};
 use crate::domain::client::Checked;
 use crate::domain::holders::Holders;
 use crate::domain::open_interest::MarketLine;
@@ -33,7 +33,17 @@ pub struct BannedStock {
     pub underlying: i64,
     pub symbol: Arc<str>,
     pub by: BannedBy,
-    pub holders: Vec<(Arc<str>, Judgement)>,
+    pub holders: Vec<BanHolder>,
+}
+
+/// What somebody has in a banned stock, against what may be held.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BanHolder {
+    /// The code of the client, or of the broker account whose clients count as one.
+    pub who: Arc<str>,
+    pub result: Judgement,
+    /// Of what is too much. `None` when nothing is, and while nobody knows a price.
+    pub cost: Option<Cost>,
 }
 
 /// The stocks that matter on a day, for the desk.
@@ -305,11 +315,11 @@ impl Bans {
             let base = bases.remove(id).unwrap_or_else(|| carried.remove(id).unwrap_or_default());
             let positions = together(&now.remove(id).unwrap_or_default(), &self.holders);
             let allowed = together(&base, &self.holders);
+            let price = self.today.prices.get(id).or_else(|| self.closing.get(id)).copied();
             let mut holders = Vec::new();
             for (who, held) in positions {
                 let result = judge(allowed.get(&who).unwrap_or(&BTreeMap::new()), &held, today);
                 let (severity, message) = if result.is_violation() {
-                    let price = self.today.prices.get(id).or_else(|| self.closing.get(id)).copied();
                     (Severity::Breach, violation(&stock.symbol, stock.by, &result, price, None))
                 } else {
                     (Severity::Warning, holding(&stock.symbol, stock.by, &result))
@@ -320,7 +330,8 @@ impl Bans {
                 if result.unknown > 0 {
                     checked.unsure.push(Reason::Banned);
                 }
-                holders.push((who, result));
+                let cost = result.is_violation().then(|| Cost::of(stock.by, &result, price)).flatten();
+                holders.push(BanHolder { who, result, cost });
             }
             let (underlying, symbol) = (*id, Arc::clone(&stock.symbol));
             out.standing.banned.push(BannedStock { underlying, symbol, by: stock.by, holders });
@@ -480,6 +491,7 @@ mod tests {
         assert_eq!(found(&round), [("A", Reason::Banned, Severity::Warning, message)]);
         assert_eq!(round.bases, [base(DAY, &[("A", FUTURE, 1000), ("A", CALL, 500)])]);
         assert_eq!((round.standing.banned.len(), round.standing.banned[0].holders.len()), (1, 1));
+        assert_eq!(round.standing.banned[0].holders[0].cost, None, "nothing is too much");
         assert_eq!(round.checks[0].state, State::Ok);
         assert!(found(&bans(banned_today(&["BETA"])).look(&live(&[("A", FUTURE, 1000)]))).is_empty());
     }
@@ -492,6 +504,8 @@ mod tests {
         let message = "ALPHA is in the ban period: 1,000 bought in futures, 600 more than the 400 allowed; \
                        worth ₹6,12,000, likely penalty ₹6,120";
         assert_eq!(found(&round), [("A", Reason::Banned, Severity::Breach, message)]);
+        let cost = Cost { value: dec!(612_000), penalty: Some(dec!(6_120)) };
+        assert_eq!(round.standing.banned[0].holders[0].cost, Some(cost));
     }
 
     #[test]
@@ -560,6 +574,8 @@ mod tests {
             "ALPHA is banned by the desk: 1,000 bought in futures, 100 more than the 900 allowed; worth ₹1,02,000";
         assert_eq!(found(&round), [("A", Reason::Banned, Severity::Breach, message)]);
         assert_eq!(round.standing.banned[0].by, BannedBy::Desk);
+        let cost = Cost { value: dec!(102_000), penalty: None };
+        assert_eq!(round.standing.banned[0].holders[0].cost, Some(cost));
         assert_eq!(round.checks[1].detail, "nothing trades in GONE");
     }
 

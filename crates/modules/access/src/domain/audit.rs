@@ -33,10 +33,16 @@ pub enum Action {
     ClientSaved,
     BrokerAccountSaved,
     ClientListLoaded,
+    IndexLimitsSet,
+    IndexLimitsRemoved,
+    RuleSet,
+    RuleRemoved,
+    StockBanned,
+    StockBanRemoved,
 }
 
 impl Action {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 31] = [
         Self::SignedIn,
         Self::SignInFailed,
         Self::SignInWhileLocked,
@@ -62,6 +68,12 @@ impl Action {
         Self::ClientSaved,
         Self::BrokerAccountSaved,
         Self::ClientListLoaded,
+        Self::IndexLimitsSet,
+        Self::IndexLimitsRemoved,
+        Self::RuleSet,
+        Self::RuleRemoved,
+        Self::StockBanned,
+        Self::StockBanRemoved,
     ];
 
     pub fn code(self) -> &'static str {
@@ -91,6 +103,12 @@ impl Action {
             Self::ClientSaved => "clients.saved",
             Self::BrokerAccountSaved => "clients.account_saved",
             Self::ClientListLoaded => "clients.list_loaded",
+            Self::IndexLimitsSet => "index_limits.set",
+            Self::IndexLimitsRemoved => "index_limits.removed",
+            Self::RuleSet => "rules.set",
+            Self::RuleRemoved => "rules.removed",
+            Self::StockBanned => "bans.added",
+            Self::StockBanRemoved => "bans.removed",
         }
     }
 
@@ -121,6 +139,12 @@ impl Action {
             Self::ClientSaved => "Client saved",
             Self::BrokerAccountSaved => "Broker account saved",
             Self::ClientListLoaded => "List of clients loaded",
+            Self::IndexLimitsSet => "Limits on index options set",
+            Self::IndexLimitsRemoved => "Limits on index options removed",
+            Self::RuleSet => "Rule set",
+            Self::RuleRemoved => "Rule removed",
+            Self::StockBanned => "Stock banned by the desk",
+            Self::StockBanRemoved => "Ban of the desk removed",
         }
     }
 

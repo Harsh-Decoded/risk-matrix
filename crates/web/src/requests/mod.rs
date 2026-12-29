@@ -3,20 +3,26 @@
 
 mod alerts;
 mod audit;
+mod bans;
 mod calendar;
 mod client_list;
 mod clients;
 #[cfg(test)]
 mod contract;
 mod contracts;
+mod entered;
 mod export;
 mod funds;
 mod health;
+mod holders;
+mod index_options;
 mod limits;
 mod order_systems;
+mod rules;
 mod saved;
 mod session;
 mod trades;
+mod underlyings;
 mod users;
 
 use std::sync::Arc;
@@ -89,6 +95,14 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .post("/api/alerts/acknowledge", One(&[Right::AcknowledgeAlerts]), alerts::acknowledge)
         .get("/api/limits", SEE_LIMITS, limits::list)
         .put("/api/limits", SET_LIMITS, limits::change)
+        .get("/api/index-options", One(&[Right::SeeOwnPositions]), index_options::positions)
+        .get("/api/index-limits", SEE_LIMITS, index_options::limits)
+        .put("/api/index-limits", SET_LIMITS, index_options::change_limits)
+        .get("/api/rules", SEE_LIMITS, rules::list)
+        .put("/api/rules", SET_LIMITS, rules::change)
+        .get("/api/bans", One(&[Right::SeeOwnPositions]), bans::list)
+        .put("/api/bans", SET_LIMITS, bans::change_own)
+        .get("/api/underlyings", One(&[Right::SeeOwnPositions]), underlyings::list)
         .get("/api/funds", SEE_LIMITS, funds::list)
         .put("/api/funds", SET_LIMITS, funds::change)
         .get("/api/trades", One(&[Right::SeeOwnPositions]), trades::list)

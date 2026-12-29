@@ -18,6 +18,14 @@ pub enum IndexSide {
 
 impl IndexSide {
     pub const ALL: [Self; 3] = [Self::Net, Self::Long, Self::Short];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Net => "net",
+            Self::Long => "long",
+            Self::Short => "short",
+        }
+    }
 }
 
 /// Which look at a position a limit is for.
@@ -27,24 +35,45 @@ pub enum IndexLook {
     EndOfDay,
 }
 
-struct Figure {
+/// A figure that the desk can set.
+pub struct IndexFigure {
     /// The field of a line that sets it.
-    field: &'static str,
+    pub field: &'static str,
+    /// For the desk.
+    pub name: &'static str,
     look: IndexLook,
     /// Otherwise it is for the long and for the short side, each by itself.
     is_net: bool,
     /// What the exchanges allow, in crore.
-    most: Decimal,
+    pub most: Decimal,
 }
 
-/// The figures that the desk can set, in the order of [`IndexLimitLine::crores`].
-const FIGURES: [Figure; 4] = {
+/// In the order of [`IndexLimitLine::crores`].
+pub const FIGURES: [IndexFigure; 4] = {
     use IndexLook::{DuringTheDay, EndOfDay};
     [
-        Figure { field: "net_crore", look: DuringTheDay, is_net: true, most: dec!(5_000) },
-        Figure { field: "gross_crore", look: DuringTheDay, is_net: false, most: dec!(10_000) },
-        Figure { field: "end_of_day_net_crore", look: EndOfDay, is_net: true, most: dec!(1_500) },
-        Figure { field: "end_of_day_gross_crore", look: EndOfDay, is_net: false, most: dec!(10_000) },
+        IndexFigure { field: "net_crore", name: "Net", look: DuringTheDay, is_net: true, most: dec!(5_000) },
+        IndexFigure {
+            field: "gross_crore",
+            name: "Long and short side",
+            look: DuringTheDay,
+            is_net: false,
+            most: dec!(10_000),
+        },
+        IndexFigure {
+            field: "end_of_day_net_crore",
+            name: "Net at the end of the day",
+            look: EndOfDay,
+            is_net: true,
+            most: dec!(1_500),
+        },
+        IndexFigure {
+            field: "end_of_day_gross_crore",
+            name: "Long and short side at the end of the day",
+            look: EndOfDay,
+            is_net: false,
+            most: dec!(10_000),
+        },
     ]
 };
 
@@ -66,9 +95,9 @@ impl IndexLimitLine {
     pub fn read<'a>(field: impl Fn(&str) -> Option<&'a str>) -> Result<Self, Fault> {
         let fields = Fields(field);
         let mut crores = [None; 4];
-        for (crore, Figure { field, most, .. }) in crores.iter_mut().zip(FIGURES) {
+        for (crore, IndexFigure { field, most, .. }) in crores.iter_mut().zip(&FIGURES) {
             *crore = fields.number(field, LARGEST)?;
-            if crore.is_some_and(|c| c > most) {
+            if crore.is_some_and(|c| c > *most) {
                 return fault(field, format!("it is more than the {most} that the exchanges allow"));
             }
         }
@@ -87,7 +116,7 @@ impl IndexLimits {
     /// In rupees. The closest line that sets the figure counts: that of the holder before one for everyone, and then
     /// that of the index before one for all of them. Without any it is what the exchanges allow.
     pub fn of(&self, holder: &Scope, index: &str, side: IndexSide, look: IndexLook) -> Decimal {
-        let is_wanted = |f: &Figure| f.look == look && f.is_net == (side == IndexSide::Net);
+        let is_wanted = |f: &IndexFigure| f.look == look && f.is_net == (side == IndexSide::Net);
         let at = FIGURES.iter().position(is_wanted).expect("every look has a net and a gross limit");
         let lines = [(holder, Some(index)), (holder, None), (&Scope::Everyone, Some(index)), (&Scope::Everyone, None)];
         let set = lines.into_iter().find_map(|(scope, index)| {
