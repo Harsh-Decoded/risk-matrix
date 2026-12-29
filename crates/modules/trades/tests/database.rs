@@ -81,16 +81,16 @@ impl Desk {
         for folder in ["one", "two"] {
             fs::create_dir_all(shares.join(folder)).unwrap();
         }
-        let finder = Self::load(&db, &[future("NIFTY", 10), future("BANKNIFTY", 20)]).await;
+        let finder = Self::load(&db, DAY, &[future("NIFTY", 10), future("BANKNIFTY", 20)]).await;
         Self { db, shares, finder, now: ist::at(DAY, 10, 0) }
     }
 
-    async fn load(db: &PgPool, lines: &[ContractLine]) -> Arc<Finder> {
+    async fn load(db: &PgPool, day: Date, lines: &[ContractLine]) -> Arc<Finder> {
         let mut tx = db.begin().await.unwrap();
-        store_contracts(&mut tx, NseFo, DAY, lines).await.unwrap();
-        finish_day(&mut tx, DAY, &[(NseFo, DayState::Ready)]).await.unwrap();
+        store_contracts(&mut tx, NseFo, day, lines).await.unwrap();
+        finish_day(&mut tx, day, &[(NseFo, DayState::Ready)]).await.unwrap();
         tx.commit().await.unwrap();
-        let snapshot = read_snapshot(&mut db.acquire().await.unwrap(), DAY).await.unwrap();
+        let snapshot = read_snapshot(&mut db.acquire().await.unwrap(), day).await.unwrap();
         Arc::new(Finder::new(Arc::new(snapshot)))
     }
 
@@ -295,7 +295,8 @@ async fn t7_a_line_with_an_unknown_contract_becomes_a_trade_after_the_next_load(
     let mut db = desk.db.acquire().await.unwrap();
     let new = || WaitingLine { segment: Some(NseFo), trade_id: "NEW".into() };
     assert_eq!(gaps(&mut db, DAY).await.unwrap().waiting, [new(), new()]);
-    desk.finder = Desk::load(&desk.db, &[future("NIFTY", 10), future("BANKNIFTY", 20), future("FINNIFTY", 30)]).await;
+    desk.finder =
+        Desk::load(&desk.db, DAY, &[future("NIFTY", 10), future("BANKNIFTY", 20), future("FINNIFTY", 30)]).await;
     desk.step(&mut one).await;
     assert_eq!(desk.changes(0).await, [is("NEW", 5, Standing::Counts)]);
     assert_eq!(gaps(&mut db, DAY).await.unwrap().waiting, [new()]);
@@ -441,9 +442,10 @@ async fn r12_old_files_that_are_put_away_or_emptied_take_no_trade_with_them(db: 
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
-async fn r12_a_day_that_was_never_loaded_takes_no_trades(db: PgPool) {
-    let desk = Desk::new(db).await;
+async fn r12_a_day_that_was_never_loaded_takes_its_trades_only_when_somebody_loads_it(db: PgPool) {
     let earlier = date(2026, 12, 28);
+    let of_earlier = Desk::load(&db, earlier, &[future("NIFTY", 10)]).await;
+    let desk = Desk::new(db).await;
     fs::write(desk.shares.join("one/20261228.txt"), format!("{A}\n")).unwrap();
     let asked = AtomicU32::new(0);
     let contracts = async || {
@@ -456,6 +458,45 @@ async fn r12_a_day_that_was_never_loaded_takes_no_trades(db: PgPool) {
         assert_eq!(late.read(earlier, 1, contracts, desk.now).await, Ok(false));
     }
     assert_eq!(asked.load(Ordering::Relaxed), 1);
+
+    let contracts = async || Ok::<_, String>(Arc::clone(&of_earlier));
+    assert_eq!(late.read(earlier, 2, contracts, desk.now).await, Ok(true));
+    let mut db = desk.db.acquire().await.unwrap();
+    assert_eq!(changes(&mut db, earlier, 0).await.unwrap().len(), 1);
+}
+
+/// Such as a day on which the server stood still, and that somebody loads afterwards.
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_source_that_nobody_followed_on_a_day_counts_as_missing(db: PgPool) {
+    let mut db = db.acquire().await.unwrap();
+    let seen = async |db: &mut sqlx::PgConnection, name: &str, segment: Segment, day: &str| {
+        sqlx::query("INSERT INTO trades.source (name, segment, trading_day) VALUES ($1, $2, $3::date)")
+            .bind(name)
+            .bind(segment.code())
+            .bind(day)
+            .execute(db)
+            .await
+            .unwrap();
+    };
+    for (name, segment, day) in [
+        ("One", NseFo, "2026-12-28"),
+        ("One", NseFo, "2026-12-30"),
+        ("Taken out since", NseFo, "2026-12-28"),
+        ("New since", NseFo, "2026-12-30"),
+        ("Used again", NseFo, "2026-11-20"),
+        ("Used again", NseFo, "2026-12-30"),
+        ("Of MCX", Segment::Mcx, "2026-12-28"),
+        ("Of MCX", Segment::Mcx, "2026-12-30"),
+    ] {
+        seen(&mut db, name, segment, day).await;
+    }
+    let version = version_of(&mut db, DAY, NseFo).await.unwrap();
+    assert_eq!(gaps_of(&mut db, DAY, NseFo).await.unwrap().sources, ["One"]);
+    // its file was found and read after all
+    seen(&mut db, "One", NseFo, "2026-12-29").await;
+    assert_eq!(gaps_of(&mut db, DAY, NseFo).await.unwrap().sources, Vec::<String>::new());
+    assert_ne!(version_of(&mut db, DAY, NseFo).await.unwrap(), version);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

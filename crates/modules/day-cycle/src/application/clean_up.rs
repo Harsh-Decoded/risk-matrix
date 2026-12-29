@@ -15,6 +15,7 @@ use crate::domain::input::{Input, STANDING};
 use crate::domain::run::{Job, Run, RunResult};
 
 const DAYS_FOR_LINES_WITHOUT_A_TRADE: i64 = 30;
+/// The backup takes a kept file that is gone earlier for lost: DAYS_OF_KEPT_FILES in infra/backup/backup.sh.
 const DAYS_FOR_THE_REST: i64 = 90;
 
 /// Every step is complete by itself, so a stop in between leaves the rest for the next night.

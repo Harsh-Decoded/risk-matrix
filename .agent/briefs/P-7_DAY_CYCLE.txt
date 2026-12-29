@@ -36,7 +36,8 @@ R10 The end price of a day is the price from which the next day's MTM starts: th
     the closing price of a share. So the results of the days of a month add up.
 R11 On its last day an option ends at what it is worth when exercised.
 R12 When anything that a day is made from changes in the three trading days after it, the segment is closed again: a
-    trade, the opening, a closing price of the day or of the one before, a contract, or the owner of a trade ID.
+    trade, the opening, a closing price of the day or of the one before, a contract, or the owner of a trade ID. An order
+    system that was read before and after the day and not on it counts as missing.
 R13 A position without an end price has no result, and its client is marked as incomplete. It never counts as zero.
 R14 Until its closing prices are there, a segment stays open and the status page says so from the next morning on. So does a
     segment in use that was never loaded for a day.

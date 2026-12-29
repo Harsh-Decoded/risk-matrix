@@ -1,10 +1,13 @@
 //! The record of every file that was loaded or refused.
 
+use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::Segment;
+use reference::Calendar;
 use sqlx::PgConnection;
 
 use crate::domain::acceptance::Size;
+use crate::domain::downloads::{REPLACED, Said, Verdict};
 use crate::domain::input::Input;
 
 pub struct Entry<'a> {
@@ -16,6 +19,14 @@ pub struct Entry<'a> {
     /// How many lines were loaded, or `None` when the file was refused.
     pub loaded: Option<usize>,
     pub remarks: &'a [String],
+}
+
+fn unreadable() -> sqlx::Error {
+    sqlx::Error::Decode("a date of the database cannot be read".into())
+}
+
+fn date(text: &str) -> Result<Date, sqlx::Error> {
+    text.parse().map_err(|_| unreadable())
 }
 
 fn to_i64(count: usize) -> i64 {
@@ -110,7 +121,7 @@ pub async fn earlier_day_of(
     day: Date,
     hash: &str,
 ) -> Result<Option<Date>, sqlx::Error> {
-    let date: Option<String> = sqlx::query_scalar(
+    let found: Option<String> = sqlx::query_scalar(
         "SELECT max(trading_day)::text FROM day_cycle.input_file
          WHERE input = $1 AND result = 'loaded' AND content_hash = $2 AND trading_day < $3::date",
     )
@@ -119,7 +130,61 @@ pub async fn earlier_day_of(
     .bind(day.to_string())
     .fetch_one(db)
     .await?;
-    date.map(|d| d.parse().map_err(|_| sqlx::Error::Decode("a date of the database cannot be read".into()))).transpose()
+    found.as_deref().map(date).transpose()
+}
+
+/// What the load has said last about each file of these days.
+pub async fn verdicts(db: &mut PgConnection, calendar: &Calendar, days: &[Date]) -> Result<Vec<Verdict>, sqlx::Error> {
+    let before = |segment, day: Date| calendar.previous_trading_day(segment, day);
+    let earlier = REPLACED.into_iter().flat_map(|segment| days.iter().map(move |day| before(segment, *day)));
+    let entries = last_entries(db, &days.iter().copied().chain(earlier).collect::<Vec<_>>()).await?;
+    let has_its_own =
+        |input: &str, day| entries.iter().any(|e| e.input == input && e.day == day && !e.is_refused && !e.is_old);
+    let said = |e: &LastEntry| match REPLACED.into_iter().find(|s| Input::Contracts(*s).code() == e.input) {
+        _ if e.is_refused => Said::Refused,
+        _ if e.is_old => Said::Old,
+        Some(segment) if !has_its_own(&e.input, before(segment, e.day)) => Said::Unsure,
+        _ => Said::New,
+    };
+    let verdict = |e: &LastEntry| {
+        let (file_name, hash) = (e.file_name.clone(), e.hash.clone());
+        Verdict { day: e.day, file_name, hash, said: said(e), at: e.at }
+    };
+    Ok(entries.iter().filter(|e| days.contains(&e.day)).map(verdict).collect())
+}
+
+/// The last entry about one content of a file.
+struct LastEntry {
+    day: Date,
+    input: String,
+    file_name: String,
+    hash: String,
+    is_refused: bool,
+    /// The same was loaded for an earlier day.
+    is_old: bool,
+    at: Timestamp,
+}
+
+async fn last_entries(db: &mut PgConnection, days: &[Date]) -> Result<Vec<LastEntry>, sqlx::Error> {
+    let days: Vec<String> = days.iter().map(Date::to_string).collect();
+    let rows: Vec<(String, String, String, String, bool, bool, i64)> = sqlx::query_as(
+        "SELECT DISTINCT ON (trading_day, file_name, content_hash) trading_day::text, input, file_name, content_hash,
+             result = 'refused',
+             EXISTS (SELECT FROM day_cycle.input_file e WHERE e.input = f.input AND e.trading_day < f.trading_day
+                     AND e.result = 'loaded' AND e.content_hash = f.content_hash),
+             (extract(epoch FROM created_at) * 1000000)::bigint
+         FROM day_cycle.input_file f WHERE trading_day = ANY ($1::text[]::date[])
+         ORDER BY trading_day, file_name, content_hash, id DESC",
+    )
+    .bind(days)
+    .fetch_all(db)
+    .await?;
+    let read =
+        |(day, input, file_name, hash, is_refused, is_old, at): (String, String, String, String, bool, bool, i64)| {
+            let at = Timestamp::from_microsecond(at).map_err(|_| unreadable())?;
+            Ok(LastEntry { day: date(&day)?, input, file_name, hash, is_refused, is_old, at })
+        };
+    rows.into_iter().map(read).collect()
 }
 
 /// Forgets the entries of the days before `day`, and says how many they were. The last file that was loaded stays: for a

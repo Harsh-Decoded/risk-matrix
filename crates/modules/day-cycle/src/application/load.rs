@@ -614,8 +614,7 @@ impl Run<'_> {
         let bytes = match file.read() {
             Ok(bytes) => bytes,
             Err(e) => {
-                let notes = vec![format!("it cannot be opened: {e}")];
-                self.report.files.push(FileReport::new(input, Some(&file.name), Outcome::Refused, notes));
+                self.refuse_unread(input, file, format!("it cannot be opened: {e}")).await?;
                 return Ok(None);
             }
         };
@@ -653,6 +652,21 @@ impl Run<'_> {
         self.report.files.push(record(&mut tx, self.day, out, true, None, vec![]).await?);
         tx.commit().await?;
         Ok(None)
+    }
+
+    /// The downloads read the record and ask again for what was refused, so this needs an entry too.
+    async fn refuse_unread(&mut self, input: Input, file: &FoundFile, why: String) -> Result<(), LoadError> {
+        // of a file that nobody can read at all there is no content to enter
+        let Ok(hash) = file.hash() else {
+            self.report.files.push(FileReport::new(input, Some(&file.name), Outcome::Refused, vec![why]));
+            return Ok(());
+        };
+        let (size, remarks) = (Size { lines: 0, good: 0, bad: 0 }, vec![why]);
+        let entry =
+            Entry { day: self.day, input, file_name: &file.name, hash: &hash, size, loaded: None, remarks: &remarks };
+        journal::add(self.db, entry).await?;
+        self.report.files.push(FileReport::new(input, Some(&file.name), Outcome::Refused, remarks));
+        Ok(())
     }
 
     /// Contracts and funds change every day, so the same file again is an old one that nobody replaced. The name does not

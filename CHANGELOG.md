@@ -141,3 +141,21 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Funds of a client who is entered after the file came are taken from it.
 - The status page names every refused file, and says when somebody else keeps the days locked.
 - Contracts that ended: the page and `settlement` name the segments that are not closed yet.
+- The results of a day whose trades nobody could read, because the server stood still and the order system's file is gone,
+  are marked. They looked as if nobody had traded.
+- A fetched file that the load refuses is asked for again until a good one comes, and the status page names it. It was kept
+  for the whole day. The same goes for the lists of holidays and company actions.
+- Contracts of BSE and MCX that come out later in the day are fetched too, until the segment closes. From half past eight
+  on, those of the day before were good enough without a word. When nobody can tell whether the file is of the day, such as on
+  the first day of use, the status page says so.
+- One site that does not answer, one file of MCX that cannot be used, or one SPAN file of MCX at which the connection breaks
+  no longer keeps the other files away.
+- A refused login at NSE or MCX is not tried again after a new start, and MCX's server is not asked again with a login that
+  it calls wrong.
+- A file in `infra/settings/certificates` that is no certificate no longer stops intake. The status page names it.
+- The line `Downloads` names the newest SPAN file of MCX, so that an old one is seen.
+
+### Security
+- A certificate that names an address in the own network as the place of its issuer leads nowhere, and what lies at such an
+  address is kept only when it is a certificate.
+- What a server says about a refused login is shown without the user and the password.

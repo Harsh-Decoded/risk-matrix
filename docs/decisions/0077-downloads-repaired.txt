@@ -1,0 +1,57 @@
+DECISION 0077: What the repair of the downloads has settled
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent, in the repair after the review of phases 1 to 7. Decision 0074 stands, and this one says what it left
+open. The owner can change every point.
+
+DECISION:
+1. A file is asked for until the one of the day is there and the load has not refused it. The load's last word about each
+   file is read from its record, by what is in the file and not by its name alone. A refused file is asked for again at the
+   usual interval and is a warning until another one comes. This holds for the holidays and the company actions too. When
+   the site still has the same file, it stays as it is.
+2. BSE and MCX put new contracts in the place of the last ones, and those of the evening are for the next day. So they are
+   asked for until the segment closes, and no longer. Contracts of BSE with the date of the day before stay in use
+   meanwhile. MCX's have no date. They are asked for until 08:30 in any case, and after that until the load finds that they
+   are not those of an earlier day. It is a warning when the set hour is over and an earlier day had the very same file, or
+   when nobody can tell, because the load has none of the trading day before.
+3. Every site is fetched from by itself, one file after the other. An open site has one minute to begin its answer, NSE's
+   site for members five. The status page waits half a minute for all of them.
+4. A file of MCX that cannot be used holds up no other one. After a break of the connection the rest waits for the next
+   turn and comes first then. The same goes for the editions of its SPAN file.
+5. Nobody knows when MCX makes the next edition of its SPAN file, so none is called late. The status page names the newest.
+6. A refused sign-in is remembered over a new start, in files/downloads, with the time of the login's file and without
+   anything of the login. It is written down as soon as the answer is there. When the file is saved again, also without a
+   change, and intake is started again, the login gets one new try.
+7. Words of MCX's server after the password that do not say why count as a wrong login, except when they speak of too many
+   sessions or the like. A server that goes away after the password has refused it for ten minutes. A number of NSE that
+   nobody knows counts as a refusal too, with the same wait, and so does status 401. Whatever else comes before a password
+   was sent, or as a page instead of NSE's answer, says nothing about the login, and the site is asked again as for any
+   file. What a server says is shown without user and password.
+8. A certificate that a server leaves out is fetched only from port 80 of a public address, once for each connection. No
+   other address is followed, 64 KB is the most, and all of a connection have one minute together. It is kept only when it
+   is a certificate.
+9. A file in infra/settings/certificates that is no certificate is named on the status page, and the others count. When
+   nothing can be fetched at all, intake goes on without the downloads and says so.
+
+OPTIONS CONSIDERED:
+The content of every file looked at by the downloads too, instead of the record of the load; no second try for a file
+that was refused once; an hour for each edition of MCX, guessed; the refusals kept in the database; the folder of the
+logins in the container instead of the two files.
+
+WHY:
+The load knows what a file must have in it, and a second set of rules would differ from it one day. A file that is refused
+because the exchange was still writing it is whole a few minutes later. A login that is locked costs more than files that
+somebody places by hand. With hours that are only guessed, the page would warn on good days and be silent on bad ones. The
+folder of the logins has the other passwords too, which intake must not see.
+
+CONSEQUENCES:
+Contracts of BSE that carry the date of the evening before are fetched every ten minutes until the close, a few megabytes
+each time. When MCX changes nothing in its contracts for a day, there is a warning on that day. On the first day of use, and
+after a day without its own contracts of BSE or MCX, there is a warning until the close or until somebody places the file by
+hand. A refusal that comes later than half a minute is written down up to half a minute after it, and is forgotten when
+intake ends in between, so one more try goes out then. After a change of a login intake has to be started again, because an
+editor can write a new file, and the container keeps the old one.
+
+REVISIT WHEN:
+The first weeks on the server show when BSE and MCX publish and what MCX's server says to a wrong password, or MCX tells the
+hours of its editions.

@@ -13,6 +13,9 @@ use crate::domain::line::{LeftOut, Reported};
 use crate::domain::once::{Report, who_counts};
 use crate::domain::trade::{Gaps, OwnTrade, Side, Standing, TradeChange, WaitingLine};
 
+/// So long ago a source was used last that is still in use. One that was not used for longer may have been taken out.
+const DAYS_IN_USE: i32 = 31;
+
 /// A file as it stands in the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredFile {
@@ -567,9 +570,24 @@ pub async fn gaps(db: &mut PgConnection, from: Date) -> Result<Gaps, sqlx::Error
     gaps_between(db, (from, Date::MAX), None).await
 }
 
-/// The same of one day.
+/// The same of one day. A source that was followed before and after the day and not on it is missing too, such as when the
+/// server stood still for a whole day and its file is gone since.
 pub async fn gaps_of(db: &mut PgConnection, day: Date, segment: Segment) -> Result<Gaps, sqlx::Error> {
-    gaps_between(db, (day, day), Some(segment)).await
+    let mut gaps = gaps_between(db, (day, day), Some(segment)).await?;
+    let skipped: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT s.name FROM trades.source s
+         WHERE s.segment = $2 AND s.trading_day < $1::date AND s.trading_day >= $1::date - $3::int
+               AND EXISTS (SELECT FROM trades.source WHERE name = s.name AND trading_day > $1::date)
+               AND NOT EXISTS (SELECT FROM trades.source WHERE name = s.name AND trading_day = $1::date)",
+    )
+    .bind(day.to_string())
+    .bind(segment.code())
+    .bind(DAYS_IN_USE)
+    .fetch_all(db)
+    .await?;
+    gaps.sources.extend(skipped);
+    gaps.sources.sort();
+    Ok(gaps)
 }
 
 /// Without a segment those of all.

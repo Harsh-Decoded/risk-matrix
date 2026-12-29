@@ -148,6 +148,12 @@ impl FoundFile {
             Packing::Zip(at) => read_all(ZipArchive::new(file)?.by_index(at)?),
         }
     }
+
+    /// The hash of what is in it. One that cannot be unpacked is told from others by the packed file.
+    pub fn hash(&self) -> io::Result<String> {
+        let bytes = self.read().or_else(|_| read_all(File::open(&self.path)?))?;
+        Ok(hash(&bytes))
+    }
 }
 
 fn read_all(from: impl Read) -> io::Result<Vec<u8>> {

@@ -153,7 +153,8 @@ flowchart LR
   clean-up and each new fault. `day_cycle.day_report` has what is known of every file of a day after all its loads.
 - **Downloads only bring files.** They run on a thread of their own, ask for what a day still misses, and put it into a
   folder that is read like the one for people. So a file placed by hand and a fetched one go the same way, and without
-  downloads nothing else changes. Every connection checks the certificate of the other side (decision 0074).
+  downloads nothing else changes. They ask again for a file that the load has refused, and no site waits for another one.
+  Every connection checks the certificate of the other side (decisions 0074 and 0077).
 - **Late is a state.** What a day misses is waited for until 08:45 and a fault afterwards.
 - **Pages ask, intake does.** A page writes a wish into `day_cycle.request`, and intake answers it in the same row.
 

@@ -9,13 +9,13 @@ use hyper::header::{ACCEPT, AUTHORIZATION, CONNECTION, CONTENT_TYPE, HOST, LOCAT
 use hyper::{Method, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpStream;
 
 use super::{Fault, Secured};
 
 /// Says that a program asks, and nothing about who runs it.
 const WHO_ASKS: &str = "Mozilla/5.0 (compatible; day-files/1.0)";
-/// NSE's site for members can take minutes before it begins to send a file.
-const ANSWER_WITHIN: Duration = Duration::from_secs(300);
+const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 /// Between two parts of a file.
 const SILENCE: Duration = Duration::from_secs(60);
 const MOST_REDIRECTS: usize = 5;
@@ -26,11 +26,13 @@ pub struct Request<'a> {
     pub token: Option<&'a str>,
     /// Sent instead of only asking.
     pub json: Option<String>,
+    /// So long the server may think before it begins to answer.
+    pub answer_within: Duration,
 }
 
 impl<'a> Request<'a> {
     pub fn get(url: &'a str) -> Self {
-        Self { url, token: None, json: None }
+        Self { url, token: None, json: None, answer_within: ANSWER_WITHIN }
     }
 }
 
@@ -49,15 +51,17 @@ pub async fn ask(secured: &Secured, request: Request<'_>) -> Result<Answer, Faul
         let next = redirected(&url, to)
             .ok_or_else(|| Fault::broken(&host, "it sends us to an address that makes no sense"))?;
         // the token is for this server only, and what was secured stays so
-        if request.token.is_some()
-            || request.json.is_some()
-            || (url.scheme_str(), next.scheme_str()) == (Some("https"), Some("http"))
-        {
+        if request.token.is_some() || request.json.is_some() || next.scheme_str() != Some("https") {
             return Err(Fault::broken(&host, "it sends us to another address"));
         }
         url = next;
     }
     Err(Fault::broken(request.url, "it sends us from one address to the next"))
+}
+
+/// Asks on a connection that is open already, and follows nowhere.
+pub async fn ask_on(stream: TcpStream, url: &Uri) -> Result<Answer, Fault> {
+    exchange(stream, url, &Request::get("")).await
 }
 
 fn redirected(from: &Uri, to: &str) -> Option<Uri> {
@@ -69,11 +73,10 @@ fn redirected(from: &Uri, to: &str) -> Option<Uri> {
 
 async fn once(secured: &Secured, url: &Uri, request: &Request<'_>) -> Result<Answer, Fault> {
     let host = url.host().ok_or_else(|| Fault::broken(request.url, "this is no address"))?;
-    match url.scheme_str() {
-        Some("https") => exchange(secured.connect(host, url.port_u16().unwrap_or(443)).await?, url, request).await,
-        Some("http") => exchange(secured.plain(host, url.port_u16().unwrap_or(80)).await?, url, request).await,
-        _ => Err(Fault::broken(request.url, "this is no address of a web server")),
+    if url.scheme_str() != Some("https") {
+        return Err(Fault::broken(request.url, "this is no address of a secured web server"));
     }
+    exchange(secured.connect(host, url.port_u16().unwrap_or(443)).await?, url, request).await
 }
 
 async fn exchange<S>(stream: S, url: &Uri, request: &Request<'_>) -> Result<Answer, Fault>
@@ -107,7 +110,7 @@ where
         tokio::spawn(connection);
         sender.send_request(send).await
     };
-    match tokio::time::timeout(ANSWER_WITHIN, asking).await {
+    match tokio::time::timeout(request.answer_within, asking).await {
         Ok(Ok(answer)) => Ok(answer),
         Ok(Err(e)) => Err(Fault::broken(host, format!("no answer: {}", with_cause(&e)))),
         Err(_) => Err(Fault::broken(host, "no answer")),

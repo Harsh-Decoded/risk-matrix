@@ -1,5 +1,7 @@
 //! Where the exchanges put the files of a day, and when they are asked for them.
 
+use std::collections::BTreeMap;
+
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use kernel::{Exchange, Segment, ist};
@@ -26,11 +28,13 @@ pub struct Wanted {
     /// The day whose folder it goes into. A list that holds until a newer one comes has none.
     pub day: Option<Date>,
     pub source: Source,
-    /// The dates that can stand in its name, the oldest and the best. A file with the best one is not asked for again.
+    /// The dates that can stand in its name, the oldest and the best. It is asked for until one with the best is there.
     pub dates: (Date, Date),
     /// It is asked for from here on.
     pub from: Timestamp,
-    /// By then it should be there. After that, an older one than the best is good enough too.
+    /// And no longer from here on, because what lies there then is for the day after. `None` when its name says the day.
+    pub until: Option<Timestamp>,
+    /// By then it should be there.
     pub by: Timestamp,
     /// The name it is kept under. Files of a pattern keep their own.
     pub name: String,
@@ -49,18 +53,72 @@ const EDITIONS: [(u8, i8, i8); 4] = [(2, 11, 0), (3, 12, 30), (4, 14, 0), (5, 15
 const LAST_OF_CURRENCIES: (u8, i8, i8) = (6, 17, 0);
 const AFTER_CLOSE: (i8, i8) = (18, 0);
 
+/// How people call the sites that want a login.
+pub const NSE_MEMBERS: &str = "NSE's site for members";
+pub const MCX_MEMBERS: &str = "MCX's file server";
+
 const NSE: &str = "https://nsearchives.nseindia.com";
 const BSE: &str = "https://www.bseindia.com";
+
+/// Their contracts lie at one address, where a new file takes the place of the last one. NSE's have the day in their name.
+pub const REPLACED: [Segment; 3] = [Segment::BseCash, Segment::BseFo, Segment::Mcx];
 
 /// How long before and after today the list of company actions reaches.
 const ACTIONS_BEFORE: i32 = 7;
 const ACTIONS_AFTER: i32 = 30;
 
-/// What is known of a file that lies there already.
+/// What the load has said about a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    Refused,
+    /// It was loaded, and the very same file for an earlier day too.
+    Old,
+    /// It was loaded, and the trading day before has no file of its own. So nobody can tell whether this is that one.
+    Unsure,
+    New,
+}
+
+/// The last word of the load about a file of a day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    pub day: Date,
+    pub file_name: String,
+    /// Of what is in it. Of two files with one name, each has its own verdict.
+    pub hash: String,
+    pub said: Said,
+    /// What was written after it is another file.
+    pub at: Timestamp,
+}
+
+/// What is known of a file that lies there already.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
+    pub name: String,
     pub date: Option<Date>,
     pub by_hand: bool,
+    /// `None` until the load has looked at it.
+    pub said: Option<Said>,
+}
+
+/// A file that is still asked for.
+#[derive(Debug, Clone)]
+pub struct Missing {
+    pub wanted: Wanted,
+    /// What is there in its place, and is not good enough or not all.
+    pub kept: Vec<Kept>,
+    /// The files of a pattern at which the connection broke, and when it did so last.
+    pub broken: BTreeMap<String, Timestamp>,
+}
+
+impl Source {
+    /// The site that it lies on. Files of one site are fetched one after the other, and no site waits for another one.
+    pub fn site(&self) -> &str {
+        match self {
+            Self::Web(url) => url.split('/').nth(2).unwrap_or_default(),
+            Self::NseMembers { .. } => NSE_MEMBERS,
+            Self::McxMembers { .. } => MCX_MEMBERS,
+        }
+    }
 }
 
 impl Wanted {
@@ -88,22 +146,62 @@ impl Wanted {
         }
     }
 
-    /// Whether nothing better can come. A file that somebody put there is not doubted.
-    pub fn is_done_with(&self, kept: Kept, now: Timestamp) -> bool {
-        if self.has_several() {
+    /// Whether nothing better can come.
+    pub fn is_done_with(&self, kept: &Kept, now: Timestamp) -> bool {
+        if self.has_several() || kept.said == Some(Said::Refused) {
             return false;
         }
-        let (oldest, best) = self.dates;
         match kept.date {
-            Some(date) => date == best || (oldest..best).contains(&date) && now >= self.by,
-            // it lies where the one of the day before has lain, so it can still be that one
-            None => kept.by_hand || now >= self.by,
+            Some(date) => date == self.dates.1,
+            // it lies where the one of the day before has lain. The load can tell whether it is another one, but not whether
+            // that one was replaced once more on its day. Somebody who places a file has looked at it
+            None => kept.by_hand || now >= self.by && kept.said == Some(Said::New),
         }
     }
 
     /// Whether a file with this date can be used at all.
     pub fn takes(&self, date: Option<Date>) -> bool {
         date.is_none_or(|d| (self.dates.0..=self.dates.1).contains(&d))
+    }
+}
+
+impl Kept {
+    /// Whether it can be the one of the day. Somebody who places a file has looked at it.
+    fn is_believed(&self) -> bool {
+        match self.said {
+            Some(Said::New) => true,
+            Some(Said::Unsure) | None => self.by_hand,
+            Some(Said::Old | Said::Refused) => false,
+        }
+    }
+}
+
+impl Missing {
+    /// Whether a file of this name is there and of use.
+    pub fn has(&self, name: &str) -> bool {
+        self.kept.iter().any(|k| k.name == name && k.said != Some(Said::Refused))
+    }
+
+    /// Puts the names of files in the order in which they are asked for. One at which the connection breaks every time must
+    /// not keep the others away, so its turn comes after theirs.
+    pub fn in_order(&self, mut names: Vec<String>) -> Vec<String> {
+        names.sort_by_key(|name| self.broken.get(name).copied());
+        names
+    }
+
+    /// The names of files that the load has refused, as long as nothing else has come in their place.
+    pub fn refused(&self) -> impl Iterator<Item = &str> {
+        self.kept.iter().map(|k| &k.name[..]).filter(|name| !self.has(name))
+    }
+
+    /// The name of the file that is in use until a better one comes.
+    pub fn in_use(&self) -> Option<&str> {
+        self.kept.iter().find(|k| k.is_believed()).map(|k| &k.name[..])
+    }
+
+    /// The newest of several.
+    pub fn newest(&self) -> Option<&str> {
+        self.kept.iter().map(|k| &k.name[..]).max()
     }
 }
 
@@ -115,6 +213,7 @@ pub fn lists(today: Date) -> Vec<Wanted> {
         source: Source::Web(url),
         dates: (today, today),
         from: ist::at(today, 6, 0),
+        until: None,
         by: ist::at(today, 8, 30),
         name: name.into(),
     };
@@ -133,10 +232,10 @@ pub fn lists(today: Date) -> Vec<Wanted> {
 
 /// What `day` needs, whether it can be there already or not.
 pub fn files(calendar: &Calendar, day: Date) -> Vec<Wanted> {
-    let open = Segment::ALL.into_iter().filter(|s| calendar.closed(*s, day).is_none());
-    open.flat_map(|segment| {
+    let open = Segment::ALL.into_iter().filter_map(|segment| Some((segment, calendar.hours(segment, day)?.close)));
+    open.flat_map(|(segment, close)| {
         let before = calendar.previous_trading_day(segment, day);
-        let of = Of { day, before };
+        let of = Of { day, before, close };
         match segment {
             Segment::NseCash => of.nse_cash(),
             Segment::NseFo => of.nse_fo(),
@@ -154,6 +253,8 @@ pub fn files(calendar: &Calendar, day: Date) -> Vec<Wanted> {
 struct Of {
     day: Date,
     before: Date,
+    /// When the day is over.
+    close: Timestamp,
 }
 
 fn dmy(date: Date) -> String {
@@ -178,6 +279,7 @@ impl Of {
             source: Source::Web(url),
             dates: (dated, dated),
             from: ist::at(self.before, hour, minute),
+            until: None,
             by: ist::at(self.day, 8, 30),
             name,
         }
@@ -314,11 +416,13 @@ impl Of {
     }
 
     /// BSE's contracts lie at an address without a date, where a newer file takes the place of the last one. It comes out
-    /// on the evening before, on a day in between, or in the morning.
+    /// on the evening before, on a day in between, or in the morning. One of the evening before the next day can carry the
+    /// date of this day, and the contracts that end on it are gone from it.
     fn newest(self, segment: Segment, url: String) -> Wanted {
         Wanted {
             dates: (self.before, self.day),
             from: ist::at(self.day, 6, 0),
+            until: Some(self.close),
             by: ist::at(self.day, 8, 15),
             ..self.evening(Input::Contracts(segment), self.day, (0, 0), url)
         }
@@ -335,13 +439,16 @@ impl Of {
         let rates = day.strftime("Common/Daily Margin/%Y/%B").to_string();
         vec![
             // the file has no date, and until the morning the one of the day before lies there
-            wanted(
-                Input::Contracts(Segment::Mcx),
-                day,
-                (day, 7, 0),
-                "Common/Contract Master/CTCLContractMaster",
-                "MCXScrips.bcp".into(),
-            ),
+            Wanted {
+                until: Some(self.close),
+                ..wanted(
+                    Input::Contracts(Segment::Mcx),
+                    day,
+                    (day, 7, 0),
+                    "Common/Contract Master/CTCLContractMaster",
+                    "MCXScrips.bcp".into(),
+                )
+            },
             wanted(
                 Input::ClosingPrices(Segment::Mcx),
                 before,
@@ -440,21 +547,63 @@ mod tests {
     }
 
     #[test]
-    fn r24_a_file_that_can_still_be_yesterdays_is_asked_for_until_the_morning_is_over() {
+    fn r24_contracts_without_the_day_in_their_name_are_asked_for_until_the_close() {
         let calendar = Calendar::default();
-        let kept = |date, by_hand| Kept { date, by_hand };
-        let (early, late) = (ist::at(TUESDAY, 7, 0), ist::at(TUESDAY, 8, 30));
+        for (name, until) in [
+            ("SCRIP.zip", Some(ist::at(TUESDAY, 15, 30))),
+            ("Live_Masters_for_Equity_Derivatives.zip", Some(ist::at(TUESDAY, 15, 45))),
+            ("MCXScrips.bcp", Some(ist::at(TUESDAY, 23, 55))),
+            ("NSE_FO_contract_28122026.csv.gz", None),
+            ("nsccl.20261229.s.zip", None),
+        ] {
+            assert_eq!(one(&calendar, TUESDAY, name).until, until, "{name}");
+        }
+    }
 
+    fn kept(name: &str, date: Option<Date>, said: Option<Said>) -> Kept {
+        Kept { name: name.into(), date, by_hand: false, said }
+    }
+
+    #[test]
+    fn r24_yesterdays_file_is_asked_for_again_until_the_one_of_the_day_comes() {
+        let calendar = Calendar::default();
         let bse = one(&calendar, TUESDAY, "SCRIP.zip");
-        assert!(bse.is_done_with(kept(Some(TUESDAY), false), early));
-        assert!(!bse.is_done_with(kept(Some(MONDAY), false), early));
-        assert!(bse.is_done_with(kept(Some(MONDAY), false), late));
-        assert!(!bse.is_done_with(kept(Some(date(2026, 12, 25)), false), late), "too old for any hour");
-        assert!(!bse.takes(Some(date(2026, 12, 25))));
+        let of = |date, said| kept("x", Some(date), said);
+        assert!(bse.is_done_with(&of(TUESDAY, None), bse.from));
+        assert!(!bse.is_done_with(&of(TUESDAY, Some(Said::Refused)), bse.by));
+        for said in [None, Some(Said::Old), Some(Said::Unsure), Some(Said::New), Some(Said::Refused)] {
+            assert!(!bse.is_done_with(&of(MONDAY, said), bse.by), "{said:?}");
+        }
+        assert!(bse.takes(Some(MONDAY)) && !bse.takes(Some(date(2026, 12, 25))));
 
         let mcx = one(&calendar, TUESDAY, "MCXScrips.bcp");
-        assert!(!mcx.is_done_with(kept(None, false), early) && mcx.is_done_with(kept(None, false), late));
-        assert!(mcx.is_done_with(kept(None, true), early), "somebody put it there");
+        for (said, is_done) in [
+            (None, false),
+            (Some(Said::Old), false),
+            (Some(Said::Unsure), false),
+            (Some(Said::Refused), false),
+            (Some(Said::New), true),
+        ] {
+            let file = kept("x", None, said);
+            assert_eq!(mcx.is_done_with(&file, mcx.by), is_done, "{said:?}");
+            assert!(!mcx.is_done_with(&file, mcx.by - SignedDuration::from_mins(1)), "{said:?}, and it is not due yet");
+        }
+        assert!(mcx.is_done_with(&Kept { by_hand: true, ..kept("x", None, None) }, mcx.from), "somebody put it there");
+    }
+
+    #[test]
+    fn r24_a_refused_file_counts_until_another_of_its_name_has_come() {
+        let mut span = Missing {
+            wanted: one(&Calendar::default(), TUESDAY, "MCXRPF-20261229*.spn"),
+            kept: vec![kept("a", Some(TUESDAY), Some(Said::New)), kept("b", Some(TUESDAY), Some(Said::Refused))],
+            broken: BTreeMap::new(),
+        };
+        assert!(span.has("a") && !span.has("b") && !span.has("c"));
+        assert_eq!(span.refused().collect::<Vec<_>>(), ["b"]);
+        assert_eq!((span.in_use(), span.newest()), (Some("a"), Some("b")));
+        // the refused one is still in the folder for people
+        span.kept.push(kept("b", Some(TUESDAY), None));
+        assert!(span.has("b") && span.refused().next().is_none());
     }
 
     #[test]

@@ -69,6 +69,15 @@ mod tests {
 
         let login = McxLogin::read(&mcx_login_with("other")).unwrap().unwrap();
         let problem = Session::sign_in(&secured, &login).await.err().unwrap();
-        assert_eq!(problem, Fault::Refused { why: "Login incorrect.".into(), is_wrong: false });
+        assert_eq!(problem, Fault::Refused { why: "the server says 530 Login incorrect".into(), is_wrong: true });
+    }
+
+    #[tokio::test]
+    async fn the_user_does_not_stand_in_what_the_server_is_told_to_have_said() {
+        let (exchanges, folder) = (Exchanges::open(Shows::Everything).await, Folder::new());
+        exchanges.refuses_with("530 User Desk cannot log in.");
+        let (secured, login) = (exchanges.secured(&folder.0), McxLogin::read(&mcx_login_with("other")).unwrap());
+        let problem = Session::sign_in(&secured, &login.unwrap()).await.err().unwrap();
+        assert_eq!(problem.to_string(), "the sign-in was refused: the server says 530 User … cannot log in");
     }
 }
