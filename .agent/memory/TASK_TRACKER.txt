@@ -91,6 +91,8 @@ P-7.5 | Company actions | done | agent | 2026-12-29 | 2026-12-29 |
 P-7.6 | Downloads | done | agent | 2026-12-29 | 2026-12-29 |
         day-cycle/src/{domain/downloads.rs,application/downloads.rs,adapters/download}; decision 0074; K-75;
         pull request 32
-P-7.7 | Reports | in review | agent | 2026-12-29 | 2026-12-29 | crates/modules/reports; decision 0075
+P-7.7 | Reports | done | agent | 2026-12-29 | 2026-12-29 | crates/modules/reports; decision 0075; pull request 34
+P-7.9 | Repair of what an independent review of the day cycle found | in review | agent | 2026-12-29 | 2026-12-29 |
+        decision 0076; migrations 0075, 0076; K-76, K-77
 P-7.8 | Five trading days without a person | blocked | agent | 2026-12-29 | 2026-12-29 | - | needs the server and Q-1, Q-30
 P-8   | Switch-over | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief

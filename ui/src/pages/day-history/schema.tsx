@@ -60,7 +60,7 @@ export function historySchema(names: Names, days: readonly DayResult[]): GridCol
     mtm('not_covered', 'Not covered', (r) => r.not_covered, {
       colour: null,
       largest: true,
-      hint: 'By how much the margin was above the funds at one of the random moments of the day or at the close. Empty when nobody knows.',
+      hint: 'By how much the margin was above the funds at one of the random moments of the day or at the close. Empty when nobody knows, and when no segment with a position of the client traded.',
     }),
     count('in_a_row', 'Short days in a row', (r) => r.short_in_a_row, 'Trading days in a row that were not covered, up to this one.'),
     count('in_month', 'Short days in the month', (r) => r.short_in_month, 'Trading days of the month that were not covered, up to this one.'),

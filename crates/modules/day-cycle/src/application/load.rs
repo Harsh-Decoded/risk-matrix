@@ -63,10 +63,16 @@ pub async fn load_day(
     day: Date,
     accept_doubtful: bool,
 ) -> Result<Report, LoadError> {
-    Ok(load_days(db, places, &[day], accept_doubtful, Timestamp::now()).await?.remove(0))
+    let result = load_days(db, places, &[day], accept_doubtful, Timestamp::now()).await;
+    match &result {
+        Ok(_) | Err(LoadError::Busy) => {}
+        // when the database is away this fails too, and the person hears of the first fault
+        Err(problem) => drop(runs::add_failure(db, Job::Load, Some(day), &problem.to_string()).await),
+    }
+    Ok(result?.remove(0))
 }
 
-/// Several days in one go, the earlier first. The record says what each load did, when it did something.
+/// Several days in one go, the earlier first. Whoever calls it enters a load that fails. The record says what each load did, when it did something.
 pub async fn load_days(
     db: &mut PgConnection,
     places: &Places<'_>,
@@ -90,15 +96,17 @@ async fn load_and_record(
     now: Timestamp,
 ) -> Result<Vec<Report>, LoadError> {
     let mut out = Vec::new();
-    let mut clients_are_new = false;
     for day in days {
         let started = Timestamp::now();
-        let report = load(db, places, *day, (accept_doubtful, now), &mut clients_are_new).await?;
+        let goes_on = reference::is_untold(db).await?;
+        let report = load(db, places, *day, (accept_doubtful, now)).await?;
         let earlier = runs::standing(db, *day).await?.map(|s| s.report);
         let stands = report.clone().after(earlier.as_ref());
-        if earlier.as_ref() != Some(&stands) {
+        // a corrected file can come to the same words
+        if goes_on || report.has_loaded() || earlier.as_ref() != Some(&stands) {
             let result = if needs_a_look(&stands) { RunResult::Look } else { RunResult::Fine };
-            let summary = report.in_one_line();
+            let broke_off = "a load before this one broke off, and what it has stored counts from now on; ";
+            let summary = [if goes_on { broke_off } else { "" }, &report.in_one_line()].concat();
             tracing::info!(event = "day.loaded", day = %day, summary, "a day was loaded");
             let run = Entered { job: Job::Load, day: Some(*day), started, ended: Timestamp::now(), result, summary };
             let mut tx = db.begin().await?;
@@ -116,7 +124,6 @@ async fn load(
     places: &Places<'_>,
     day: Date,
     (accept_doubtful, now): (bool, Timestamp),
-    clients_are_new: &mut bool,
 ) -> Result<Report, LoadError> {
     let opening_of = |name: &str| Some((Input::Opening, Some(places.opening?.day_of(name)?)));
     let list = |path: PathBuf| {
@@ -140,9 +147,6 @@ async fn load(
         margin_files: places.margin_files,
         accept_doubtful,
         now,
-        clients_are_new: *clients_are_new,
-        contracts_are_new: false,
-        actions_are_new: false,
         report: Report { day, segments: vec![], files: vec![], unused: vec![], warnings: vec![] },
     };
     run.holidays(&standing).await?;
@@ -175,7 +179,6 @@ async fn load(
         run.opening(places.opening, &of_day, &mut used).await?;
     }
 
-    *clients_are_new = run.clients_are_new;
     let mut report = run.report;
     // nobody can do anything about what else an exchange packs into its archives
     let unused = by_hand.iter().filter(|f| !used.contains(&f.name)).map(|f| match f.input {
@@ -208,12 +211,6 @@ struct Run<'a> {
     margin_files: &'a Path,
     accept_doubtful: bool,
     now: Timestamp,
-    /// Whether the client list has changed, in this load or in the one of an earlier day before it.
-    clients_are_new: bool,
-    /// The same of the contracts of any segment.
-    contracts_are_new: bool,
-    /// Whether this load has stored a list of company actions.
-    actions_are_new: bool,
     report: Report,
 }
 
@@ -264,7 +261,6 @@ impl Run<'_> {
         )
         .await;
         let refused = result.is_err();
-        self.clients_are_new |= !refused;
         let (notes, reasons) = match result {
             Ok(stored) if clients.is_some() && !stored.not_listed.is_empty() => {
                 let left = stored.not_listed;
@@ -318,16 +314,28 @@ impl Run<'_> {
     async fn funds(&mut self, files: &[FoundFile], used: &mut Vec<String>) -> Result<(), LoadError> {
         let input = Input::Funds;
         let Some(file) = self.choose(input, self.day, files, used) else { return Ok(()) };
-        // a client that only the newest list has named can be in it too
-        if let Some(list) = self.prepare(input, file, self.clients_are_new, files::funds::funds).await? {
-            let mut tx = self.db.begin().await?;
-            let stored = reference::store_funds(&mut tx, self.day, &list.items).await.map(|unknown| {
-                let notes = (!unknown.is_empty())
-                    .then(|| format!("{} left out: not in the client list: {}", unknown.len(), some_of(&unknown)));
-                (list.items.len() - unknown.len(), notes.into_iter().collect())
-            });
-            self.report.files.push(end(tx, self.day, list, stored).await?);
-        }
+        // whoever was left out can be a client by now, also one that a person has entered on a page
+        let in_use = journal::in_use(self.db, input, self.day, &file.name).await?;
+        let again = in_use.as_ref().is_some_and(|f| !f.is_whole);
+        let warnings = self.report.warnings.len();
+        let Some(list) = self.prepare(input, file, again, files::funds::funds).await? else { return Ok(()) };
+        let mut tx = self.db.begin().await?;
+        let stored = reference::store_funds(&mut tx, self.day, &list.items).await.map(|unknown| {
+            let notes = (!unknown.is_empty())
+                .then(|| format!("{} left out: not in the client list: {}", unknown.len(), some_of(&unknown)));
+            (list.items.len() - unknown.len(), notes.into_iter().collect())
+        });
+        let is_as_before = matches!(&stored, Ok((loaded, _))
+            if in_use.is_some_and(|f| (&f.hash, f.loaded) == (&list.hash, *loaded)));
+        let report = if is_as_before {
+            tx.rollback().await?;
+            // what there is to say of it was said when it was loaded
+            self.report.warnings.truncate(warnings);
+            FileReport::new(input, Some(&file.name), Outcome::Unchanged, vec![])
+        } else {
+            end(tx, self.day, list, stored).await?
+        };
+        self.report.files.push(report);
         Ok(())
     }
 
@@ -364,8 +372,7 @@ impl Run<'_> {
             return Ok(());
         }
 
-        let mut contracts_are_new = false;
-        let has_contracts = reference::has_contracts(self.db, segment, day).await?;
+        let mut has_contracts = reference::has_contracts(self.db, segment, day).await?;
         let input = Input::Contracts(segment);
         if let Some(file) = self.choose(input, previous, files, used) {
             let read = |bytes: &[u8]| files::contracts(segment, day, bytes);
@@ -374,14 +381,12 @@ impl Run<'_> {
                 let stored = reference::store_contracts(&mut tx, segment, day, &list.items).await.map(|s| {
                     (list.items.len(), vec![format!("{} new, {} changed, {} ended", s.new, s.changed, s.ended)])
                 });
-                contracts_are_new = stored.is_ok();
-                self.contracts_are_new |= contracts_are_new;
+                has_contracts |= stored.is_ok();
                 self.report.files.push(end(tx, day, list, stored).await?);
             }
         }
-        let has_contracts = has_contracts || contracts_are_new;
         if has_contracts {
-            self.changed_contracts(segment, contracts_are_new).await?;
+            self.changed_contracts(segment).await?;
         }
 
         let input = Input::ClosingPrices(segment);
@@ -394,7 +399,8 @@ impl Run<'_> {
                     Ok(lines)
                 };
                 // a contract that only today's file has named can have a closing price too
-                if let Some(list) = self.prepare(input, file, contracts_are_new, read).await? {
+                let again = journal::contracts_came_after(self.db, input, day, &[segment]).await?;
+                if let Some(list) = self.prepare(input, file, again, read).await? {
                     let mut tx = self.db.begin().await?;
                     let stored = reference::store_closing_prices(&mut tx, segment, previous, &list.items).await;
                     let stored = stored.map(|s| {
@@ -486,8 +492,8 @@ impl Run<'_> {
 
         list.notes.extend(opened.taken_as.iter().cloned());
         list.notes.extend(name_some(&opened.left_out));
-        let same_file =
-            journal::hash_in_use(self.db, input, self.day, &list.file_name).await?.as_ref() == Some(&list.hash);
+        let in_use = journal::in_use(self.db, input, self.day, &list.file_name).await?;
+        let same_file = in_use.is_some_and(|f| f.hash == list.hash);
         let mut tx = self.db.begin().await?;
         let is_new = positions::store_opening(&mut tx, self.day, OpenedBy::Broker, &opened).await?;
         let report = if same_file && !is_new {
@@ -614,7 +620,8 @@ impl Run<'_> {
             }
         };
         let hash = hash(&bytes);
-        let is_in_use = journal::hash_in_use(self.db, input, self.day, &file.name).await?.as_ref() == Some(&hash);
+        let in_use = journal::in_use(self.db, input, self.day, &file.name).await?;
+        let is_in_use = in_use.is_some_and(|f| f.hash == hash);
         if !again && is_in_use {
             self.report.files.push(FileReport::new(input, Some(&file.name), Outcome::Unchanged, vec![]));
             return Ok(None);
@@ -666,8 +673,8 @@ impl Run<'_> {
         let open = self.report.segments.iter().filter(|s| s.state != DayState::Closed);
         let states: Vec<(Segment, DayState)> = open.map(|s| (s.segment, s.state)).collect();
         let before = reference::states_of(self.db, self.day).await?;
-        let is_new = self.report.files.iter().any(|f| matches!(f.outcome, Outcome::Loaded { .. }));
-        if !is_new && states.iter().all(|(segment, state)| before.get(segment) == Some(state)) {
+        let is_told = !reference::is_untold(self.db).await?;
+        if is_told && states.iter().all(|(segment, state)| before.get(segment) == Some(state)) {
             // the other programs would read the whole day again for nothing
             return Ok(());
         }
@@ -748,6 +755,10 @@ async fn record<T>(
     notes.extend(more);
     let loaded = (!refused).then(|| loaded.unwrap_or(size.good));
     journal::add(db, Entry { day, input, file_name: &file_name, hash: &hash, size, loaded, remarks: &notes }).await?;
+    // whoever needs the opening positions looks at their own number
+    if loaded.is_some() && input != Input::Opening {
+        reference::tell_later(db).await?;
+    }
     let outcome = loaded.map_or(Outcome::Refused, |loaded| Outcome::Loaded { lines: size.lines, loaded });
     Ok(FileReport::new(input, Some(&file_name), outcome, notes))
 }

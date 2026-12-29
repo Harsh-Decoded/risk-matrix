@@ -1,6 +1,7 @@
 //! The record of every file that was loaded or refused.
 
 use jiff::civil::Date;
+use kernel::Segment;
 use sqlx::PgConnection;
 
 use crate::domain::acceptance::Size;
@@ -39,16 +40,26 @@ pub async fn add(db: &mut PgConnection, e: Entry<'_>) -> Result<(), sqlx::Error>
     Ok(())
 }
 
-/// The hash of the file that is in use: the last one that was loaded for `day`, or the last one of this name when several
-/// are in use beside each other.
-pub async fn hash_in_use(
+/// A file whose content counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InUse {
+    pub hash: String,
+    /// How many of its lines were stored.
+    pub loaded: usize,
+    /// Whether that is every line.
+    pub is_whole: bool,
+}
+
+/// The file that is in use: the last one that was loaded for `day`, or the last one of this name when several are in use
+/// beside each other.
+pub async fn in_use(
     db: &mut PgConnection,
     input: Input,
     day: Date,
     file_name: &str,
-) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT content_hash FROM day_cycle.input_file
+) -> Result<Option<InUse>, sqlx::Error> {
+    let row: Option<(String, i64, bool)> = sqlx::query_as(
+        "SELECT content_hash, loaded, loaded = lines FROM day_cycle.input_file
          WHERE input = $1 AND result = 'loaded' AND CASE WHEN $2 THEN file_name = $3 ELSE trading_day = $4::date END
          ORDER BY id DESC LIMIT 1",
     )
@@ -57,6 +68,27 @@ pub async fn hash_in_use(
     .bind(file_name)
     .bind(day.to_string())
     .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(hash, loaded, is_whole)| InUse { hash, loaded: usize::try_from(loaded).unwrap_or(0), is_whole }))
+}
+
+/// Whether contracts were loaded for `day` after the file of `input` that is in use. They can name what it is about.
+pub async fn contracts_came_after(
+    db: &mut PgConnection,
+    input: Input,
+    day: Date,
+    segments: &[Segment],
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM day_cycle.input_file
+                        WHERE input = ANY($3) AND trading_day = $2::date AND result = 'loaded'
+                              AND id > (SELECT max(id) FROM day_cycle.input_file
+                                        WHERE input = $1 AND trading_day = $2::date AND result = 'loaded'))",
+    )
+    .bind(input.code())
+    .bind(day.to_string())
+    .bind(segments.iter().map(|s| Input::Contracts(*s).code()).collect::<Vec<_>>())
+    .fetch_one(db)
     .await
 }
 

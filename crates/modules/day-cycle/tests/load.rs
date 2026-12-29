@@ -5,7 +5,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use day_cycle::{LoadError, Outcome, Places, Report, load_day};
+use day_cycle::{FileReport, LoadError, Outcome, Places, Report, load_day};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use jiff::civil::{Date, date};
@@ -300,6 +300,50 @@ async fn e3_a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn e3_what_a_broken_load_has_stored_reaches_the_programs_with_the_next_one(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    load(&pool, &files, TUESDAY).await;
+    let version = async || reference::data_version(&mut pool.acquire().await.unwrap()).await.unwrap();
+    let before = version().await;
+
+    files.closing(TUESDAY, ("NSE", "CM"), MONDAY, &["2885,INE002A01018,ACME,EQ,,,,103,99,,103,"]);
+    // the folder for margin files, which come after the prices, is away for a while
+    let (kept, away) = (files.0.join("kept"), files.0.join("away"));
+    std::fs::rename(&kept, &away).unwrap();
+    std::fs::write(&kept, "x").unwrap();
+    let broken = try_load(&pool, &files, TUESDAY, false).await;
+    assert!(matches!(broken, Err(LoadError::Margin(_))), "{broken:?}");
+    assert_eq!(version().await, before, "the day is not whole");
+
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::rename(&away, &kept).unwrap();
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(report.files.iter().all(|f| f.outcome == Outcome::Unchanged), "{report}");
+    let after = version().await;
+    assert!(after > before, "nobody has told the programs of the corrected price");
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(version().await, after);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn a_day_that_is_taken_back_reaches_the_programs(pool: PgPool) {
+    let sunday = date(2026, 12, 27);
+    let files = Files::new();
+    files.list("special-sessions.csv", "segment,date,open,close,occasion\nNSECM,27-12-2026,18:00,19:00,Diwali\n");
+    files.whole_day(sunday, date(2026, 12, 24));
+    assert_eq!(state(&load(&pool, &files, sunday).await, NseCash), DayState::ReadyWithGaps);
+    // the desk takes the session away on a page
+    let mut db = pool.acquire().await.unwrap();
+    assert!(reference::remove_special_session(&mut db, NseCash, sunday).await.unwrap());
+    let before = reference::data_version(&mut db).await.unwrap();
+    assert_eq!(state(&load(&pool, &files, sunday).await, NseCash), DayState::Closed);
+    assert!(reference::data_version(&mut db).await.unwrap() > before);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn a_holiday_closes_its_segments_and_moves_the_day_of_the_closing_prices(pool: PgPool) {
     let files = Files::new();
     files.whole_day(TUESDAY, MONDAY);
@@ -380,6 +424,32 @@ async fn r2_a_day_without_its_own_funds_goes_on_with_the_last_ones(pool: PgPool)
     files.put(TUESDAY, "funds.csv", "code,ledger,ad_hoc\nC1,1000.50,500\nC9,7,\n");
     let report = load(&pool, &files, TUESDAY).await;
     assert!(about(&report, "Funds").contains("the same file as on 28 Dec 2026"), "{report}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r2_the_funds_of_a_client_who_is_entered_later_on_a_page_count(pool: PgPool) {
+    let files = Files::new();
+    files.holidays("25-Dec-2026");
+    files.whole_day(MONDAY, date(2026, 12, 24));
+    files.put(MONDAY, "funds.csv", "code,ledger,ad_hoc\nC1,1000.50,500\nC9,7,\n");
+    let report = load(&pool, &files, MONDAY).await;
+    assert!(about(&report, "Funds").contains("2 left out: not in the client list: C1, C9"), "{report}");
+
+    let mut db = pool.acquire().await.unwrap();
+    let one = "code,name,status,pan,broker_account,trade_ids\nC1,One,open,ABCDE1234F,,T1\n";
+    let one = reference::files::clients::clients(one.as_bytes()).unwrap().good;
+    reference::store_clients(&mut db, None, Some(&one)).await.unwrap();
+    let report = load(&pool, &files, MONDAY).await;
+    assert!(about(&report, "Funds").contains("1 left out: not in the client list: C9"), "{report}");
+    let funds = reference::read_funds(&mut db, MONDAY).await.unwrap();
+    assert_eq!(funds.by_client.get("C1").map(|f| f.total()), Some(dec!(1500.50)));
+
+    let before = (everything(&pool).await, reference::data_version(&mut db).await.unwrap());
+    let report = load(&pool, &files, MONDAY).await;
+    let is_new = |f: &&FileReport| matches!(f.outcome, Outcome::Loaded { .. });
+    assert_eq!(report.files.iter().find(is_new), None, "C9 is still nobody");
+    assert!((everything(&pool).await, reference::data_version(&mut db).await.unwrap()) == before);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

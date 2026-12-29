@@ -1,6 +1,6 @@
 //! Finds the contract of every line of the broker's file, and adds the lines up.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use jiff::civil::Date;
 use kernel::Segment;
@@ -34,6 +34,37 @@ pub struct Opened {
     pub left_out: Vec<LeftOut>,
     /// Contracts that were not found under the broker's name for them, each with the one that was taken.
     pub taken_as: Vec<String>,
+}
+
+impl Opened {
+    /// How many clients open with something else in `other`.
+    pub fn clients_that_differ(&self, other: &Self) -> usize {
+        let (own, others) = (self.by_client(), other.by_client());
+        let all: BTreeSet<&str> = own.keys().chain(others.keys()).copied().collect();
+        all.into_iter().filter(|client| own.get(client) != others.get(client)).count()
+    }
+
+    fn by_client(&self) -> BTreeMap<&str, OfClient<'_>> {
+        let mut out: BTreeMap<&str, OfClient<'_>> = BTreeMap::new();
+        for line in &self.lines {
+            out.entry(&line.client).or_default().lines.push(line);
+        }
+        for booked in &self.booked {
+            out.entry(&booked.client).or_default().booked.push(booked);
+        }
+        for left_out in &self.left_out {
+            out.entry(&left_out.client).or_default().left_out.push((&left_out.contract, &left_out.reason));
+        }
+        out
+    }
+}
+
+/// What one client opens with.
+#[derive(Default, PartialEq, Eq)]
+struct OfClient<'o> {
+    lines: Vec<&'o OpeningLine>,
+    booked: Vec<&'o Booked>,
+    left_out: Vec<(&'o str, &'o str)>,
 }
 
 /// Contracts that a company action changed, under the names that they had before.

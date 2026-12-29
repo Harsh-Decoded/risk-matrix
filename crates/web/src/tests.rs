@@ -864,7 +864,10 @@ async fn the_desk_sees_how_a_day_stands_and_asks_for_it_to_be_loaded(db: PgPool)
         .await
         .unwrap();
     let old = desk.get("/api/day-load?day=2026-12-01").await.json();
-    assert_eq!(old["standing"]["missing"], json!(["MCX: its contracts are missing", "Funds refused: too short"]));
+    assert_eq!(
+        old["standing"]["missing"],
+        json!(["Funds refused: too short (funds.csv)", "MCX: its contracts are missing"])
+    );
     assert_eq!((&old["standing"]["files"][0]["outcome"], &old["can_load"]), (&"refused".into(), &false.into()));
 
     let ask = async |day: &Value, is_doubtful: bool| {
@@ -890,7 +893,10 @@ async fn the_desk_sees_how_the_broker_s_file_differs_and_opens_a_day_without_it(
     let desk = office.with_role(Role::Operations).await;
     let nothing = desk.get("/api/opening").await.json();
     assert_eq!((&nothing["opened_by"], &nothing["can_open_from_own"]), (&Value::Null, &false.into()));
-    assert_eq!(desk.get("/api/endings").await.json(), json!({ "days": [], "day": null, "lines": [] }));
+    assert_eq!(
+        desk.get("/api/endings").await.json(),
+        json!({ "days": [], "day": null, "not_closed": [], "lines": [] })
+    );
 
     let day: jiff::civil::Date = nothing["day"].as_str().unwrap().parse().unwrap();
     let calendar = reference::calendar(&mut db.acquire().await.unwrap()).await.unwrap();
@@ -919,6 +925,7 @@ async fn the_desk_sees_how_the_broker_s_file_differs_and_opens_a_day_without_it(
     let ended = desk.get("/api/endings").await.json();
     let line = &ended["lines"][0];
     assert_eq!((&ended["day"], &line["contract_id"], &line["becomes"]), (&json!(before), &5.into(), &"unknown".into()));
+    assert_eq!(ended["not_closed"], json!([]));
 
     let file = format!(
         "INSERT INTO positions.opening (trading_day) VALUES ('{day}');
@@ -945,8 +952,13 @@ async fn e2_a_special_session_is_one_line_for_its_segments_and_changes_as_it_was
     };
     let line = |segments: &str, close: &str| json!({ "date": "2999-11-08", "segments": segments, "open": "18:00", "close": close, "occasion": "Diwali" });
     let (first, later) = (line("NSECM NSEFO", "19:00"), line("NSECM NSEFO MCX", "19:30"));
+    let version = async || reference::data_version(&mut db.acquire().await.unwrap()).await.unwrap();
+    let before = version().await;
     assert_eq!(change(&Value::Null, &first).await.status, StatusCode::OK);
+    let entered = version().await;
+    assert!(entered > before, "the other programs have to read the hours again");
     let taken = change(&Value::Null, &line("NSEFO", "20:00")).await.json();
+    assert_eq!(version().await, entered, "nothing was changed");
     assert_eq!(taken["message"], "NSE F&O has a special session on this day already. Change that one.");
     assert_eq!(change(&first, &later).await.status, StatusCode::OK);
     assert_eq!(change(&first, &Value::Null).await.code(), "changed_meanwhile");
@@ -1123,9 +1135,9 @@ const KEPT_MARGINS: &str = "
         ('2026-12-28', 2, 'random', '2026-12-28 07:00Z', NULL),
         ('2026-12-28', 3, 'close', '2026-12-28 10:00Z', '2026-12-28 10:00Z');
     INSERT INTO margin.sample_margin (trading_day, number, client, segment, span, exposure, additional, tender, cash,
-                                      delivery, is_complete) VALUES
-        ('2026-12-28', 1, 'C1', 'NSEFO', 600, 200, 0, 0, 0, 0, true),
-        ('2026-12-28', 1, 'C1', 'NSECM', 0, 0, 0, 0, 100, 0, false);
+                                      delivery, is_complete, was_open) VALUES
+        ('2026-12-28', 1, 'C1', 'NSEFO', 600, 200, 0, 0, 0, 0, true, true),
+        ('2026-12-28', 1, 'C1', 'NSECM', 0, 0, 0, 0, 100, 0, false, true);
     INSERT INTO reference.client_funds (trading_day, client_id, ledger, ad_hoc)
         SELECT '2026-12-28', id, 500, 200.25 FROM reference.client";
 
@@ -1215,9 +1227,9 @@ async fn r2_l5_the_history_of_clients_shows_the_own_ones_and_leaves_empty_what_n
          INSERT INTO margin.sample (trading_day, number, kind, planned_for, taken_at) VALUES
              ('2026-12-28', 1, 'close', now(), now());
          INSERT INTO margin.sample_margin
-             (trading_day, number, client, segment, span, exposure, additional, tender, cash, delivery, is_complete) VALUES
-             ('2026-12-28', 1, 'C1', 'NSEFO', 120, 0, 0, 0, 0, 0, true),
-             ('2026-12-28', 1, 'C2', 'NSEFO', 120, 0, 0, 0, 0, 0, true);
+             (trading_day, number, client, segment, span, exposure, additional, tender, cash, delivery, is_complete, was_open)
+             VALUES ('2026-12-28', 1, 'C1', 'NSEFO', 120, 0, 0, 0, 0, 0, true, true),
+             ('2026-12-28', 1, 'C2', 'NSEFO', 120, 0, 0, 0, 0, 0, true, true);
          INSERT INTO margin.peak (trading_day, client, segment, margin, reached_at, is_complete) VALUES
              ('2026-12-28', 'C1', 'ALL', 130, now(), false)",
     )
@@ -1227,15 +1239,21 @@ async fn r2_l5_the_history_of_clients_shows_the_own_ones_and_leaves_empty_what_n
 
     let month = desk.get("/api/results/clients").await.json();
     assert_eq!((&month["first"], &month["last"]), (&json!("2026-12-01"), &json!("2026-12-28")));
-    assert_eq!((&month["since"], month["days"].as_array().unwrap().len()), (&json!("2026-11-02"), 20));
+    assert_eq!(
+        (&month["since"], month["days"].as_array().unwrap().len()),
+        (&Value::Null, 20),
+        "a year reaches back less"
+    );
+    let of_the_first_year = desk.get("/api/results/clients?first=2025-06-02&last=2025-06-30").await.json();
+    assert_eq!(of_the_first_year["since"], "2025-06-02");
     let mut line = month["lines"][0].clone();
     line.as_object_mut().unwrap().remove("unknown_in_month");
     let known = json!({
         "day": "2026-12-28", "client": "C1",
         "results": { "mtm": "69.5", "trades_mtm": "10", "month_mtm": "69.5", "year_mtm": "99.5",
                      "is_complete": true, "month_is_complete": false, "year_is_complete": false },
-        "peak": { "margin": "130", "is_complete": false }, "funds": "100", "not_covered": "20",
-        "short_in_a_row": 1, "short_in_month": 1
+        "peak": { "margin": "130", "is_complete": false }, "funds": "100", "funds_are_old": false,
+        "not_covered": "20", "nobody_looked": false, "short_in_a_row": 1, "short_in_month": 1
     });
     assert_eq!(line, known);
     let other = &month["lines"][1];

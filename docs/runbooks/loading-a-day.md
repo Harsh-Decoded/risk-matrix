@@ -10,21 +10,24 @@ cp /where/you/downloaded/* shares/day-files/2026-12-29/
 
 The rest goes by itself. Intake looks at the folders every five seconds and loads a file ten seconds after its last change.
 It loads today, and from the moment a segment closes on also the next trading day. Files may come one by one and in any
-order, and a corrected file replaces what the wrong one gave. What is still missing stands on the status page and in
-`docker compose exec web app status intake`:
+order, and a corrected file replaces what the wrong one gave. In the folders of the last three trading days it also takes
+files that come late or are corrected, for every day that was loaded before. What is still missing stands on the status
+page and in `docker compose exec web app status intake`:
 
 | Line | What it says |
 |---|---|
-| `Files of today`, `Files of 30 Dec 2026` | What is loaded, still to come, refused or worth a look. From 08:45 on, contracts of today that are missing are a fault. |
+| `Files of today`, `Files of 30 Dec 2026` | What is loaded, still to come, refused or worth a look. Refused files come first, with their names. From 08:45 on, contracts of today that are missing are a fault. |
 | `Downloads` | What has not come yet, what is late and why, and whether a login was refused. See [below](#downloads). |
-| `Days to close` | Days that ended and wait for their closing prices or never had opening positions. |
-| `Opening positions` | Whether the broker's file says the same as [our own count](trades-and-positions.md#the-brokers-file-against-our-own-count), or that the day was opened without it. |
+| `Days to close` | Days that ended and wait for their closing prices, never had opening positions, or were never loaded. Closing prices belong into the folder of the trading day after. `nobody has looked at them yet` stands there for a moment after a start. |
+| `Opening positions`, `Opening positions of 30 Dec 2026` | Whether the broker's file says the same as [our own count](trades-and-positions.md#the-brokers-file-against-our-own-count), or that the day was opened without it. |
+| `Changes of the days` | Only when somebody else has kept the days locked for two minutes, such as a `load-day` that hangs. Nothing is loaded or closed until it ends. |
 | `Holiday lists` | From 15 December on it asks for the list of the next year. |
 | `Settings of the opening file` | Only when there is a mistake in them. |
 | `Load of a day`, `Closing of a day`, `Clean-up` | Only while the last try failed, and why. |
 
 The page Day load shows what became of every file of a day. For today and the next trading day it has two buttons: `Load now`
 does not wait for the next look at the folders, and `Take refused files` takes files that look wrong but are right after all.
+Both still wait until no file has changed for ten seconds.
 
 To load any other day, run the load yourself. It ends with an error when a segment has
 no contracts or a file was refused, and files that have not changed are skipped:
@@ -114,8 +117,8 @@ all sessions of the page**.
 
 Bonus, split and rights change what a client holds and what yesterday's price is worth today. The program fetches NSE's list
 every day. If that fails, it is on NSE's website under Corporate Filings, Corporate Actions, Equities. Download the file for
-today and the next two weeks, `CF-CA-equities-….csv`, and put it beside the folders of the days. Each list takes the place of the earlier ones for the time
-between its first and its last ex-date, and older files may stay.
+today and the next two weeks, `CF-CA-equities-….csv`, and put it beside the folders of the days. Each list takes the place
+of the earlier ones for the time between its first and its last ex-date, and older files may stay.
 
 What it says is applied on the ex-date. The strikes and lots of futures and options need no list: the exchange's contract
 file of the day is compared with that of the day before. The result of the load tells what was found:
@@ -126,7 +129,7 @@ file of the day is compared with that of the day before. The result of the load 
 | `… The list of company actions does not have it` | The contracts have changed, but the shares have not. Download the list again. |
 | `the exchange took 10.25 off 84 contracts for a dividend` | The strikes are lower. Options keep their price, futures fall by it. |
 | `another name, 84 contracts` | The share is traded under a new symbol. The old one is still understood. |
-| `futures and options left the file before they expired` | Nobody can say what they are now. Compare the positions with the exchange's circular. |
+| `futures and options are not those of the day before` | Nobody can say what became of them, so nothing was changed. Compare the positions with the exchange's circular. |
 | `ACME: "Demerger": this changes the share, and only a person can say how` | Nothing was changed. The broker's file must have the new positions. |
 | `no list of company actions reaches …` | The list is missing or ends before this day. |
 
@@ -261,14 +264,17 @@ Every night between 01:00 and 06:00:
 | After | What |
 |---|---|
 | 30 days | Lines of the order systems' files that did not become a trade. |
-| 90 days | The record of loaded files, lines of the opening file without a contract, closing values of indices, the clearing corporation's open interest, downloads, and kept margin files. The last SPAN file of each day and segment stays, and so do the contract files of BSE and MCX. |
+| 90 days | The record of loaded files, what the page Day load says about a day, answered requests of that page, lines of the opening file without a contract, closing values of indices, the clearing corporation's open interest, downloads, and kept margin files. The last SPAN file of each day and segment stays, and so do the contract files of BSE and MCX. |
 
 Trades, positions, prices, contracts, margins, funds, alerts, results and the audit record are never deleted by the program.
 Files in `shares/day-files` are yours: delete old folders when you like.
 
 ## Limits
 
-- Days build on each other. Only the latest day can be loaded again, not one before it.
+- Days build on each other, so **contracts** can only be loaded for the latest day. For a day before it their file is refused:
+  `29 Dec 2026 is loaded already, and a day before the latest one cannot be loaded again`.
+- Everything else can come late. Closing prices, the opening file and funds go into the folder that they belong to. Up to
+  three trading days later they are taken by themselves. After that, load this folder's day: `app load-day 2026-12-29`.
 - A day that is closed is closed again when a file or trade of it changes within three trading days. After that its result
   stays as it is. A day that was never closed is named and tried for twenty trading days.
 - On the day an option expires, the exchanges put the price of the underlying where its own closing price belongs. The

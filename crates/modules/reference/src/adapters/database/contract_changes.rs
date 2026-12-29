@@ -9,6 +9,7 @@ use sqlx::PgConnection;
 
 use super::company_actions::{ActionOf, company_actions};
 use super::contracts::ContractRow;
+use super::days::tell_later;
 use super::snapshot::{Row, columns};
 use super::{StoreError, to_date};
 use crate::domain::contract_changes::ContractChanges;
@@ -26,14 +27,36 @@ pub struct Overnight {
     pub is_on_the_list: bool,
 }
 
-/// Compares the contracts of `date` with those of the trading day before, stores what became of them, and returns the
-/// shares with changes. Doing it again gives the same as long as the contracts and the company actions are the same.
+/// What a comparison of two days has found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChangesStored {
+    /// The shares with changes, by symbol.
+    pub shares: Vec<Overnight>,
+    /// Whether it is not what was stored before.
+    pub is_new: bool,
+}
+
+/// Compares the contracts of `date` with those of the trading day before, and stores what became of them. Doing it again
+/// changes nothing as long as the contracts and the company actions are the same.
 pub async fn store_contract_changes(
     db: &mut PgConnection,
     segment: Segment,
     date: Date,
-) -> Result<Vec<Overnight>, StoreError> {
-    delete_changes(db, segment, date).await?;
+) -> Result<ChangesStored, StoreError> {
+    let shares = compared(db, segment, date).await?;
+    let mut changes: Vec<&Change> = shares.iter().flat_map(|s| s.changes.iter().flatten()).collect();
+    changes.sort_by_key(|c| c.contract);
+    let before = of_segment(db, segment, date).await?;
+    let is_new = !before.iter().eq(changes.iter().copied());
+    if is_new {
+        delete_changes(db, segment, date).await?;
+        store(db, date, &changes).await?;
+        tell_later(db).await?;
+    }
+    Ok(ChangesStored { shares, is_new })
+}
+
+async fn compared(db: &mut PgConnection, segment: Segment, date: Date) -> Result<Vec<Overnight>, StoreError> {
     let before: Option<String> = sqlx::query_scalar(
         "SELECT max(date)::text FROM reference.trading_day
          WHERE segment = $1::reference.segment AND state IN ('ready', 'ready_with_gaps') AND date < $2::date",
@@ -43,7 +66,13 @@ pub async fn store_contract_changes(
     .fetch_one(&mut *db)
     .await?;
     let Some(before) = before.as_deref().map(to_date).transpose()? else { return Ok(Vec::new()) };
-    // no action leaves all contracts in the file, so most days end here
+    let mut actions: HashMap<i64, Vec<ActionOf>> = HashMap::new();
+    for action in company_actions(db, before, date).await? {
+        actions.entry(action.underlying).or_default().push(action);
+    }
+    // An action takes contracts out of the file. Only a dividend of whole steps can leave every strike in it.
+    let pays = |all: &Vec<ActionOf>| all.iter().any(|a| !a.action.meaning().dividend.is_zero());
+    let paying: Vec<i64> = actions.iter().filter(|(_, all)| pays(all)).map(|(share, _)| *share).collect();
     let shares: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT c.underlying_id
          FROM reference.contract_version v
@@ -52,11 +81,13 @@ pub async fn store_contract_changes(
          WHERE v.segment = $1::reference.segment AND v.last_day >= $2::date AND v.last_day < $3::date
                AND c.expiry >= $3::date
                AND NOT EXISTS (SELECT FROM reference.contract_version n
-                               WHERE n.contract_id = c.id AND n.first_day = $3::date)",
+                               WHERE n.contract_id = c.id AND n.first_day = $3::date)
+         UNION SELECT unnest($4::bigint[])",
     )
     .bind(segment.code())
     .bind(before.to_string())
     .bind(date.to_string())
+    .bind(paying)
     .fetch_all(&mut *db)
     .await?;
     if shares.is_empty() {
@@ -64,10 +95,6 @@ pub async fn store_contract_changes(
     }
     let mut old = listed(db, segment, before, date, &shares).await?;
     let mut new = listed(db, segment, date, date, &shares).await?;
-    let mut actions: HashMap<i64, Vec<ActionOf>> = HashMap::new();
-    for action in company_actions(db, before, date).await? {
-        actions.entry(action.underlying).or_default().push(action);
-    }
     let mut out = Vec::new();
     for share in shares {
         let (old, new) = (old.remove(&share).unwrap_or_default(), new.remove(&share).unwrap_or_default());
@@ -76,7 +103,6 @@ pub async fn store_contract_changes(
         if changes.as_ref().is_some_and(Vec::is_empty) {
             continue;
         }
-        store(db, date, changes.as_deref().unwrap_or_default()).await?;
         let symbol = old.first().map(|c| c.identity.symbol().to_string()).unwrap_or_default();
         out.push(Overnight { symbol, changes, is_on_the_list: meanings.iter().any(|m| m.changes_share()) });
     }
@@ -94,6 +120,20 @@ pub(super) async fn delete_changes(db: &mut PgConnection, segment: Segment, date
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// What is stored for a day, by contract.
+async fn of_segment(db: &mut PgConnection, segment: Segment, date: Date) -> Result<Vec<Change>, sqlx::Error> {
+    let rows: Vec<ChangeRow> = sqlx::query_as(
+        "SELECT x.date::text, x.contract_id, x.became_id, x.lot_before, x.lot_after, x.lowered
+         FROM reference.contract_change x JOIN reference.contract c ON c.id = x.contract_id
+         WHERE x.date = $2::date AND c.segment = $1::reference.segment ORDER BY x.contract_id",
+    )
+    .bind(segment.code())
+    .bind(date.to_string())
+    .fetch_all(db)
+    .await?;
+    rows.into_iter().map(|row| Ok(dated(row)?.1)).collect()
 }
 
 /// The futures and options on `shares` in the file of `day` that have not expired by `until`.
@@ -133,7 +173,7 @@ async fn listed(
     Ok(out)
 }
 
-async fn store(db: &mut PgConnection, date: Date, changes: &[Change]) -> Result<(), sqlx::Error> {
+async fn store(db: &mut PgConnection, date: Date, changes: &[&Change]) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO reference.contract_change (date, contract_id, became_id, lot_before, lot_after, lowered)
          SELECT $1::date, n.* FROM unnest($2::bigint[], $3::bigint[], $4::bigint[], $5::bigint[], $6::numeric[]) n",

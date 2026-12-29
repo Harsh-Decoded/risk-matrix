@@ -173,9 +173,9 @@ pub async fn save_sample(
     let part = |of: fn(&Parts) -> Decimal| margins.iter().map(|m| of(&m.parts)).collect::<Vec<_>>();
     sqlx::query(
         "INSERT INTO margin.sample_margin (trading_day, number, client, segment, span, exposure, additional, tender,
-             cash, delivery, is_complete, file_name)
+             cash, delivery, is_complete, was_open, file_name)
          SELECT $1::date, $2, * FROM unnest($3::text[], $4::text[], $5::numeric[], $6::numeric[], $7::numeric[],
-             $8::numeric[], $9::numeric[], $10::numeric[], $11::bool[], $12::text[])",
+             $8::numeric[], $9::numeric[], $10::numeric[], $11::bool[], $12::bool[], $13::text[])",
     )
     .bind(day.to_string())
     .bind(number)
@@ -188,6 +188,7 @@ pub async fn save_sample(
     .bind(part(|p| p.cash))
     .bind(part(|p| p.delivery))
     .bind(margins.iter().map(|m| m.is_complete).collect::<Vec<_>>())
+    .bind(margins.iter().map(|m| m.was_open).collect::<Vec<_>>())
     .bind(margins.iter().map(|m| m.file.as_deref()).collect::<Vec<_>>())
     .execute(&mut *tx)
     .await?;

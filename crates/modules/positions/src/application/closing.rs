@@ -19,20 +19,29 @@ pub enum Closing {
         /// Clients of whom something is missing.
         incomplete: usize,
     },
-    /// Nothing of the day has changed since.
+    /// The day is closed, and its result is still the same.
     Unchanged,
     WaitsForPrices,
     WaitsForOpening,
+    /// The day has ended without the contracts of the segment, although earlier days have them. It cannot be closed any more.
+    NeverLoaded,
 }
 
-/// Whether a segment has to be closed, before anybody reads a whole day for it. `Err` says why not.
-pub async fn is_due(db: &mut PgConnection, day: Date, segment: Segment) -> Result<Result<Due, Closing>, sqlx::Error> {
+/// Whether a segment has to be closed, before anybody reads a whole day for it. `Err` says why not. `data` is the version
+/// of the reference data, from before the contracts of any day were read: a correction can change the price that a day
+/// starts from, the terms of a contract, or whose trades stand under an ID.
+pub async fn is_due(
+    db: &mut PgConnection,
+    day: Date,
+    segment: Segment,
+    data: i64,
+) -> Result<Result<Due, Closing>, sqlx::Error> {
     let Some(prices) = reference::closings_version(db, segment, day).await? else {
         return Ok(Err(Closing::WaitsForPrices));
     };
     let Some(opening) = database::opening_load(db, day).await? else { return Ok(Err(Closing::WaitsForOpening)) };
     let trades = trades::version_of(db, day, segment).await?;
-    let made_from = format!("opening {opening}, trades {trades}, prices {prices}");
+    let made_from = format!("opening {opening}, trades {trades}, prices {prices}, data {data}");
     if closings::made_from(db, day, segment).await?.as_ref() == Some(&made_from) {
         return Ok(Err(Closing::Unchanged));
     }
@@ -58,6 +67,10 @@ pub async fn close_segment(db: &mut PgConnection, snapshot: &Arc<Snapshot>, due:
     let snapshot = Arc::clone(snapshot);
     let work = move || close(&snapshot, segment, &opening, &trades, &gaps, &prices);
     let closed = spawn_blocking(work).await.map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
+    if closings::made_from(db, day, segment).await?.is_some() && closings::read(db, day, segment).await? == closed {
+        closings::confirm(db, day, segment, &made_from).await?;
+        return Ok(Closing::Unchanged);
+    }
     closings::store(db, day, segment, &made_from, &closed).await?;
     Ok(Closing::Done {
         positions: closed.positions.len(),

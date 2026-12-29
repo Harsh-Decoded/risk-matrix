@@ -136,7 +136,7 @@ impl CompanyAction {
                     Some(ratio) => out.shares = out.shares.times(ratio),
                     None => out.is_unclear = true,
                 }
-            } else if has(&["RIGHTS", "RIGHT ISSUE"]) {
+            } else if part.split_whitespace().any(|w| matches!(w, "RIGHTS" | "RIGHT")) {
                 match rights(part, self.face_value).filter(|_| out.rights.is_none()) {
                     Some(rights) => out.rights = Some(rights),
                     None => out.is_unclear = true,
@@ -163,12 +163,16 @@ fn bonus(part: &str) -> Option<Ratio> {
     Ratio::new(new + held, held)
 }
 
-/// `RIGHTS 2:21 @ PREMIUM RS 748`: two new shares for 21 held, each at the premium on top of the face value.
+/// `RIGHTS 2:21 @ PREMIUM RS 748`: two new shares for 21 held, each at the premium on top of the face value. An amount
+/// that is not called a premium could be the whole price.
 fn rights(part: &str, face_value: Option<Decimal>) -> Option<Rights> {
     let (new, held) = part.split_whitespace().find_map(in_ratio)?;
-    let premium = match part.contains("PREMIUM") {
-        true => rupees_after(part, "PREMIUM")?,
-        false => Decimal::ZERO,
+    let premium = if part.contains("PREMIUM") {
+        rupees_after(part, "PREMIUM")?
+    } else if part.split_whitespace().any(|w| w == "PAR") || rupees_after(part, "").is_none() {
+        Decimal::ZERO
+    } else {
+        return None;
     };
     Some(Rights { new, held, price: premium + face_value? })
 }
@@ -239,6 +243,8 @@ mod tests {
         assert_eq!(m.price(dec!(700)), dec!(700), "nobody buys above the price");
         assert_eq!(meaning("Rights 1:4 @ Par").rights.map(|r| r.price), Some(dec!(2)));
         assert_eq!(meaning("Rights 1:4 @ Premium Rs 1,249/-").rights.map(|r| r.price), Some(dec!(1251)));
+        assert_eq!(meaning("Right 1:15 @ Premium Rs 98/-").rights.map(|r| r.price), Some(dec!(100)));
+        assert_eq!(meaning("Rights 1:4 @ Par Rs 2/-").rights.map(|r| r.price), Some(dec!(2)));
     }
 
     #[test]
@@ -261,6 +267,7 @@ mod tests {
             "Bonus",
             "Face Value Split (Sub-Division)",
             "Rights",
+            "Rights 1:4 @ Rs 120/-",
             "Capital Reduction",
             "Amalgamation",
         ] {

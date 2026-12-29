@@ -124,6 +124,7 @@ pub async fn change_special_sessions(
         for new in now.into_iter().flat_map(SessionLine::sessions) {
             save_special_session(db, &new).await?;
         }
+        raise_data_version(db).await?;
     }
     Ok(change)
 }
@@ -132,6 +133,7 @@ pub async fn change_special_sessions(
 pub async fn close_day(db: &mut PgConnection, segment: Segment, date: Date) -> Result<(), StoreError> {
     if has_contracts(db, segment, date).await? {
         undo_day(db, segment, date).await?;
+        tell_later(db).await?;
     }
     set_state(db, segment, date, DayState::Closed).await?;
     Ok(())
@@ -169,8 +171,23 @@ pub async fn finish_day(db: &mut PgConnection, date: Date, states: &[(Segment, D
 /// Tells the running programs that there is something newer. Until the transaction ends, everybody else who does the
 /// same waits here, so whoever changes a list by hand begins with it.
 pub async fn raise_data_version(db: &mut PgConnection) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE reference.data_version SET version = version + 1, updated_at = now()").execute(db).await?;
+    sqlx::query("UPDATE reference.data_version SET version = version + 1, is_behind = false, updated_at = now()")
+        .execute(db)
+        .await?;
     Ok(())
+}
+
+/// Says that something was stored which the running programs hear of at the end of the load, or of the next one when this
+/// one breaks off.
+pub async fn tell_later(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    // also when it says so already, so that nobody raises the version before this is stored
+    sqlx::query("UPDATE reference.data_version SET is_behind = true, updated_at = now()").execute(db).await?;
+    Ok(())
+}
+
+/// Whether something was stored that the running programs have not been told of.
+pub async fn is_untold(db: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT is_behind FROM reference.data_version").fetch_one(db).await
 }
 
 /// The state of every segment that a load has judged for `date`.
@@ -195,6 +212,22 @@ pub async fn has_contracts(db: &mut PgConnection, segment: Segment, date: Date) 
     .await
 }
 
+/// Which segments have the contracts of which days, from `first` to `last`.
+pub async fn days_with_contracts(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+) -> Result<Vec<(Segment, Date)>, sqlx::Error> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT segment::text, date::text FROM reference.trading_day
+         WHERE date BETWEEN $1::date AND $2::date AND state IN ('ready', 'ready_with_gaps') ORDER BY date",
+    )
+    .bind(first.to_string())
+    .bind(last.to_string())
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(|(segment, day)| Ok((codes::segment(segment)?, to_date(day)?))).collect()
+}
+
 /// The latest day up to `today` that is loaded for any segment.
 pub async fn newest_day(db: &mut PgConnection, today: Date) -> Result<Option<Date>, sqlx::Error> {
     let date: Option<String> = sqlx::query_scalar(
@@ -207,7 +240,7 @@ pub async fn newest_day(db: &mut PgConnection, today: Date) -> Result<Option<Dat
     date.as_deref().map(to_date).transpose()
 }
 
-/// Grows with every finished load and every change of the client list.
+/// Grows with every finished load, and with every change of the client list and of the special sessions.
 pub async fn data_version(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT version FROM reference.data_version").fetch_one(db).await
 }

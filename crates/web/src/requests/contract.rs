@@ -602,7 +602,7 @@ fn day_samples(out: &mut Samples) {
     let notes = || vec!["its contracts are missing".to_string()];
     let segment = |state| SegmentReport { segment: Segment::NseFo, state, notes: notes() };
     let states = [DayState::Closed, DayState::NotReady, DayState::ReadyWithGaps, DayState::Ready];
-    let file = |outcome| FileReport { what: "Funds".into(), file_name: None, outcome, notes: vec![] };
+    let file = |outcome| FileReport { what: "Funds".into(), file_name: None, outcome, notes: vec![], changes: vec![] };
     let outcomes = [Outcome::Unchanged, Outcome::Refused, Outcome::Missing, Outcome::Waiting];
     let loaded = FileReport { file_name: Some("one.csv".into()), ..file(Outcome::Loaded { lines: 5, loaded: 4 }) };
     let report = Report {
@@ -676,16 +676,18 @@ fn client_history_samples(out: &mut Samples) {
         results: Some(results),
         peak: Some(margin::Highest { margin: dec!(1500), is_complete: false }),
         funds: Some(dec!(1000)),
+        funds_are_old: true,
         short: Short::By(dec!(350)),
         short_days: ShortDays { in_a_row: 2, in_month: 3, unknown_in_month: 1 },
     };
     let unknown = HistoryLine { results: None, peak: None, funds: None, short: Short::Unknown, ..known.clone() };
+    let holiday = HistoryLine { short: Short::NotLookedAt, ..known.clone() };
     let history = client_history::ClientHistory {
         first: Some(DAY),
         last: Some(DAY),
         since: Some(DAY),
         days: vec![results::DayResult { day: DAY, mtm: Some("120".into()), missing: Vec::new(), is_complete: true }],
-        lines: vec![known.into(), unknown.into()],
+        lines: vec![known.into(), unknown.into(), holiday.into()],
     };
     out.add("ClientHistory", history);
 }
@@ -747,7 +749,8 @@ fn opening_samples(out: &mut Samples) {
         let ended = Settlement { client: "C001".into(), segment: Segment::NseFo, contract: 5, quantity: -50, becomes };
         opening::EndingLine::new(ended, &names)
     };
-    out.add("Endings", opening::Endings { days: vec![DAY], day: Some(DAY), lines: becomes.map(line).into() });
+    let lines = becomes.map(line).into();
+    out.add("Endings", opening::Endings { days: vec![DAY], day: Some(DAY), not_closed: vec!["MCX"], lines });
 }
 
 fn margin_samples(out: &mut Samples) {

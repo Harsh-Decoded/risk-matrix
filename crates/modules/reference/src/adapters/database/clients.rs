@@ -42,6 +42,11 @@ pub async fn store_clients(
     Ok(ClientsStored { not_listed })
 }
 
+/// They are closed and never removed, so another number means that somebody is new.
+pub async fn client_count(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM reference.client").fetch_one(db).await
+}
+
 fn to_pan(text: &str) -> Result<Pan, sqlx::Error> {
     // the text itself is personal data and does not belong in a message
     Pan::new(text).ok_or_else(|| unexpected("a PAN", "something else"))

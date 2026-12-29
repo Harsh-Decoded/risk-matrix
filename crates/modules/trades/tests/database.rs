@@ -376,6 +376,90 @@ async fn r13_what_was_missing_from_a_day_stays_known_when_the_next_one_has_begun
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r12_a_trade_that_comes_or_changes_after_its_day_is_read(db: PgPool) {
+    let desk = Desk::new(db).await;
+    desk.write("one", &[A]);
+    desk.step(&mut desk.one()).await;
+    let later = ist::at(date(2026, 12, 31), 8, 0);
+    let asked = AtomicU32::new(0);
+    let version = desk.finder.day().version;
+    let mut late = LateReader::new(desk.one()).unwrap();
+    let contracts = async || {
+        asked.fetch_add(1, Ordering::Relaxed);
+        Ok::<_, String>(Arc::clone(&desk.finder))
+    };
+    assert_eq!(late.read(DAY, version, contracts, later).await, Ok(false));
+    assert_eq!(asked.load(Ordering::Relaxed), 0, "nobody reads the contracts of a day for nothing");
+
+    // the program stood still while B came
+    let before = desk.last_change().await;
+    desk.write("one", &[A, B]);
+    assert_eq!(late.read(DAY, version, contracts, later).await, Ok(true));
+    assert_eq!(desk.changes(before).await, [is("B", -30, Standing::Counts)]);
+
+    let before = desk.last_change().await;
+    desk.write("one", &["1,A,B,70,100.5,10,09:15:01", B]);
+    assert_eq!(late.read(DAY, version, contracts, later).await, Ok(true));
+    let expected = [is("A", 50, Standing::Replaced), is("A", 70, Standing::Counts)];
+    assert_eq!(desk.changes(before).await, expected);
+    assert_eq!(late.read(DAY, version, contracts, later).await, Ok(false));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_file_that_comes_after_its_day_ends_the_doubt_about_the_day(db: PgPool) {
+    let mut desk = Desk::new(db).await;
+    desk.step(&mut desk.two()).await;
+    assert_eq!(desk.missing().await, ["Two"]);
+    desk.now = ist::at(DAY.tomorrow().unwrap(), 8, 0);
+    let contracts = async || Ok::<_, String>(Arc::clone(&desk.finder));
+    let mut late = LateReader::new(desk.two()).unwrap();
+    assert_eq!(late.read(DAY, 1, contracts, desk.now).await, Ok(false));
+    assert_eq!(desk.missing().await, ["Two"], "it is still not there");
+    desk.write("two", &[A]);
+    assert_eq!(late.read(DAY, 1, contracts, desk.now).await, Ok(true));
+    assert_eq!(desk.missing().await, Vec::<String>::new());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_old_files_that_are_put_away_or_emptied_take_no_trade_with_them(db: PgPool) {
+    let desk = Desk::new(db).await;
+    desk.write("one", &[A, B]);
+    desk.step(&mut desk.one()).await;
+    let before = desk.last_change().await;
+    let contracts = async || Ok::<_, String>(Arc::clone(&desk.finder));
+    let mut late = LateReader::new(desk.one()).unwrap();
+    desk.write("one", &[]);
+    let problem = late.read(DAY, 1, contracts, desk.now).await.unwrap_err();
+    assert!(problem.starts_with("One of 29 Dec 2026: one/20261229.txt "), "{problem}");
+    assert!(problem.ends_with("it is empty now, and the trades that were read from it stay"), "{problem}");
+    fs::remove_file(desk.file("one")).unwrap();
+    assert_eq!(late.read(DAY, 1, contracts, desk.now).await, Ok(false));
+    assert_eq!(desk.last_change().await, before);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_day_that_was_never_loaded_takes_no_trades(db: PgPool) {
+    let desk = Desk::new(db).await;
+    let earlier = date(2026, 12, 28);
+    fs::write(desk.shares.join("one/20261228.txt"), format!("{A}\n")).unwrap();
+    let asked = AtomicU32::new(0);
+    let contracts = async || {
+        asked.fetch_add(1, Ordering::Relaxed);
+        Ok::<_, String>(Arc::clone(&desk.finder))
+    };
+    let mut late = LateReader::new(desk.one()).unwrap();
+    assert_eq!(late.days(&desk.finder)[0], earlier);
+    for _ in 0..2 {
+        assert_eq!(late.read(earlier, 1, contracts, desk.now).await, Ok(false));
+    }
+    assert_eq!(asked.load(Ordering::Relaxed), 1);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn e3_half_a_line_waits_for_its_end(db: PgPool) {
     let mut desk = Desk::new(db).await;
     let mut one = desk.one();

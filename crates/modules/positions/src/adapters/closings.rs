@@ -78,6 +78,27 @@ pub async fn store(
     tx.commit().await
 }
 
+/// Nothing of the closing has changed, although something that it was made from is newer.
+pub async fn confirm(db: &mut PgConnection, day: Date, segment: Segment, made_from: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE positions.closing SET made_from = $3 WHERE trading_day = $1::date AND segment = $2")
+        .bind(day.to_string())
+        .bind(segment.code())
+        .bind(made_from)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// What `store` has kept.
+pub async fn read(db: &mut PgConnection, day: Date, segment: Segment) -> Result<ClosedSegment, sqlx::Error> {
+    let positions = closed_positions(db, day, None).await?;
+    let clients = client_days(db, (day, day), None).await?;
+    Ok(ClosedSegment {
+        positions: positions.into_iter().filter(|(of, _)| *of == segment).map(|(_, position)| position).collect(),
+        clients: clients.into_iter().filter(|of| of.segment == segment).map(|of| of.result).collect(),
+    })
+}
+
 /// The newest day of which at least one segment is closed.
 pub async fn newest_closed(db: &mut PgConnection) -> Result<Option<Date>, sqlx::Error> {
     let day: Option<String> =

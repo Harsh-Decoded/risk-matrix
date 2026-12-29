@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 use crate::domain::account::{AccountMargin, netted};
 use crate::domain::basis::{Basis, On};
 use crate::domain::cross::cross_margin;
-use crate::domain::margin::{Margin, Parts, Prices, margin, margin_alone};
+use crate::domain::margin::{Margin, Parts, Prices, SegmentMargin, margin, margin_alone};
 use crate::domain::peak::{PeakOf, Peaks};
 
 /// What a client holds, as the positions say.
@@ -313,23 +313,34 @@ impl Live {
         &mut self.peaks
     }
 
-    /// The margins that a sample keeps, of the segments that it `covers`.
-    pub fn sample(&self, covers: impl Fn(Segment) -> bool) -> Vec<SampleMargin> {
+    /// The margins that a sample keeps, of every segment. `is_open` says which ones the clearing corporations look at then.
+    pub fn sample(&self, is_open: impl Fn(Segment) -> bool) -> Vec<SampleMargin> {
         let mut out = Vec::new();
         for (code, client) in &self.clients {
             let margin = &client.margin.for_the_peak;
             let has_all = client.positions.is_complete && !self.are_trades_missing;
-            for part in margin.segments.iter().filter(|s| covers(s.segment)) {
+            let part = |part: &SegmentMargin| {
                 let segment = part.segment;
-                let file = self.first.segments[&segment].file.as_ref().map(|f| Arc::clone(&f.name));
-                let is_complete = has_all && margin.is_complete_in(segment, &self.first);
-                let (of, client) = (PeakOf::Segment(segment), Arc::clone(code));
-                out.push(SampleMargin { client, of, parts: part.parts(), is_complete, file });
-            }
+                SampleMargin {
+                    client: Arc::clone(code),
+                    of: PeakOf::Segment(segment),
+                    parts: part.parts(),
+                    is_complete: has_all && margin.is_complete_in(segment, &self.first),
+                    was_open: is_open(segment),
+                    file: self.first.segments[&segment].file.as_ref().map(|f| Arc::clone(&f.name)),
+                }
+            };
+            out.extend(margin.segments.iter().map(part));
             let is_nothing_known = margin.segments.is_empty() && !(has_all && margin.missing.is_empty());
             if is_nothing_known {
-                let (of, client) = (PeakOf::Everything, Arc::clone(code));
-                out.push(SampleMargin { client, of, parts: Parts::default(), is_complete: false, file: None });
+                out.push(SampleMargin {
+                    client: Arc::clone(code),
+                    of: PeakOf::Everything,
+                    parts: Parts::default(),
+                    is_complete: false,
+                    was_open: true,
+                    file: None,
+                });
             }
         }
         out
@@ -344,6 +355,8 @@ pub struct SampleMargin {
     pub of: PeakOf,
     pub parts: Parts,
     pub is_complete: bool,
+    /// Whether the segment traded or closed at the moment.
+    pub was_open: bool,
     pub file: Option<Arc<str>>,
 }
 
@@ -620,19 +633,19 @@ mod tests {
     }
 
     #[test]
-    fn r13_a_sample_has_the_segments_that_count_then() {
+    fn r13_a_sample_has_every_segment_and_says_which_of_them_count_then() {
         let mut desk = Desk::new();
         desk.set("C1", None, &[(desk.future, 100), (desk.share, 10)]);
         desk.set("C2", None, &[(desk.future, 100), (999, 1)]);
         desk.set("C3", None, &[(999, 1)]);
         desk.calculate(0);
-        let cash = desk.live.sample(|s| s == Segment::NseCash);
-        let [one, unknown] = &cash[..] else { panic!("{cash:?}") };
-        assert_eq!((&*one.client, one.parts.cash, one.is_complete, &one.file), ("C1", dec!(2000), true, &None));
+        let all = desk.live.sample(|s| s == Segment::NseCash);
+        let [cash, future, other, unknown] = &all[..] else { panic!("{all:?}") };
+        assert_eq!((&*cash.client, cash.parts.cash, cash.is_complete, &cash.file), ("C1", dec!(2000), true, &None));
+        assert_eq!((&*future.client, future.is_complete, future.file.is_some()), ("C1", true, true));
+        assert_eq!((cash.was_open, future.was_open, other.was_open), (true, false, false));
+        assert_eq!((&*other.client, other.is_complete), ("C2", false), "one of its contracts is unknown");
         assert_eq!((&*unknown.client, unknown.of, unknown.is_complete), ("C3", PeakOf::Everything, false));
-        let all = desk.live.sample(|_| true);
-        assert_eq!(all.len(), 4);
-        assert_eq!((&*all[2].client, all[2].is_complete), ("C2", false), "one of its contracts is unknown");
-        assert!(all[2].file.is_some());
+        assert!(unknown.was_open);
     }
 }

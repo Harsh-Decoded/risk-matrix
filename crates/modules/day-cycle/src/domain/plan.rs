@@ -30,6 +30,13 @@ pub fn days_to_load(calendar: &Calendar, now: Timestamp) -> Vec<Date> {
     days.into_iter().collect()
 }
 
+/// The trading days that have ended and whose files can still be corrected, the earlier first.
+pub fn days_to_look_back(calendar: &Calendar, now: Timestamp) -> Vec<Date> {
+    let today = ist::from_utc(now).date();
+    let of = |segment| calendar.still_corrected(segment, today);
+    Segment::ALL.into_iter().flat_map(of).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
 pub fn is_time_to_clean_up(now: Timestamp) -> bool {
     CLEAN_UP_HOURS.contains(&ist::from_utc(now).hour())
 }
@@ -84,6 +91,17 @@ mod tests {
         let calendar = Calendar::new([Segment::NseCash, Segment::NseFo].map(holiday));
         assert_eq!(days_to_load(&calendar, ist::at(TUESDAY, 15, 45)), [TUESDAY, WEDNESDAY, THURSDAY]);
         assert_eq!(days_to_load(&calendar, ist::at(WEDNESDAY, 10, 0)), [WEDNESDAY, THURSDAY], "MCX trades on it");
+    }
+
+    #[test]
+    fn r12_the_files_of_the_last_three_trading_days_of_every_segment_are_looked_at() {
+        let friday = date(2026, 12, 25);
+        let holiday = |segment| Holiday { segment, date: friday, closure: Closure::Full, occasion: "x".into() };
+        let calendar = Calendar::new([Segment::NseCash, Segment::NseFo].map(holiday));
+        let monday = date(2026, 12, 28);
+        let expected = [date(2026, 12, 24), friday, monday, TUESDAY];
+        assert_eq!(days_to_look_back(&calendar, ist::at(WEDNESDAY, 10, 0)), expected, "MCX traded on Friday");
+        assert_eq!(days_to_look_back(&Calendar::default(), ist::at(date(2026, 12, 27), 10, 0)).len(), 3, "a Sunday");
     }
 
     #[test]

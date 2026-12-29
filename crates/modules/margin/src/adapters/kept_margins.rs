@@ -11,7 +11,8 @@ use super::day_record::{Micros, code, moment, planned};
 use crate::domain::peak::{Peak, PeakOf};
 use crate::domain::sample::Sample;
 
-/// The margin of a client at one of the day's moments.
+/// The margin of a client at one of the day's moments. There is none when no segment with a position of the client was open
+/// then, because the clearing corporations do not look at it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SampledMargin {
     /// The number of the moment.
@@ -55,7 +56,7 @@ pub async fn read(db: &mut PgConnection, day: Date, of: PeakOf) -> Result<KeptMa
         // each segment stops at zero for itself, as in every total
         "SELECT client, number, sum(greatest(span, 0) + exposure + additional + tender + cash), bool_and(is_complete)
          FROM margin.sample_margin WHERE trading_day = $1::date AND ($2::text IS NULL OR segment = $2)
-         GROUP BY client, number ORDER BY client, number",
+         GROUP BY client, number HAVING bool_or(was_open) ORDER BY client, number",
     )
     .bind(day.to_string())
     .bind(matches!(of, PeakOf::Segment(_)).then(|| code(of)))
@@ -74,6 +75,16 @@ pub struct Highest {
     pub is_complete: bool,
 }
 
+/// The highest margin of a client at the day's moments, at which the clearing corporations look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtMoments {
+    /// Nothing was held that needs a margin.
+    Nothing,
+    /// No segment with a position of the client traded on the day, so nobody looked.
+    NotLookedAt,
+    Needed(Highest),
+}
+
 /// What a client needed on a day, in all segments together.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DayMargin {
@@ -81,12 +92,11 @@ pub struct DayMargin {
     pub client: String,
     /// Whenever it was.
     pub peak: Option<Highest>,
-    /// Only of the day's moments at which the clearing corporations look.
-    pub at_moments: Option<Highest>,
+    pub at_moments: AtMoments,
 }
 
-/// Day, client, and the two margins, each with whether it is complete.
-type DayRow = (String, String, Option<Decimal>, Option<bool>, Option<Decimal>, Option<bool>);
+/// Day, client, and the two margins, each with whether it is complete. The last says whether there was any at a moment.
+type DayRow = (String, String, Option<Decimal>, Option<bool>, Option<Decimal>, Option<bool>, bool);
 
 /// From the first to the last day, of these clients or of everybody.
 pub async fn day_margins(
@@ -101,16 +111,17 @@ pub async fn day_margins(
              WHERE segment = $4 AND trading_day BETWEEN $1::date AND $2::date
                    AND ($3::text[] IS NULL OR client = ANY($3))
          ), moments AS (
-             SELECT trading_day, client, number, bool_and(is_complete) AS is_complete,
+             SELECT trading_day, client, number, bool_and(is_complete) AS is_complete, bool_or(was_open) AS counts,
                     sum(greatest(span, 0) + exposure + additional + tender + cash) AS margin
              FROM margin.sample_margin
              WHERE trading_day BETWEEN $1::date AND $2::date AND ($3::text[] IS NULL OR client = ANY($3))
              GROUP BY trading_day, client, number
          ), highest AS (
-             SELECT trading_day, client, max(margin) AS margin, bool_and(is_complete) AS is_complete
+             SELECT trading_day, client, max(margin) FILTER (WHERE counts) AS margin,
+                    bool_and(is_complete) FILTER (WHERE counts) AS is_complete
              FROM moments GROUP BY trading_day, client
          )
-         SELECT trading_day::text, client, p.margin, p.is_complete, h.margin, h.is_complete
+         SELECT trading_day::text, client, p.margin, p.is_complete, h.margin, h.is_complete, h.client IS NOT NULL
          FROM peaks p FULL JOIN highest h USING (trading_day, client)",
     )
     .bind(first.to_string())
@@ -123,8 +134,10 @@ pub async fn day_margins(
         Some(Highest { margin: margin?, is_complete: is_complete? })
     };
     rows.into_iter()
-        .map(|(day, client, peak, peak_is_complete, margin, is_complete)| {
-            let (peak, at_moments) = (highest(peak, peak_is_complete), highest(margin, is_complete));
+        .map(|(day, client, peak, peak_is_complete, margin, is_complete, was_held)| {
+            let peak = highest(peak, peak_is_complete);
+            let none = if was_held { AtMoments::NotLookedAt } else { AtMoments::Nothing };
+            let at_moments = highest(margin, is_complete).map_or(none, AtMoments::Needed);
             Ok(DayMargin { day: date(&day)?, client, peak, at_moments })
         })
         .collect()

@@ -33,6 +33,7 @@ impl Desk {
         let files = Files::new();
         files.holidays("25-Dec-2026");
         files.list("opening-file.txt", OPENING);
+        files.clients();
         let automatic = Automatic::new(Self::folders(&files));
         Self { db, files, automatic }
     }
@@ -60,6 +61,11 @@ impl Desk {
             last = self.automatic.step(&mut db, start + SignedDuration::from_secs(seconds)).await.unwrap();
         }
         last
+    }
+
+    async fn step(&mut self, day: Date, hour: i8, minute: i8, second: i64) -> Vec<Check> {
+        let now = ist::at(day, hour, minute) + SignedDuration::from_secs(second);
+        self.automatic.step(&mut *self.db().await, now).await.unwrap()
     }
 
     /// The files of the exchanges for `day`, with the share at `share` and the future at `future` the day before.
@@ -90,8 +96,12 @@ impl Desk {
     }
 }
 
+fn check<'a>(checks: &'a [Check], name: &str) -> &'a Check {
+    checks.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no {name} in {checks:?}"))
+}
+
 fn state(checks: &[Check], name: &str) -> State {
-    checks.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no {name} in {checks:?}")).state
+    check(checks, name).state
 }
 
 /// The made-up files hardly differ from day to day, which is a reason to look at them.
@@ -222,16 +232,15 @@ async fn r3_a_run_that_finds_nothing_new_leaves_no_entry(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
-async fn r4_after_a_stop_only_the_days_still_of_use_are_loaded(pool: PgPool) {
+async fn r4_after_a_stop_a_day_that_was_never_loaded_stays_away_and_the_others_get_their_corrections(pool: PgPool) {
     let mut desk = Desk::new(pool);
     desk.publish(THURSDAY, date(2026, 12, 23), dec!(100), Some(dec!(25000)));
     desk.open(THURSDAY, SHARE);
     desk.at(THURSDAY, 7, 30).await;
     let mut db = desk.db().await;
-    let before = standing(&mut db, THURSDAY).await.unwrap().unwrap().report.to_string();
 
     // the program stood still from Thursday noon to Tuesday, and files came in between
-    desk.files.nse_fo(THURSDAY, 30, 65);
+    desk.open(THURSDAY, "C1,ACME,EQ,,,,20,1960,,\n");
     desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
     desk.open(MONDAY, SHARE);
     desk.publish(TUESDAY, MONDAY, dec!(102), Some(dec!(25020)));
@@ -240,10 +249,37 @@ async fn r4_after_a_stop_only_the_days_still_of_use_are_loaded(pool: PgPool) {
     let checks = desk.at(TUESDAY, 7, 30).await;
     assert!(is_complete(&checks), "{checks:?}");
     let days: Vec<_> = runs(&mut db, 1000).await.unwrap().into_iter().map(|r| (r.job, r.day)).collect();
-    assert_eq!(days, [(Job::Load, Some(TUESDAY)), (Job::Load, Some(THURSDAY))]);
+    let load = |day| (Job::Load, Some(day));
+    assert_eq!(days, [load(THURSDAY), load(TUESDAY), load(THURSDAY)]);
     assert!(standing(&mut db, MONDAY).await.unwrap().is_none(), "nobody needs Monday any more");
-    let after = standing(&mut db, THURSDAY).await.unwrap().unwrap().report.to_string();
-    assert_eq!(after, before, "Thursday stays as it was");
+    let opened = positions::read_opening(&mut db, THURSDAY).await.unwrap().unwrap();
+    assert_eq!(opened.lines[0].quantity, 20);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_corrected_file_of_a_day_that_has_ended_is_loaded_and_the_day_closed_again(pool: PgPool) {
+    let mut desk = Desk::new(pool);
+    desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
+    desk.open(MONDAY, SHARE);
+    desk.at(MONDAY, 7, 30).await;
+    desk.publish(TUESDAY, MONDAY, dec!(103), Some(dec!(25020)));
+    desk.at(MONDAY, 19, 0).await;
+    let mut db = desk.db().await;
+    assert_eq!(gains(&mut db, MONDAY, "C1", NseCash).await, (dec!(20), dec!(30)));
+    let entries = runs(&mut db, 1000).await.unwrap().len();
+    desk.at(TUESDAY, 0, 5).await;
+    assert_eq!(runs(&mut db, 1000).await.unwrap().len(), entries, "the day has only become the one before");
+
+    desk.open(MONDAY, "C1,ACME,EQ,,,,20,2000,,\n");
+    desk.at(TUESDAY, 9, 0).await;
+    assert_eq!(gains(&mut db, MONDAY, "C1", NseCash).await, (dec!(40), dec!(60)));
+
+    // the closing prices of Monday stand in Tuesday's folder
+    let corrected = "2885,INE002A01018,ACME,EQ,,,,104,99,,104,";
+    desk.files.closing(TUESDAY, ("NSE", "CM"), MONDAY, &[corrected]);
+    desk.at(LAST, 8, 0).await;
+    assert_eq!(gains(&mut db, MONDAY, "C1", NseCash).await, (dec!(60), dec!(80)), "on the third day after it");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -265,6 +301,85 @@ async fn e1_a_load_that_fails_is_named_and_tried_again(pool: PgPool) {
     let checks = desk.at(TUESDAY, 7, 50).await;
     assert_eq!(state(&checks, "Files of today"), State::Ok, "{checks:?}");
     assert!(checks.iter().all(|c| c.name != "Load of a day"), "{checks:?}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e1_e3_after_a_load_that_loses_the_database_the_next_one_tells_the_programs(pool: PgPool) {
+    let mut desk = Desk::new(pool.clone());
+    desk.publish(TUESDAY, MONDAY, dec!(101), Some(dec!(25010)));
+    desk.open(TUESDAY, SHARE);
+    desk.at(TUESDAY, 7, 30).await;
+    let mut db = desk.db().await;
+    let before = (reference::data_version(&mut db).await.unwrap(), runs(&mut db, 100).await.unwrap().len());
+
+    // the connection breaks when all files are stored, and nobody has been told
+    let fault = "CREATE FUNCTION fault() RETURNS trigger LANGUAGE plpgsql AS
+                 $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NEW; END $$;
+                 CREATE TRIGGER fault BEFORE UPDATE ON reference.data_version FOR EACH ROW
+                 WHEN (NEW.version <> OLD.version) EXECUTE FUNCTION fault()";
+    sqlx::raw_sql(fault).execute(&mut *db).await.unwrap();
+    desk.files.closing(TUESDAY, ("NSE", "CM"), MONDAY, &["2885,INE002A01018,ACME,EQ,,,,103,99,,103,"]);
+    let mut own = pool.acquire().await.unwrap().detach();
+    let at = |second| ist::at(TUESDAY, 9, 0) + SignedDuration::from_secs(second);
+    desk.automatic.step(&mut own, at(0)).await.unwrap();
+    assert!(desk.automatic.step(&mut own, at(10)).await.is_err());
+    sqlx::raw_sql("DROP TRIGGER fault ON reference.data_version").execute(&mut *db).await.unwrap();
+    assert_eq!(reference::data_version(&mut db).await.unwrap(), before.0);
+
+    let checks = desk.at(TUESDAY, 9, 5).await;
+    assert!(is_complete(&checks), "{checks:?}");
+    let day = reference::read_snapshot(&mut db, TUESDAY).await.unwrap();
+    let close = day.days[&NseCash].by_token(2885).unwrap().closing.as_ref().unwrap().close;
+    assert_eq!(close, Some(dec!(103)));
+    assert!(day.version > before.0, "the programs still have the price from before");
+    let entries = runs(&mut db, 100).await.unwrap();
+    assert_eq!(entries.len(), before.1 + 1, "{entries:#?}");
+    let text = "a load before this one broke off, and what it has stored counts from now on; no file is new, and the day is ready";
+    assert_eq!(entries[0].summary, text);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_somebody_else_who_goes_on_changing_the_days_is_named(pool: PgPool) {
+    let mut desk = Desk::new(pool.clone());
+    desk.publish(TUESDAY, MONDAY, dec!(101), Some(dec!(25010)));
+    desk.open(TUESDAY, SHARE);
+    let mut other = pool.acquire().await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(1)").execute(&mut *other).await.unwrap();
+    for (minute, second) in [(0, 0), (0, 10), (1, 15)] {
+        let checks = desk.step(TUESDAY, 9, minute, second).await;
+        assert!(checks.iter().all(|c| c.name != "Changes of the days"), "a load takes a moment: {checks:?}");
+        assert_eq!(state(&checks, "Days to close"), State::Waiting, "nobody has looked: {checks:?}");
+    }
+    let checks = desk.step(TUESDAY, 9, 2, 20).await;
+    let text = "somebody else has been changing them since 09:00 on 29 Dec, so nothing is loaded or closed";
+    let busy = check(&checks, "Changes of the days");
+    assert_eq!((busy.state, &busy.detail[..]), (State::Failed, text));
+
+    sqlx::query("SELECT pg_advisory_unlock(1)").execute(&mut *other).await.unwrap();
+    let checks = desk.at(TUESDAY, 9, 4).await;
+    assert!(checks.iter().all(|c| c.name != "Changes of the days"), "{checks:?}");
+    assert!(is_complete(&checks), "{checks:?}");
+    assert_eq!(state(&checks, "Days to close"), State::Ok, "{checks:?}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r2_a_client_who_is_entered_on_a_page_gets_the_funds_of_the_file(pool: PgPool) {
+    let mut desk = Desk::new(pool);
+    desk.publish(TUESDAY, MONDAY, dec!(101), Some(dec!(25010)));
+    desk.files.put(TUESDAY, "funds.csv", "code,ledger,ad_hoc\nC1,1000,0\nC9,70,0\n");
+    desk.at(TUESDAY, 7, 30).await;
+    let mut db = desk.db().await;
+    let nine = "code,name,status,pan,broker_account,trade_ids\nC9,Nine,open,ABCDE1239F,,T9\n";
+    let nine = reference::files::clients::clients(nine.as_bytes()).unwrap().good;
+    reference::store_clients(&mut db, None, Some(&nine)).await.unwrap();
+    desk.at(TUESDAY, 8, 0).await;
+    let funds = reference::read_funds(&mut db, TUESDAY).await.unwrap();
+    assert_eq!(funds.by_client.get("C9").map(|f| f.total()), Some(dec!(70)));
+    let stands = standing(&mut db, TUESDAY).await.unwrap().unwrap().report.to_string();
+    assert!(!stands.contains("C9"), "{stands}");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -311,6 +426,57 @@ async fn a_person_can_ask_for_a_load_with_doubtful_files_and_gets_an_answer(pool
     assert!(done.ended >= done.started && done.started >= Some(done.asked));
     let files = checks.iter().find(|c| c.name == "Files of today").unwrap();
     assert!(!files.detail.contains("refused"), "{files:?}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r2_a_load_that_a_person_asks_for_waits_until_the_files_are_written(pool: PgPool) {
+    let mut desk = Desk::new(pool);
+    desk.publish(TUESDAY, MONDAY, dec!(101), Some(dec!(25010)));
+    desk.at(TUESDAY, 7, 30).await;
+    let mut db = desk.db().await;
+    let started = async |db: &mut PgConnection| requests(db, 1).await.unwrap()[0].started;
+    desk.files.put(TUESDAY, "funds.csv", "code,ledger,ad_hoc\nC1,10");
+    ask(&mut db, TUESDAY, Wish::Load).await.unwrap();
+    desk.step(TUESDAY, 8, 0, 0).await;
+    desk.files.put(TUESDAY, "funds.csv", "code,ledger,ad_hoc\nC1,1000,0\nC2,500,0\n");
+    desk.step(TUESDAY, 8, 0, 9).await;
+    desk.step(TUESDAY, 8, 0, 18).await;
+    assert_eq!(started(&mut db).await, None, "the file was still being written nine seconds ago");
+    desk.step(TUESDAY, 8, 0, 19).await;
+    assert!(started(&mut db).await.is_some());
+    let done = requests(&mut db, 1).await.unwrap().remove(0);
+    assert_eq!(done.answer.as_deref(), Some("loaded: Funds"));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r3_a_load_that_a_person_asks_for_and_that_fails_is_among_the_runs(pool: PgPool) {
+    let mut desk = Desk::new(pool.clone());
+    // not beside the lists, where a change is a reason to load
+    let kept = desk.files.0.join("inner/kept");
+    desk.automatic = Automatic::new(Folders { margin_files: kept.clone(), ..Desk::folders(&desk.files) });
+    desk.publish(TUESDAY, MONDAY, dec!(101), Some(dec!(25010)));
+    desk.open(TUESDAY, SHARE);
+    desk.at(TUESDAY, 7, 30).await;
+    // the clients of the first load are a reason to look once more
+    desk.at(TUESDAY, 7, 40).await;
+    let mut db = desk.db().await;
+    std::fs::rename(&kept, kept.with_file_name("away")).unwrap();
+    std::fs::write(&kept, "x").unwrap();
+    ask(&mut db, TUESDAY, Wish::Load).await.unwrap();
+    let checks = desk.at(TUESDAY, 8, 0).await;
+    let failed = runs(&mut db, 1).await.unwrap().remove(0);
+    assert_eq!((failed.job, failed.day, failed.result), (Job::Load, Some(TUESDAY), RunResult::Failed));
+    let answer = requests(&mut db, 1).await.unwrap().remove(0).answer.unwrap();
+    assert_eq!(answer, format!("it was not possible: {}", failed.summary));
+    assert!(checks.iter().all(|c| c.name != "Load of a day"), "the person has read the answer: {checks:?}");
+
+    // and so is one of the command
+    let places = desk.files.places(&kept, None);
+    day_cycle::load_day(&mut db, &places, TUESDAY, false).await.unwrap_err();
+    let entries = runs(&mut db, 10).await.unwrap();
+    assert_eq!(entries.iter().filter(|r| r.result == RunResult::Failed).count(), 2, "{entries:#?}");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

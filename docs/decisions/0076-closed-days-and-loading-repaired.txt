@@ -1,0 +1,49 @@
+DECISION 0076: What a closed day and a loaded day follow, after a review of the day cycle
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+Closed days
+1. A closing follows everything it is made from: trades, the opening, and the version of the reference data, in which prices,
+   contracts, clients and special sessions are. It is worked out again whenever one of them changes, and stored only when
+   the result is another one.
+2. A day takes corrections until the end of the third trading day after it. In this time the folders of the day and the
+   files of the order systems are looked at again. The closing looks one day further, because a day starts from the
+   closing prices of the day before.
+3. A segment that had contracts within the last month and was never loaded for a day counts as not closed. It is named, and
+   our own positions do not open the day after it.
+4. An opening from our own positions carries over what was left out the day before. When something changes after it, the
+   status page says so and a person opens the day again. The program does not do it by itself.
+5. Every moment at which margins are kept has all segments, also those that have closed. The funds stand for all of them.
+6. The page and the command for contracts that ended name the segments that are not closed.
+Loading
+7. The database remembers that something was stored of which the running programs do not know yet. The next load tells them,
+   also when it finds nothing new.
+8. A load that a person asks for waits until the files have been the same for ten seconds, like every other.
+9. Funds are read again while lines without a client are left out, so a client who is entered later has them.
+10. What became of futures and options over the night is worked out in every load, and stored when it is another result.
+Company actions
+11. An action belongs to the equity series of a symbol, and to another line only when there is none.
+12. A dividend says by how much strikes fell, and not whether they did. When "nothing changed" explains as much, nothing is
+    changed and the share is named. A share that pays a dividend is compared also when all its old strikes are still there.
+13. A right that names an amount without calling it a premium is left for a person.
+
+OPTIONS CONSIDERED:
+A list of all inputs with their hashes for each closing; correcting days without a limit; opening a day from our own
+positions again without asking; loading at once when a person asks; taking the newest line of a symbol, whatever it is.
+
+WHY:
+The review found that a result could stay wrong without a word: a corrected price, a late trade or a new owner of a trade ID
+changed nothing, and a load that broke off left the running programs with the old data. One version of all reference data
+can be too careful, but it cannot forget an input. Three trading days are enough for a correction of an exchange or a
+broker, and a limit keeps old days as they were reported. An ordinary dividend is far more common than one for which
+strikes are lowered by exactly one step.
+
+CONSEQUENCES:
+Closed days are worked out again more often, about a second for each segment, and mostly with the same result. A new client
+list leads to one more load of the day. When strikes really fall by one whole step and the lowest new one is missing, the
+share is named and a person compares it with the circular.
+
+REVISIT WHEN:
+Real days show corrections that come later than three trading days, or closing again takes too long.

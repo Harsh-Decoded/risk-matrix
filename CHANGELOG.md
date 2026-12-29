@@ -129,3 +129,15 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - A sum in a table is empty when every figure in it is unknown. It was zero.
 - Day history names a trading day that nobody closed as soon as a later day is loaded. It was silent about it until a later
   day was closed.
+
+### Fixed
+- A closed day is closed again after every correction of the three trading days after it: late trades, the prices of the day
+  before, contracts and the owners of trade IDs. Corrected files of these days are loaded by themselves.
+- Days short of funds are counted with the margins of all segments also after 15:30.
+- A segment that was never loaded for a day is named, and our own positions no longer open the next day without it.
+- What a load has stored before it breaks off reaches the running programs with the next one.
+- A bonus or split goes to the share, and no longer to a bond with the same symbol.
+- An ordinary dividend of exactly one strike step no longer moves the contracts of the share to other strikes.
+- Funds of a client who is entered after the file came are taken from it.
+- The status page names every refused file, and says when somebody else keeps the days locked.
+- Contracts that ended: the page and `settlement` name the segments that are not closed yet.

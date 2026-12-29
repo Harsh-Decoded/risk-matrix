@@ -5,17 +5,19 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use jiff::ToSpan;
 use jiff::civil::{Date, date};
 use kernel::Segment;
-use margin::{DayMargin, Highest};
+use margin::{AtMoments, DayMargin, Highest};
 use positions::{ClientTotal, DayTotal};
 use reference::Calendar;
 use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
-    /// The first closed day since the start of the financial year. No sum has anything from before it.
+    /// The first day that was ever closed. No sum has anything from before it.
     pub since: Option<Date>,
     /// The trading days from the first closed one on, in order.
     pub days: Vec<HistoryDay>,
+    /// The days before the first one shown that are not closed for every segment, in order. They are missing in the sums.
+    pub earlier: Vec<HistoryDay>,
     /// By day and client, of every client who held something or needed a margin.
     pub lines: Vec<HistoryLine>,
 }
@@ -37,6 +39,8 @@ pub struct HistoryLine {
     pub peak: Option<Highest>,
     /// What the client had with the broker. `None` when nobody has entered it.
     pub funds: Option<Decimal>,
+    /// Whether the funds are those of an earlier day, because the day has no list of its own.
+    pub funds_are_old: bool,
     pub short: Short,
     pub short_days: ShortDays,
 }
@@ -65,6 +69,8 @@ pub enum Short {
     By(Decimal),
     /// The margin or the funds are not known.
     Unknown,
+    /// No segment with a position of the client traded, so nobody looked. It is no day of the client.
+    NotLookedAt,
 }
 
 /// The exchanges punish short days harder when there are many in a row or in one month.
@@ -80,12 +86,21 @@ pub struct ShortDays {
 /// What a history is made of. Results reach back to the start of the financial year, margins and funds to `margins_from`.
 pub struct Sources {
     pub calendar: Calendar,
+    /// The first day that was ever closed, also when it lies long before the others.
+    pub since: Option<Date>,
     pub closed: Vec<DayTotal>,
     pub results: Vec<ClientTotal>,
     pub margins: Vec<DayMargin>,
     /// Days on which the margins were kept at every moment.
     pub sampled: BTreeSet<Date>,
-    pub funds: BTreeMap<Date, HashMap<String, Decimal>>,
+    pub funds: BTreeMap<Date, FundsOfDay>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FundsOfDay {
+    pub by_client: HashMap<String, Decimal>,
+    /// Whether the list is that of an earlier day.
+    pub is_old: bool,
 }
 
 /// The first day of the financial year.
@@ -100,9 +115,9 @@ pub fn margins_from(first: Date) -> Date {
 }
 
 pub fn history((first, last): (Date, Date), sources: Sources) -> History {
-    let Sources { calendar, closed, results, margins, sampled, funds } = sources;
+    let Sources { calendar, since, closed, results, margins, sampled, funds } = sources;
     let closed: BTreeMap<Date, Vec<Segment>> = closed.into_iter().map(|c| (c.day, c.segments)).collect();
-    let days = trading_days(&calendar, &closed, (year_of(first).min(margins_from(first)), last));
+    let days = trading_days(&calendar, since, &closed, (year_of(first).min(margins_from(first)), last));
 
     let mut clients: BTreeMap<String, Kept> = BTreeMap::new();
     for result in results {
@@ -115,18 +130,15 @@ pub fn history((first, last): (Date, Date), sources: Sources) -> History {
     for (client, kept) in &clients {
         let mut so_far = SoFar::default();
         for day in &days {
-            let funds = funds.get(&day.day).and_then(|of| of.get(client)).copied();
-            let line = so_far.with(day, client, kept, funds, sampled.contains(&day.day));
+            let line = so_far.with(day, client, kept, funds.get(&day.day), sampled.contains(&day.day));
             lines.extend(line.filter(|_| day.day >= first));
         }
     }
     lines.sort_by_key(|line| line.day);
-    let days = days.into_iter().filter(|d| d.is_counted && d.day >= first);
-    History {
-        since: closed.keys().next().copied(),
-        days: days.map(|d| HistoryDay { day: d.day, missing: d.missing }).collect(),
-        lines,
-    }
+    let counted = days.into_iter().filter(|d| d.is_counted).map(|d| HistoryDay { day: d.day, missing: d.missing });
+    let (days, mut earlier): (Vec<_>, Vec<_>) = counted.partition(|d| d.day >= first);
+    earlier.retain(|d| d.day >= year_of(first) && !d.missing.is_empty());
+    History { since, days, earlier, lines }
 }
 
 struct TradingDay {
@@ -137,20 +149,22 @@ struct TradingDay {
     missing: Vec<Segment>,
 }
 
+/// A closed day counts also when the calendar does not know any more that somebody traded on it, for instance because the
+/// list of special sessions has been replaced since.
 fn trading_days(
     calendar: &Calendar,
+    since: Option<Date>,
     closed: &BTreeMap<Date, Vec<Segment>>,
     (first, last): (Date, Date),
 ) -> Vec<TradingDay> {
-    let since = closed.keys().next();
     let one = |day: Date| {
         let traded: Vec<Segment> = Segment::ALL.into_iter().filter(|s| calendar.closed(*s, day).is_none()).collect();
         let of_day = closed.get(&day);
         let is_missing = |segment: &Segment| of_day.is_none_or(|closed| !closed.contains(segment));
-        (!traded.is_empty()).then(|| TradingDay {
+        (!traded.is_empty() || of_day.is_some()).then(|| TradingDay {
             day,
             is_closed: of_day.is_some(),
-            is_counted: since.is_some_and(|since| day >= *since),
+            is_counted: since.is_some_and(|since| day >= since),
             missing: traded.into_iter().filter(is_missing).collect(),
         })
     };
@@ -199,7 +213,7 @@ impl SoFar {
         day: &TradingDay,
         client: &str,
         kept: &Kept,
-        funds: Option<Decimal>,
+        funds: Option<&FundsOfDay>,
         is_sampled: bool,
     ) -> Option<HistoryLine> {
         let (result, margin) = (kept.results.get(&day.day), kept.margins.get(&day.day));
@@ -207,7 +221,8 @@ impl SoFar {
         let is_complete = !day.is_counted || day.missing.is_empty() && result.is_none_or(|r| r.is_complete);
         self.month.add(day.day.first_of_month(), mtm, is_complete);
         self.year.add(year_of(day.day), mtm, is_complete);
-        let short = short(margin.and_then(|m| m.at_moments), funds, is_sampled);
+        let (are_old, funds) = (funds.is_some_and(|f| f.is_old), funds.and_then(|f| f.by_client.get(client)).copied());
+        let short = short(margin.map_or(AtMoments::Nothing, |m| m.at_moments), funds, is_sampled);
         self.count(day.day.first_of_month(), short);
 
         (result.is_some() || margin.is_some()).then(|| HistoryLine {
@@ -224,6 +239,7 @@ impl SoFar {
             }),
             peak: margin.and_then(|m| m.peak),
             funds,
+            funds_are_old: are_old && funds.is_some(),
             short,
             short_days: self.short,
         })
@@ -241,14 +257,17 @@ impl SoFar {
             }
             Short::No => self.short.in_a_row = 0,
             Short::Unknown => self.short.unknown_in_month += 1,
+            Short::NotLookedAt => {}
         }
     }
 }
 
-/// `highest` is `None` for a client who held nothing that needs a margin at any of the moments.
-fn short(highest: Option<Highest>, funds: Option<Decimal>, is_sampled: bool) -> Short {
-    let nothing = Highest { margin: Decimal::ZERO, is_complete: true };
-    let Highest { margin, is_complete } = highest.unwrap_or(nothing);
+fn short(at_moments: AtMoments, funds: Option<Decimal>, is_sampled: bool) -> Short {
+    let Highest { margin, is_complete } = match at_moments {
+        AtMoments::Needed(highest) => highest,
+        AtMoments::Nothing => Highest { margin: Decimal::ZERO, is_complete: true },
+        AtMoments::NotLookedAt => return Short::NotLookedAt,
+    };
     let is_complete = is_complete && is_sampled;
     // funds below zero are a debt, and cover as little as none
     let over = funds.map(|funds| margin - funds.max(Decimal::ZERO));
@@ -275,8 +294,9 @@ mod tests {
     }
 
     fn margin(day: Date, client: &str, margin: i64) -> DayMargin {
-        let highest = |margin: i64| Some(Highest { margin: Decimal::from(margin), is_complete: true });
-        DayMargin { day, client: client.into(), peak: highest(margin + 10), at_moments: highest(margin) }
+        let highest = |margin: i64| Highest { margin: Decimal::from(margin), is_complete: true };
+        let at_moments = AtMoments::Needed(highest(margin));
+        DayMargin { day, client: client.into(), peak: Some(highest(margin + 10)), at_moments }
     }
 
     /// Every weekday from the first to the last is closed, and its margins were kept. C1 has 100 rupees on each.
@@ -289,12 +309,14 @@ mod tests {
             .collect();
         let closed =
             |day: &Date| DayTotal { day: *day, segments: Segment::ALL.to_vec(), mtm: Decimal::ZERO, is_complete: true };
+        let funds = FundsOfDay { by_client: HashMap::from([("C1".to_string(), dec!(100))]), is_old: false };
         Sources {
+            since: open.first().copied(),
             closed: open.iter().map(closed).collect(),
             results: vec![],
             margins: vec![],
             sampled: open.iter().copied().collect(),
-            funds: open.iter().map(|day| (*day, HashMap::from([("C1".to_string(), dec!(100))]))).collect(),
+            funds: open.iter().map(|day| (*day, funds.clone())).collect(),
             calendar,
         }
     }
@@ -376,7 +398,7 @@ mod tests {
 
     #[test]
     fn r36_a_day_is_short_by_what_the_funds_do_not_cover_at_a_moment() {
-        let highest = |margin, is_complete| Some(Highest { margin, is_complete });
+        let highest = |margin, is_complete| AtMoments::Needed(Highest { margin, is_complete });
         assert_eq!(short(highest(dec!(150), true), Some(dec!(100)), true), Short::By(dec!(50)));
         assert_eq!(
             short(highest(dec!(150), false), Some(dec!(-20)), true),
@@ -384,11 +406,11 @@ mod tests {
             "a debt covers nothing"
         );
         assert_eq!(short(highest(dec!(100), true), Some(dec!(100)), true), Short::No);
-        assert_eq!(short(None, None, true), Short::No, "nothing was held");
+        assert_eq!(short(AtMoments::Nothing, None, true), Short::No, "nothing was held");
         assert_eq!(short(highest(dec!(0), true), None, true), Short::No);
         assert_eq!(short(highest(dec!(90), false), Some(dec!(100)), true), Short::Unknown, "it was more than that");
         assert_eq!(short(highest(dec!(90), true), None, true), Short::Unknown);
-        assert_eq!(short(None, Some(dec!(100)), false), Short::Unknown, "a moment was missed");
+        assert_eq!(short(AtMoments::Nothing, Some(dec!(100)), false), Short::Unknown, "a moment was missed");
         assert_eq!(short(highest(dec!(90), true), Some(dec!(100)), false), Short::Unknown);
         assert_eq!(short(highest(dec!(150), true), Some(dec!(100)), false), Short::By(dec!(50)), "it was so already");
     }
@@ -417,9 +439,68 @@ mod tests {
     }
 
     #[test]
+    fn r35_a_year_whose_first_day_was_never_closed_is_marked() {
+        // closed days of the financial year before are not among those that were read, only the first one ever is known
+        let mut sources = days(date(2027, 4, 2), date(2027, 4, 5));
+        sources.since = Some(MONDAY);
+        sources.results = vec![total(date(2027, 4, 5), "C1", 1)];
+        let history = history((date(2027, 4, 5), date(2027, 4, 5)), sources);
+        let of_line = results(&history.lines[0]);
+        assert_eq!(
+            (of_line.day_is_complete, of_line.month_is_complete, of_line.year_is_complete),
+            (true, false, false)
+        );
+        assert_eq!(history.since, Some(MONDAY));
+        let earlier: Vec<_> = history.earlier.iter().map(|d| (d.day, d.missing.len())).collect();
+        assert_eq!(earlier, [(date(2027, 4, 1), 6)], "it is named, although it is not among the days that are shown");
+    }
+
+    #[test]
+    fn r35_a_closed_day_counts_although_the_calendar_has_forgotten_that_somebody_traded() {
+        let sunday = date(2026, 12, 27);
+        let mut sources = days(MONDAY, MONDAY);
+        sources.since = Some(sunday);
+        sources.closed.push(DayTotal {
+            day: sunday,
+            segments: vec![Segment::NseCash],
+            mtm: dec!(7),
+            is_complete: true,
+        });
+        sources.results = vec![total(sunday, "C1", 7), total(MONDAY, "C1", 1)];
+        let history = history((sunday, MONDAY), sources);
+        assert_eq!(history.lines.iter().map(|l| results(l).month).collect::<Vec<_>>(), [dec!(7), dec!(8)]);
+        assert!(history.days.iter().all(|d| d.missing.is_empty()));
+    }
+
+    #[test]
+    fn r36_funds_of_an_earlier_list_are_marked() {
+        let mut sources = days(MONDAY, TUESDAY);
+        sources.funds.get_mut(&TUESDAY).unwrap().is_old = true;
+        sources.margins = vec![margin(MONDAY, "C1", 120), margin(TUESDAY, "C1", 120), margin(TUESDAY, "C2", 5)];
+        let history = history((MONDAY, TUESDAY), sources);
+        let marks: Vec<_> = history.lines.iter().map(|l| (l.funds, l.funds_are_old)).collect();
+        assert_eq!(marks, [(Some(dec!(100)), false), (Some(dec!(100)), true), (None, false)]);
+        assert_eq!(history.lines[1].short, Short::By(dec!(20)), "the last list stays in use");
+    }
+
+    #[test]
+    fn r37_a_day_on_which_no_segment_of_the_client_traded_ends_no_row_and_counts_nowhere() {
+        let mut sources = days(date(2026, 12, 24), TUESDAY);
+        for day in [date(2026, 12, 24), date(2026, 12, 25), MONDAY, TUESDAY] {
+            sources.margins.push(margin(day, "C1", 101));
+        }
+        // the others had a holiday, and only MCX traded
+        sources.margins[2].at_moments = AtMoments::NotLookedAt;
+        let history = history((date(2026, 12, 24), TUESDAY), sources);
+        let counts: Vec<_> = history.lines.iter().map(|l| (l.short_days.in_a_row, l.short_days.in_month)).collect();
+        assert_eq!(counts, [(1, 1), (2, 2), (2, 2), (3, 3)]);
+        assert_eq!((history.lines[2].short, history.lines[2].short_days.unknown_in_month), (Short::NotLookedAt, 17));
+    }
+
+    #[test]
     fn a_history_without_a_closed_day_has_margins_only() {
         let mut sources = days(MONDAY, TUESDAY);
-        sources.closed.clear();
+        (sources.closed, sources.since) = (vec![], None);
         sources.margins.push(margin(TUESDAY, "C1", 120));
         let history = history((MONDAY, TUESDAY), sources);
         assert_eq!((history.since, history.days.len(), history.lines.len()), (None, 0, 1));

@@ -21,9 +21,11 @@ const SETTLES_IN: SignedDuration = SignedDuration::from_secs(5);
 const LINE_ENDS_IN: SignedDuration = SignedDuration::from_secs(10);
 
 #[derive(Debug, thiserror::Error)]
-enum Problem {
+pub(super) enum Problem {
     #[error("the database does not take the trades: {0}")]
     Database(#[from] StoreError),
+    #[error("the contracts of the day cannot be read: {0}")]
+    Contracts(String),
     #[error("{name} {}", words(.error))]
     File { name: String, error: io::Error },
     /// A file without a date in its name, before the first trade of the day.
@@ -35,7 +37,7 @@ impl Problem {
     /// Nobody can expect the file of a day before its segment opens.
     fn is_not_there(&self) -> bool {
         match self {
-            Self::Database(_) => false,
+            Self::Database(_) | Self::Contracts(_) => false,
             Self::File { error, .. } => error.kind() == io::ErrorKind::NotFound,
             Self::Old { .. } => true,
         }
@@ -65,7 +67,7 @@ pub struct Step {
 }
 
 pub struct Follower {
-    source: Arc<Source>,
+    pub(super) source: Arc<Source>,
     settings: String,
     shares: PathBuf,
     db: PgPool,
@@ -74,15 +76,15 @@ pub struct Follower {
     told: Option<(Date, Option<String>)>,
 }
 
-/// The file of the day that is read now.
-struct Reading {
+/// How far the file of a day is read.
+pub(super) struct Reading {
     day: Date,
-    file_name: String,
+    pub(super) file_name: String,
     /// `None` until something of it is saved.
-    stored: Option<StoredFile>,
-    counts: Counts,
+    pub(super) stored: Option<StoredFile>,
+    pub(super) counts: Counts,
     /// The version of the loaded day with which the waiting lines were tried.
-    tried_with: Option<i64>,
+    pub(super) tried_with: Option<i64>,
     unfinished_since: Option<Timestamp>,
     /// The size of a file that is written again, and since when it has it.
     settling: Option<(u64, Timestamp)>,
@@ -140,13 +142,21 @@ impl Follower {
             return None;
         }
         let problem = news.as_ref().and_then(|(_, problem)| problem.as_deref());
-        match database::note_source(&self.db, &self.source.name, self.source.segment, day, problem).await {
+        match self.note(day, problem).await {
             Ok(()) => {
                 self.told = news;
                 None
             }
-            Err(e) => Some(self.says(State::Warning, self.with_counts(Problem::from(e).to_string()))),
+            Err(e) => Some(self.says(State::Warning, self.with_counts(e.to_string()))),
         }
+    }
+
+    pub(super) async fn note(&self, day: Date, problem: Option<&str>) -> Result<(), Problem> {
+        Ok(database::note_source(&self.db, &self.source.name, self.source.segment, day, problem).await?)
+    }
+
+    pub(super) fn path_of(&self, reading: &Reading) -> PathBuf {
+        self.shares.join(&reading.file_name)
     }
 
     fn says(&self, state: State, detail: String) -> Step {
@@ -170,7 +180,7 @@ impl Follower {
         result
     }
 
-    async fn open(&self, day: Date) -> Result<Reading, Problem> {
+    pub(super) async fn open(&self, day: Date) -> Result<Reading, Problem> {
         let file_name = self.source.file_of(day);
         let stored = database::find_file(&self.db, day, &file_name).await?;
         let counts = match &stored {
@@ -180,10 +190,10 @@ impl Follower {
         Ok(Reading { day, file_name, stored, counts, tried_with: None, unfinished_since: None, settling: None })
     }
 
-    async fn read_on(&self, r: &mut Reading, finder: &Arc<Finder>, now: Timestamp) -> Result<Step, Problem> {
+    pub(super) async fn read_on(&self, r: &mut Reading, finder: &Arc<Finder>, now: Timestamp) -> Result<Step, Problem> {
         self.try_waiting_lines(r, finder).await?;
         let failed = |error| Problem::File { name: r.file_name.clone(), error };
-        let path = self.shares.join(&r.file_name);
+        let path = self.path_of(r);
         let has_other_settings = r.stored.as_ref().is_some_and(|s| s.settings != self.settings);
         if has_other_settings {
             return self.read_again(r, finder).await;
@@ -227,7 +237,7 @@ impl Follower {
     }
 
     async fn read_again(&self, r: &mut Reading, finder: &Arc<Finder>) -> Result<Step, Problem> {
-        let path = self.shares.join(&r.file_name);
+        let path = self.path_of(r);
         let (source, with, day) = (Arc::clone(&self.source), Arc::clone(finder), r.day);
         let read = file::on_a_thread(move || {
             let part: Part = file::from_the_start(&path)?;

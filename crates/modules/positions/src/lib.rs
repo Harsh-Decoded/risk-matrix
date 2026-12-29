@@ -15,7 +15,7 @@ pub use adapters::database::{
 };
 pub use application::closing::{Closing, Due, close_segment, is_due};
 pub use application::keeper::{Keeper, Positions};
-pub use application::morning::{Before, before, compare_opening, expected_opening, settlements};
+pub use application::morning::{Before, Settled, before, compare_opening, expected_opening, settlements};
 pub use domain::book::{Book, ClientBook, Holding};
 pub use domain::broker_file::{BrokerLine, Layout};
 pub use domain::closing::{ClosedClient, ClosedPosition, ClosedSegment, Gains, close};

@@ -45,7 +45,7 @@ async fn load(pool: &PgPool, day: Date, share: ContractLine, others: &[ContractL
     let mut tx = pool.begin().await.unwrap();
     store_contracts(&mut tx, NseCash, day, &[share]).await.unwrap();
     store_contracts(&mut tx, NseFo, day, others).await.unwrap();
-    let found = store_contract_changes(&mut tx, NseFo, day).await.unwrap();
+    let found = store_contract_changes(&mut tx, NseFo, day).await.unwrap().shares;
     finish_day(&mut tx, day, &[(NseCash, DayState::Ready), (NseFo, DayState::Ready)]).await.unwrap();
     tx.commit().await.unwrap();
     found
@@ -175,4 +175,30 @@ async fn a_right_lowers_the_close_of_a_share_and_a_dividend_does_not(pool: PgPoo
     let mut db = pool.acquire().await.unwrap();
     assert_eq!(company_actions_reach(&mut db).await.unwrap(), Some(TUESDAY));
     assert_eq!(company_actions(&mut db, MONDAY, TUESDAY).await.unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r22_an_action_belongs_to_the_share_and_not_to_a_bond_with_its_symbol(pool: PgPool) {
+    let acme = share("ACME", "INE000A01011");
+    let mut bond = share("ACME", "INE000A07011");
+    bond.identity = Identity::Cash { symbol: "ACME".into(), series: Some("N5".into()) };
+    bond.terms.token = 8;
+    let mut db = pool.acquire().await.unwrap();
+    store_contracts(&mut db, NseCash, MONDAY, std::slice::from_ref(&acme)).await.unwrap();
+    close(&pool, NseCash, MONDAY, &[(&acme, dec!(500))]).await;
+    store_contracts(&mut db, NseCash, TUESDAY, &[acme.clone(), bond]).await.unwrap();
+    finish_day(&mut db, TUESDAY, &[(NseCash, DayState::Ready)]).await.unwrap();
+    list(&pool, TUESDAY, "Bonus 1:4").await;
+    assert_eq!(closing(&snapshot(&pool, TUESDAY).await, NseCash, &acme).unwrap().0, dec!(400));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r23_a_dividend_that_leaves_every_old_strike_in_the_file_is_named(pool: PgPool) {
+    let acme = share("ACME", "INE000A01011");
+    list(&pool, TUESDAY, "Dividend - Rs 10 Per Share").await;
+    load(&pool, MONDAY, acme.clone(), &on_share("ACME", 100, 50, steps(100, 200, 10))).await;
+    let found = load(&pool, TUESDAY, acme, &on_share("ACME", 100, 50, steps(90, 200, 10))).await;
+    assert_eq!((found.len(), found[0].symbol.as_str(), &found[0].changes), (1, "ACME", &None));
 }

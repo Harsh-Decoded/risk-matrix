@@ -246,6 +246,7 @@ mod tests {
     use crate::domain::made_up;
     use crate::domain::made_up::{JAN, MONDAY};
     use crate::domain::peak::PeakOf;
+    use crate::domain::sample::SampleKind;
 
     /// One future and one share on a made-up day. The future needs 135 rupees a unit, the share a fifth of its price.
     struct Desk {
@@ -388,6 +389,21 @@ mod tests {
         let evening = ist::at(MONDAY, 23, 0);
         let missed = format!("{} of {count} moments of the day were missed", count - 1);
         assert!(keeper.check(evening).detail.ends_with(&missed), "{}", keeper.check(evening).detail);
+    }
+
+    #[test]
+    fn r13_a_sample_in_the_evening_has_the_margins_of_the_segments_that_are_closed_too() {
+        let desk = Desk::new();
+        let mut keeper = desk.keeper();
+        let day = Arc::clone(keeper.needs_plan().unwrap());
+        let samples = planned_samples(&day, &[], || 0);
+        let of_futures = *samples.iter().rfind(|s| s.kind == SampleKind::Close).unwrap();
+        keeper.use_plan(&day, samples);
+        let book = Book::from_holdings(1, [("C1", vec![holding(desk.future, 100, 0), holding(desk.share, 1, 0)])]);
+        keeper.calculate(&book, &desk.market(Some(dec!(1000))), of_futures.at);
+        let due = keeper.due(of_futures.at);
+        let kept: Vec<_> = due[0].1.iter().map(|m| (m.of, m.was_open)).collect();
+        assert_eq!(kept, [(PeakOf::Segment(Segment::NseCash), false), (PeakOf::Segment(Segment::NseFo), true)]);
     }
 
     #[test]

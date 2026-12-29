@@ -23,7 +23,9 @@ const line = (more: Partial<HistoryLine> = {}): HistoryLine => ({
   results,
   peak: { margin: '100', is_complete: true },
   funds: '100',
+  funds_are_old: false,
   not_covered: '0',
+  nobody_looked: false,
   short_in_a_row: 0,
   short_in_month: 0,
   unknown_in_month: 0,
@@ -44,4 +46,6 @@ it('says what a day of a client is without', () => {
   expect(doubtsOf(partly({ year_is_complete: false }), day(1))).toBe('An earlier month is not complete')
   expect(doubtsOf(line({ peak: { margin: '100', is_complete: false }, funds: null, not_covered: null }), day(1))).toBe('The peak was higher, because something was missing. Nobody entered the funds')
   expect(doubtsOf(line({ not_covered: null }), day(1))).toBe('A margin of the day is not known')
+  expect(doubtsOf(line({ funds_are_old: true }), day(1))).toBe('The funds are those of an earlier day')
+  expect(doubtsOf(line({ not_covered: null, nobody_looked: true }), day(1))).toBe('No segment with a position of the client traded, so the day does not count')
 })

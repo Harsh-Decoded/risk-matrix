@@ -13,8 +13,9 @@ use crate::adapters::{lock, runs};
 use crate::application::load::LoadError;
 use crate::domain::run::{Job, Run, RunResult};
 
-/// A correction reaches a closed day for this many trading days. Looking for one reads all its closing prices.
-const DAYS_BACK: usize = 3;
+/// A closed day is looked at once more on this many trading days after it. That is one more than the files of a day are
+/// looked at, because they have the closing prices of the day before it.
+const DAYS_BACK: usize = 4;
 /// A day that was never closed is tried and named for a month, because its result is missing in that of the month.
 const OPEN_DAYS_BACK: usize = 20;
 
@@ -26,7 +27,7 @@ pub struct SegmentClosing {
 }
 
 /// Closes what has ended and has its closing prices, and closes again what has changed since. `today` is the last day
-/// that is looked at. Days that were never loaded are not in the result.
+/// that is looked at.
 pub async fn close_days(db: &mut PgConnection, today: Date) -> Result<Vec<SegmentClosing>, LoadError> {
     if !lock::take(db).await? {
         return Err(LoadError::Busy);
@@ -39,26 +40,34 @@ pub async fn close_days(db: &mut PgConnection, today: Date) -> Result<Vec<Segmen
 async fn close(db: &mut PgConnection, today: Date) -> Result<Vec<SegmentClosing>, sqlx::Error> {
     let started = Timestamp::now();
     let calendar = reference::calendar(db).await?;
+    let data = reference::data_version(db).await?;
     let mut all = Vec::new();
     for segment in Segment::ALL {
         let last = calendar.closed(segment, today).is_none().then_some(today);
         let before = std::iter::successors(Some(calendar.previous_trading_day(segment, today)), |day| {
             Some(calendar.previous_trading_day(segment, *day))
         });
-        let days = last.into_iter().chain(before).take(OPEN_DAYS_BACK).enumerate();
-        all.extend(days.map(|(back, day)| (day, segment, back >= DAYS_BACK)));
+        let days = last.map(|day| (0, day)).into_iter().chain((1..=OPEN_DAYS_BACK).zip(before));
+        all.extend(days.map(|(back, day)| (day, segment, back > DAYS_BACK)));
     }
     // an earlier day first, and the segments of one day together because they share what is read for it
     all.sort_by_key(|(day, ..)| *day);
+    let first = all.first().map_or(today, |(day, ..)| *day);
+    let loaded = reference::days_with_contracts(db, (first, today)).await?;
     let mut out = Vec::new();
     let mut snapshot = None;
     for (day, segment, is_old) in all {
-        if !reference::has_contracts(db, segment, day).await?
-            || (is_old && positions::closed_segments(db, day).await?.contains(&segment))
-        {
+        if !loaded.contains(&(segment, day)) {
+            // before its first day a segment is not used, and today can still be loaded
+            if day < today && loaded.iter().any(|(of, loaded)| *of == segment && *loaded < day) {
+                out.push(SegmentClosing { day, segment, closing: Closing::NeverLoaded });
+            }
             continue;
         }
-        let closing = match positions::is_due(db, day, segment).await? {
+        if is_old && positions::closed_segments(db, day).await?.contains(&segment) {
+            continue;
+        }
+        let closing = match positions::is_due(db, day, segment, data).await? {
             Err(closing) => closing,
             Ok(due) => {
                 let of_day = match snapshot.take() {
