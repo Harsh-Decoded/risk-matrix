@@ -184,8 +184,11 @@ grep -Eq "C1 +breach +NSE F&O NIFTY 29 Dec 2026 future: 35 bought, limit 30" <<<
 
 step "a stock that the desk bans is watched"
 printf 'symbol\nNIFTY\n' > "$work/shares/day-files/own-bans.csv"
+printf 'client,broker_account,index,net_crore,gross_crore,end_of_day_net_crore,%s\nC8,,,100,,,\n' \
+    end_of_day_gross_crore > "$work/shares/day-files/index-limits.csv"
 refuses "Stocks banned by the desk .*loaded" compose exec -T intake app load-day 2026-12-24
 expect web core "warning +Banned stocks +1 banned, 0 near a ban; no list of the exchange is loaded"
+expect web core "warning +Own limits for index options +.*first client C8"
 alerts=$(compose exec -T web app alerts)
 grep -Eq "C1 +warning +NIFTY is banned by the desk: 35 bought in futures, up to 65 allowed" <<<"$alerts" ||
     { echo "no ban of C1 in: $alerts"; exit 1; }

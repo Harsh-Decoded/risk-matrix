@@ -72,6 +72,38 @@ a position in its futures and options. These files go into the folder of the day
 - **The deltas come from the SPAN file that NSE makes at 14:00**, `nsccl.20261229.i04.spn`. Load it on every day on which a
   stock is banned, at the latest before the next day begins. Without it options of that day cannot be judged.
 
+## Index options
+
+The exchanges limit what one tax number may hold in the options of one index. Everything is counted in futures, an option at
+its delta, times the value of the index:
+
+| | Net | Bought side, sold side |
+|---|---|---|
+| At any moment of the day | ₹5,000 crore | ₹10,000 crore each |
+| At the end of the day | ₹1,500 crore | ₹10,000 crore each |
+
+Calls bought and puts sold are the long side, calls sold and puts bought the short side. Net is the difference.
+
+- From 80 % of a limit there is a warning.
+- The exchanges look at moments that nobody knows before, and again 15 minutes later. Over a limit there is a warning that
+  says by when the position has to be back. After that it is a breach.
+- **From 14:45 there is no second look**, so a position over a limit is a breach at once.
+- From 14:45 there is also a warning when more is held than may be left at the end of the day. From 16:00 it is a breach.
+- A breach on a day on which options of the index expire costs a deposit. The alert says so.
+- Clients of one broker account count as one. Options that have ended no longer count.
+- Cash and shares that cover a position are not counted, although the exchanges allow a larger position with them.
+
+`fovolt_28122026.csv` has the volatilities that the exchanges count with. It is on NSE's page of daily reports for
+derivatives and goes into the folder of the next day. Without it our own deltas count, and the alerts say so.
+
+`shares/day-files/index-limits.csv` sets lower limits than those of the exchanges, in crores of rupees. Template:
+`docs/templates/index-limits.csv`.
+
+- A line is for a `client`, for a `broker_account` whose clients count as one, or with neither for everyone, and for one
+  `index` or with an empty field for all of them.
+- For each figure the closest line that sets it counts. A line for one index comes before a line for all.
+- The list always takes the place of the whole earlier one. A limit above that of the exchanges refuses the list.
+
 ## Alerts
 
 - There is one alert while something holds. When it gets worse, the same alert becomes a breach.
@@ -91,4 +123,8 @@ a position in its futures and options. These files go into the folder of the day
 | `Ban period … cannot be judged` | The SPAN files of the day before were not loaded. Put them into the folder of the day and load it again. |
 | `Checks of banned stocks` | A line has no contract yet, or an option has no delta, neither in a file nor from its price. |
 | `Delta open interest` | Somebody has a limit on it, and the file is missing or old. |
+| `Index options … our own deltas count` | The file with the volatilities is missing, or it does not have this index. |
+| `Index options … the volatility of … is in use` | The day has no `fovolt` file yet. |
+| `Own limits for index options` | A line is for a code or an index that nobody knows, or for a client whose options count for a broker account. |
+| `Checks of index options` | The index has no value yet, or an option has no delta. Open alerts stay until it is there. |
 | `Alerts to store` | The database is away. The alerts are found and written when it is back. |

@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (limits)   TASKS: P-5.4
+DONE: load-day takes the clearing corporation's volatilities and the desk's index-limits.csv. Core counts what everybody holds
+  in the options of each index with the exchanges' formula, warns from 80 % of a limit, and names a likely breach after 15
+  minutes or from 14:45, and at the end of the day. Looking at 50 000 of them takes 10 milliseconds.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-5.5, the desk's own rules and the smaller checks.
+BLOCKERS / WAITING ON: Q-50 for messages by e-mail.
+DECISIONS MADE: 0052.
+NOTES: Standing.index_options has every holder with the use of each limit. limits::save_index_limits, remove_index_limits and
+  read_index_limits are for the pages; a change counts at the next look.
+
 DATE: 2026-12-28   AGENT/PERSON: agent (limits)   TASKS: P-5.3
 DONE: load-day takes the exchange's ban list, own-bans.csv, the market's open interest and the clearing corporation's delta
   open interest. Core warns who holds a banned stock, finds who holds more than the base, and judges the day before in the

@@ -48,3 +48,8 @@ K-51 | A client who broke the ban rule on the last day of a contract has a base 
       the client goes back it is right again | agent
 K-52 | The columns of the files on delta open interest are not published. They are read by their places | a file in another
       form is refused, or shows wrong figures | check the first real file by hand | agent, P-5.7
+K-53 | Index options: the lending rate in the exchanges' formula is a constant (6 %), the 15 minutes to cure a position start
+      again when core starts again, and cash or shares that cover a position are not counted | a delta can be off by less
+      than 1 %; a likely breach can be named up to 15 minutes late after a restart; a covered position can have an alert
+      that the exchange would not raise | read the alert's own times; change INTEREST when the rate moves by more than a
+      point | agent
