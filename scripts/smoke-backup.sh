@@ -466,9 +466,7 @@ step "a moment that nobody copied is not answered with an older state"
 made=$(sql "$(runs backup)")
 start backup
 expect $((made + 1)) "$(runs backup)"
-# the last change that is copied, and no later one from which the database could tell its time a second time
 sql "CREATE TABLE public.since (n int)"
-sql "CHECKPOINT"
 sql "SELECT pg_switch_wal()" >/dev/null
 expect t "SELECT restart_lsn >= pg_current_wal_lsn() FROM pg_replication_slots"
 compose stop backup >/dev/null 2>&1
@@ -493,6 +491,17 @@ if text=$(compose run --rm restore "$moment" 2>&1); then echo "should have faile
 restore restore "$(offered "$text" | head -1)"
 start db
 expect "before_it,last,more,since" "$TABLES"
+# After many changes, only the first of two tries says when the last of them was made.
+docker run --rm -i -v "$work/scripts:/scripts:ro" --entrypoint bash postgres:18.7-trixie <<'E2' || { echo "the time of the last change is lost"; exit 1; }
+. /scripts/common.sh
+scratch=/tmp
+postgres() { echo "$says"; }
+says="LOG:  last completed transaction was at log time 2026-12-29 14:30:00+05:30"
+replay changes "2026-12-29 15:00"
+says="LOG:  redo is not required"
+replay changes ""
+[ "$(last_change)" = "2026-12-29 14:30:00+05:30" ]
+E2
 # the same when the server was lost before the first copy of a series was ready
 compose stop >/dev/null 2>&1
 in_backups 'last=$(ls -d 20* | tail -1); new=$(date -d "1 day" +%F_%H%M%S); mkdir -p $new/changes; cp $last/database $new'
