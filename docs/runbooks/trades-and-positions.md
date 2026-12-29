@@ -82,9 +82,12 @@ docker compose exec core app settlement 2026-12-29
 | Commodity option in the money | The next future of the commodity, at the strike |
 | Any other option | Nothing |
 
-`not known` says what is missing. The command then ends with an error, so that a script notices it.
+`not known` says what is missing. The command then ends with an error, so that a script notices it. The page Day load shows
+the same in its part "Contracts that ended".
 
 ### The broker's file against our own count
+
+The page Day load shows this in its part "Opening positions", and there a day can also be opened without the file.
 
 From the closed day before, less what ended and with what was delivered, follows what the broker's file should say. The
 line `Opening positions` of intake says every morning whether it does, and this lists the differences:

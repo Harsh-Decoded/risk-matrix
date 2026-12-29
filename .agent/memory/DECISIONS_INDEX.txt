@@ -40,6 +40,7 @@ NO. | DATE | TITLE | STATUS
 0066 | 2026-12-29 | Margins, peaks, delivery and the margin of one lot on the pages | accepted
 0067 | 2026-12-29 | The load of a day and the special trading sessions on the pages | accepted
 0068 | 2026-12-29 | Overview, underlying view, market watch and messages about alerts | accepted
+0069 | 2026-12-29 | The broker's opening file and contracts that ended on the page Day load | accepted
 0070 | 2026-12-29 | The choices of phase 7, the day cycle | accepted
 0071 | 2026-12-29 | How the database is copied and restored | accepted
 0072 | 2026-12-29 | What becomes of contracts that end, and how the broker's opening file is compared | accepted
