@@ -66,7 +66,8 @@ A backup container follows with phase 7.
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, limits, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-notices and reports have no code yet. A module gets its crate, `crates/modules/<module>`, when its phase starts.
+notices and reports have no code yet. notices waits until messages leave the system (decision 0054). A module gets its
+crate, `crates/modules/<module>`, when its phase starts.
 
 Inside a module, a folder exists only when it has content:
 

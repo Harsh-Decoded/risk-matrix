@@ -1,5 +1,13 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (limits)   TASKS: P-5.6
+DONE: The owner chose to have no e-mail for now, so P-5.6 is dropped and the module notices stays without code.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-5.7, as soon as there is one real day of files.
+BLOCKERS / WAITING ON: Q-30 and Q-40 for a real day.
+DECISIONS MADE: 0054.
+NOTES: limits needs nothing from the owner but the files.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.5
 DONE: The pages Alerts and Risk control with limits, their use and ad hoc funds, and the requests behind them. A change names
   what the person saw, and the second of two people is told what is there now. Tried in a browser with the keyboard, also

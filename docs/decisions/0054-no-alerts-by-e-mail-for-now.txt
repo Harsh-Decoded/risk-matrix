@@ -1,0 +1,20 @@
+DECISION 0054: No alerts by e-mail for now
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the owner
+
+DECISION:
+Alerts are shown on the pages, on the status page, in the log and by the command app alerts. No messages leave the system.
+
+OPTIONS CONSIDERED:
+E-mail with the library lettre; no e-mail.
+
+WHY:
+The owner chose it. It also saves an outside library and the password of a mail server.
+
+CONSEQUENCES:
+Somebody who does not look at the pages does not hear of a breach. The module notices stays without code. Failed loads,
+missing files and failed backups are lines on the status page.
+
+REVISIT WHEN:
+The desk wants to hear of alerts away from the screen.
