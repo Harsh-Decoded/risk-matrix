@@ -10,6 +10,7 @@ mod clients;
 #[cfg(test)]
 mod contract;
 mod contracts;
+mod day_load;
 mod entered;
 mod export;
 mod funds;
@@ -22,6 +23,7 @@ mod order_systems;
 mod rules;
 mod saved;
 mod session;
+mod special_sessions;
 mod trades;
 mod underlyings;
 mod users;
@@ -79,6 +81,7 @@ pub fn all(shared: Arc<Shared>) -> Requests {
     const USERS: crate::router::Needs = One(&[Right::ManageUsers]);
     const SEE_LIMITS: crate::router::Needs = One(&[Right::SeeAllClients]);
     const SET_LIMITS: crate::router::Needs = One(&[Right::SetLimits]);
+    const LOAD_DAYS: crate::router::Needs = One(&[Right::LoadDays]);
     const MANAGE_CLIENTS: crate::router::Needs = One(&[Right::ManageClients]);
     Requests::new(shared)
         .post("/api/session", Nothing, session::sign_in)
@@ -120,6 +123,11 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .get("/api/lot-margins", One(&[Right::SeeOwnPositions]), margins::per_lot)
         .get("/api/kept-margins", One(&[Right::SeeOwnPositions]), margins::kept)
         .get("/api/calendar", One(&[Right::SeeOwnPositions]), calendar::holidays)
+        .get("/api/special-sessions", One(&[Right::SeeOwnPositions]), special_sessions::list)
+        .put("/api/special-sessions", LOAD_DAYS, special_sessions::change)
+        .get("/api/day-load", One(&[Right::SeeAllClients]), day_load::day)
+        .post("/api/day-load", LOAD_DAYS, day_load::load)
+        .get("/api/runs", One(&[Right::SeeAllClients]), day_load::runs)
         .get("/api/audit", One(&[Right::SeeAudit]), audit::entries)
         .get("/api/audit/choices", One(&[Right::SeeAudit]), audit::choices)
         .get("/api/preferences", SignedIn, saved::preferences)

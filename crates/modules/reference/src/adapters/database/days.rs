@@ -10,6 +10,7 @@ use super::codes::{self, Code};
 use super::contracts::undo_day;
 use super::{StoreError, to_date, unexpected};
 use crate::domain::calendar::{Calendar, Closure, Holiday, SpecialSession};
+use crate::domain::entered_sessions::{SessionChange, SessionLine, judge};
 use crate::domain::snapshot::DayState;
 
 /// Replaces everything known about the years and segments in the list.
@@ -105,6 +106,26 @@ pub async fn remove_special_session(db: &mut PgConnection, segment: Segment, dat
             .execute(db)
             .await?;
     Ok(removed.rows_affected() > 0)
+}
+
+/// Puts one line of the desk in the place of another. Without `was` it is new, without `now` it goes away.
+pub async fn change_special_sessions(
+    db: &mut PgConnection,
+    was: Option<&SessionLine>,
+    now: Option<&SessionLine>,
+) -> Result<SessionChange, sqlx::Error> {
+    // two people who change sessions at the same time come one after the other
+    sqlx::query("LOCK TABLE reference.special_session IN SHARE ROW EXCLUSIVE MODE").execute(&mut *db).await?;
+    let change = judge(&special_sessions(db).await?, was, now);
+    if change == SessionChange::Done {
+        for gone in was.into_iter().flat_map(SessionLine::sessions) {
+            remove_special_session(db, gone.segment, gone.date).await?;
+        }
+        for new in now.into_iter().flat_map(SessionLine::sessions) {
+            save_special_session(db, &new).await?;
+        }
+    }
+    Ok(change)
 }
 
 /// The segment does not trade on `date`. What was loaded for it before anyone knew is taken back.

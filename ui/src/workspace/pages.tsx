@@ -9,6 +9,7 @@ import {
   CalendarDaysIcon,
   ContactRoundIcon,
   FileClockIcon,
+  FolderInputIcon,
   GaugeIcon,
   LandmarkIcon,
   LayersIcon,
@@ -136,6 +137,15 @@ export const PAGES: readonly Page[] = [
     rights: ['positions.read.own'],
     keywords: 'holidays closed trading days sessions',
     component: lazy(() => import('@/pages/calendar/CalendarPage').then((m) => ({ default: m.CalendarPage }))),
+  },
+  {
+    path: '/day-load',
+    label: 'Day load',
+    group: 'market',
+    icon: FolderInputIcon,
+    rights: ['positions.read.all'],
+    keywords: 'files bod eod begin end of day missing refused contracts closing prices bhavcopy runs load now',
+    component: lazy(() => import('@/pages/day-load/DayLoadPage').then((m) => ({ default: m.DayLoadPage }))),
   },
   {
     path: '/clients',

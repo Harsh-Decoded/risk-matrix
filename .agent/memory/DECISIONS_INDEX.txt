@@ -38,6 +38,7 @@ NO. | DATE | TITLE | STATUS
 0064 | 2026-12-29 | Clients, contracts and the market calendar on the pages | accepted
 0065 | 2026-12-29 | Ban period, index options and the desk's own rules on the pages | accepted
 0066 | 2026-12-29 | Margins, peaks, delivery and the margin of one lot on the pages | accepted
+0067 | 2026-12-29 | The load of a day and the special trading sessions on the pages | accepted
 0070 | 2026-12-29 | The choices of phase 7, the day cycle | accepted
 0071 | 2026-12-29 | How the database is copied and restored | accepted
 0072 | 2026-12-29 | What becomes of contracts that end, and how the broker's opening file is compared | accepted

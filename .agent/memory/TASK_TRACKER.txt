@@ -66,7 +66,7 @@ P-6.3 | Folder ui: frame, sign-in, users, audit log, health | done | agent | 202
 P-6.4 | Live updates: portfolio, all positions, one client | done | agent | 2026-12-28 | 2026-12-29 | crates/web/src/live, ui/src/pages
 P-6.5 | Risk control and alerts | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{alerts,risk}
 P-6.6 | Trades and order systems | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/trades
-P-6.7 | Clients, contracts, market calendar, day load | in progress | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{clients,contracts,calendar}
+P-6.7 | Clients, contracts, market calendar, day load | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{clients,contracts,calendar,day-load}
 P-6.8 | Ban period, index position limits, own rules | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{bans,index-options,risk}
 P-6.9 | Margins, margin report, peak margin, delivery, concentration | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{margins,contracts}
 P-6.10 | Underlying view, market watch, notifications, dashboard | todo | agent | 2026-12-28 | 2026-12-28 | -

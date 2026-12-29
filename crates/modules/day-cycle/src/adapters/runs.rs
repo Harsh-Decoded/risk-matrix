@@ -114,6 +114,16 @@ pub async fn standing(db: &mut PgConnection, day: Date) -> Result<Option<Standin
     Ok(Some(Standing { report, since: time(since)? }))
 }
 
+/// The days that something was loaded for, the newest first.
+pub async fn reported_days(db: &mut PgConnection, most: i64) -> Result<Vec<Date>, sqlx::Error> {
+    let days: Vec<String> =
+        sqlx::query_scalar("SELECT trading_day::text FROM day_cycle.day_report ORDER BY trading_day DESC LIMIT $1")
+            .bind(most)
+            .fetch_all(db)
+            .await?;
+    days.iter().map(|day| date(day)).collect()
+}
+
 pub async fn keep_report(db: &mut PgConnection, report: &Report) -> Result<(), sqlx::Error> {
     let text = serde_json::to_string(report).map_err(|e| sqlx::Error::Encode(e.into()))?;
     sqlx::query(

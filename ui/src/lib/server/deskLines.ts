@@ -6,7 +6,7 @@ import { isOvertaken, useChange } from './change'
 import type { DeskLine, DeskLines } from './types'
 
 /** Where each kind of lines is read and changed. */
-export type LinesPath = '/api/limits' | '/api/index-limits' | '/api/rules'
+export type LinesPath = '/api/limits' | '/api/index-limits' | '/api/rules' | '/api/special-sessions'
 
 export const useDeskLines = (path: LinesPath) => useQuery({ queryKey: [path], queryFn: () => api<DeskLines>(path) })
 

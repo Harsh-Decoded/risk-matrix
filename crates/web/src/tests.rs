@@ -794,6 +794,75 @@ async fn everybody_can_look_up_contracts_and_holidays(db: PgPool) {
     assert_eq!(trader.get("/api/calendar").await.json()["holidays"], holidays);
 }
 
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn the_desk_sees_how_a_day_stands_and_asks_for_it_to_be_loaded(db: PgPool) {
+    let office = Office::new(db.clone()).await;
+    let desk = office.with_role(Role::Operations).await;
+    let nothing = desk.get("/api/day-load").await.json();
+    let day = nothing["day"].clone();
+    assert_eq!(
+        (&nothing["can_load"], &nothing["standing"], &nothing["request"]),
+        (&true.into(), &Value::Null, &Value::Null)
+    );
+    assert!(nothing["days"].as_array().unwrap().contains(&day), "it can be picked before anything is there: {nothing}");
+
+    let report = json!({ "day": "2026-12-01", "unused": [], "warnings": [],
+        "segments": [{ "segment": "MCX", "state": "NotReady", "notes": ["its contracts are missing"] }],
+        "files": [{ "what": "Funds", "file_name": "funds.csv", "outcome": "Refused", "notes": ["too short"] }] });
+    sqlx::query("INSERT INTO day_cycle.day_report (trading_day, report) VALUES ('2026-12-01', $1::text::jsonb)")
+        .bind(report.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    let old = desk.get("/api/day-load?day=2026-12-01").await.json();
+    assert_eq!(old["standing"]["missing"], json!(["MCX: its contracts are missing", "Funds refused: too short"]));
+    assert_eq!((&old["standing"]["files"][0]["outcome"], &old["can_load"]), (&"refused".into(), &false.into()));
+
+    let ask = async |day: &Value, is_doubtful: bool| {
+        desk.ask(Method::POST, "/api/day-load", Some(json!({ "day": day, "is_doubtful": is_doubtful }))).await
+    };
+    assert_eq!(ask(&"2026-12-01".into(), false).await.code(), "unusable", "an earlier day stays as it is");
+    assert_eq!(ask(&day, false).await.status, StatusCode::OK);
+    assert_eq!(ask(&day, true).await.status, StatusCode::OK);
+    let asked = desk.get("/api/day-load").await.json()["request"].clone();
+    assert_eq!(
+        (&asked["is_doubtful"], &asked["started_at"], &asked["answer"]),
+        (&true.into(), &Value::Null, &Value::Null)
+    );
+    let audit = office.signed_in("boss").await.get("/api/audit?action=days.").await.json();
+    assert_eq!(audit["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(desk.get("/api/runs").await.json(), json!({ "runs": [] }));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_special_session_is_one_line_for_its_segments_and_changes_as_it_was_seen(db: PgPool) {
+    let office = Office::new(db.clone()).await;
+    let desk = office.with_role(Role::Operations).await;
+    let change = async |was: &Value, now: &Value| {
+        desk.ask(Method::PUT, "/api/special-sessions", Some(json!({ "was": was, "now": now }))).await
+    };
+    let line = |segments: &str, close: &str| json!({ "date": "2999-11-08", "segments": segments, "open": "18:00", "close": close, "occasion": "Diwali" });
+    let (first, later) = (line("NSECM NSEFO", "19:00"), line("NSECM NSEFO MCX", "19:30"));
+    assert_eq!(change(&Value::Null, &first).await.status, StatusCode::OK);
+    let taken = change(&Value::Null, &line("NSEFO", "20:00")).await.json();
+    assert_eq!(taken["message"], "NSE F&O has a special session on this day already. Change that one.");
+    assert_eq!(change(&first, &later).await.status, StatusCode::OK);
+    assert_eq!(change(&first, &Value::Null).await.code(), "changed_meanwhile");
+    let trader = office.with_role(Role::Trader).await;
+    assert_eq!(trader.get("/api/special-sessions").await.json(), json!({ "lines": [later] }));
+    assert_eq!(change(&later, &line("MCX", "17:00")).await.json()["field"], "close");
+    let mut over = later.clone();
+    over["date"] = "2026-11-08".into();
+    assert_eq!(change(&later, &over).await.json()["field"], "date", "a day that is over stays as it is");
+    assert_eq!(change(&later, &Value::Null).await.status, StatusCode::OK);
+    assert_eq!(trader.get("/api/special-sessions").await.json(), json!({ "lines": [] }));
+    let audit = office.signed_in("boss").await.get("/api/audit?action=days.").await.json();
+    assert_eq!(audit["entries"].as_array().unwrap().len(), 3);
+    assert_eq!(audit["entries"][1]["after"]["Segments"], "NSE cash, NSE F&O, MCX");
+}
+
 /// Core with a few margins.
 struct SomeMargins;
 

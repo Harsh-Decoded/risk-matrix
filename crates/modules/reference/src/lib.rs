@@ -13,6 +13,7 @@ pub use domain::calendar::{Calendar, Closure, Holiday, SpecialSession};
 pub use domain::client::{BrokerAccount, Client, ClientStatus, Pan, TradeId};
 pub use domain::closing::{ClosingLine, ClosingPrices, IndexLine};
 pub use domain::contract::{ContractLine, Identity, RUPEE, Side, Terms, UnderlyingKind, UnderlyingName, quoted_in};
+pub use domain::entered_sessions::{SessionChange, SessionLine};
 pub use domain::finder::Finder;
 pub use domain::funds::{ClientFunds, Funds, FundsLine};
 pub use domain::hours::{Hours, first_trades};

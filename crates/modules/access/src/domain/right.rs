@@ -15,6 +15,8 @@ pub enum Right {
     AcknowledgeAlerts,
     /// The client list and the broker accounts.
     ManageClients,
+    /// The files of the day, and the special trading sessions.
+    LoadDays,
     SeeHealth,
     SeeAudit,
     ManageUsers,
@@ -23,12 +25,13 @@ pub enum Right {
 }
 
 impl Right {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::SeeOwnPositions,
         Self::SeeAllClients,
         Self::SetLimits,
         Self::AcknowledgeAlerts,
         Self::ManageClients,
+        Self::LoadDays,
         Self::SeeHealth,
         Self::SeeAudit,
         Self::ManageUsers,
@@ -43,6 +46,7 @@ impl Right {
             Self::SetLimits => "limits.write",
             Self::AcknowledgeAlerts => "alerts.acknowledge",
             Self::ManageClients => "clients.manage",
+            Self::LoadDays => "days.load",
             Self::SeeHealth => "health.read",
             Self::SeeAudit => "audit.read",
             Self::ManageUsers => "users.manage",
@@ -57,6 +61,7 @@ impl Right {
             Self::SetLimits => "Set limits, ad hoc funds and bans",
             Self::AcknowledgeAlerts => "Acknowledge alerts",
             Self::ManageClients => "Change the client list and the broker accounts",
+            Self::LoadDays => "Load the files of a day and list special trading sessions",
             Self::SeeHealth => "See the state of the system",
             Self::SeeAudit => "Read the audit log",
             Self::ManageUsers => "Manage users and their roles",
@@ -108,8 +113,8 @@ impl Role {
             Self::Admin => true,
             Self::RiskManager => !matches!(right, Right::ManageUsers),
             Self::Operations => {
-                use Right::{ManageClients, SeeAllClients, SeeHealth, SeeOwnPositions};
-                matches!(right, SeeOwnPositions | SeeAllClients | ManageClients | SeeHealth)
+                use Right::{LoadDays, ManageClients, SeeAllClients, SeeHealth, SeeOwnPositions};
+                matches!(right, SeeOwnPositions | SeeAllClients | ManageClients | LoadDays | SeeHealth)
             }
             Self::Trader => matches!(right, Right::SeeOwnPositions),
         }
