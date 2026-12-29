@@ -48,8 +48,9 @@ CONSEQUENCES:
 Contracts of BSE that carry the date of the evening before are fetched every ten minutes until the close, a few megabytes
 each time. When MCX changes nothing in its contracts for a day, there is a warning on that day. On the first day of use, and
 after a day without its own contracts of BSE or MCX, there is a warning until the close or until somebody places the file by
-hand. After a change of a login intake has to be started again, because an editor can write a new file, and the container
-keeps the old one.
+hand. A refusal that comes later than half a minute is written down up to half a minute after it, and is forgotten when
+intake ends in between, so one more try goes out then. After a change of a login intake has to be started again, because an
+editor can write a new file, and the container keeps the old one.
 
 REVISIT WHEN:
 The first weeks on the server show when BSE and MCX publish and what MCX's server says to a wrong password, or MCX tells the
