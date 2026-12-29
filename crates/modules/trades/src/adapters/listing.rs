@@ -29,6 +29,54 @@ pub struct ListedTrade {
     pub at: Option<Timestamp>,
 }
 
+/// The trades of a day in one contract under one ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TradedUnder {
+    pub trade_id: String,
+    pub contract: i64,
+    pub trades: i64,
+    pub last_at: Option<Timestamp>,
+    /// The order systems that reported them.
+    pub sources: Vec<String>,
+}
+
+/// Who traded on `day`, as the order systems say it, without the IDs in `known`.
+pub async fn traded_under(db: &mut PgConnection, day: Date, known: &[String]) -> Result<Vec<TradedUnder>, sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        trade_id: String,
+        contract_id: i64,
+        trades: i64,
+        last: Option<i64>,
+        sources: Vec<String>,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT t.trade_id, t.contract_id, count(*) AS trades,
+                max(extract(epoch FROM t.traded_at) * 1000000)::bigint AS last,
+                array_agg(DISTINCT f.source) AS sources
+         FROM trades.trade t JOIN trades.source_file f ON f.id = t.file_id
+         WHERE t.trading_day = $1::date AND t.standing = 'counts'
+               AND NOT EXISTS (SELECT FROM unnest($2::text[]) k (id) WHERE k.id = t.trade_id)
+         GROUP BY t.trade_id, t.contract_id ORDER BY t.trade_id, t.contract_id",
+    )
+    .bind(day.to_string())
+    .bind(known)
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|r| {
+            let last_at = r.last.map(time).transpose()?;
+            Ok(TradedUnder {
+                trade_id: r.trade_id,
+                contract: r.contract_id,
+                trades: r.trades,
+                last_at,
+                sources: r.sources,
+            })
+        })
+        .collect()
+}
+
 /// The first `most` trades of `day` that changed since the change `after`, in the order of the changes. From the start,
 /// with 0, only those that count.
 pub async fn read_trades(

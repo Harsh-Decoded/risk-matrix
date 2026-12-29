@@ -8,11 +8,12 @@ use axum::Json;
 use axum::extract::State;
 use jiff::Timestamp;
 use jiff::civil::Date;
-use reference::{Client, ContractName, Identity, Owners, RUPEE, quoted_in};
+use reference::{Client, ContractName, Owners, RUPEE, quoted_in};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use trades::{ListedTrade, Side};
 
+use super::contracts::kind_in_words;
 use super::{Answer, Asked, Web, newest_day};
 use crate::guard::Asker;
 
@@ -57,11 +58,7 @@ impl TradedContract {
             segment: name.segment.code().into(),
             underlying: name.underlying.clone(),
             contract: name.identity.to_string(),
-            kind: match name.identity {
-                Identity::Cash { .. } => "Share",
-                Identity::Future { .. } => "Future",
-                Identity::Option { .. } => "Option",
-            },
+            kind: kind_in_words(&name.identity),
             expiry: name.identity.expiry(),
             rupees_per_point: multiplier.filter(|_| is_in_rupees).map(|m| m.to_string()),
         }

@@ -1,72 +1,44 @@
 //! The two lists the desk fills in: broker accounts and clients.
 
 use super::table::Table;
-use super::{FileProblem, Lines, bad};
-use crate::domain::client::{BrokerAccount, Client, ClientStatus, Pan, TradeId};
-
-/// Codes are compared as they stand, so they are kept in one form.
-fn code(text: &str) -> String {
-    text.trim().to_uppercase()
-}
+use super::{FileProblem, Lines, Refusal};
+use crate::domain::by_hand::Fault;
+use crate::domain::client::{BrokerAccount, Client};
 
 pub fn broker_accounts(bytes: &[u8]) -> Result<Lines<BrokerAccount>, FileProblem> {
-    let t = Table::by_hand(bytes)?;
-    let (own_code, name, pan) = (t.column("code")?, t.column("name")?, t.column("pan")?);
-    let cross_margin = t.optional("cross_margin");
-    Ok(t.read(|row| {
-        let Some(pan) = Pan::new(row.need(pan, "the PAN")?) else { return bad("the PAN is not valid") };
-        let has_cross_margin = match row.text(cross_margin).map(str::to_lowercase).as_deref() {
-            Some("yes") => true,
-            Some("no") | None => false,
-            Some(_) => return bad("cross margin is neither yes nor no"),
-        };
-        let (code, name) = (code(row.need(own_code, "the code")?), row.need(name, "the name")?.into());
-        Ok(BrokerAccount { code, name, pan, has_cross_margin })
-    }))
+    // lists from before there was cross margin do not have the column
+    lines(bytes, &BrokerAccount::FIELDS, "cross_margin", |field| BrokerAccount::read(field))
 }
 
-/// `T1`, or `MCX:T1` for an ID that is the client's in this segment only. `None` when there is no such segment.
-fn trade_id(text: &str) -> Option<TradeId> {
-    let text = code(text);
-    let (segment, id) = match text.split_once(':') {
-        Some((segment, id)) => (Some(segment.parse().ok()?), id),
-        None => (None, text.as_str()),
-    };
-    (!id.is_empty()).then(|| TradeId { id: id.into(), segment })
-}
-
-/// Several trade IDs stand in one field, with a space or a semicolon between them.
 pub fn clients(bytes: &[u8]) -> Result<Lines<Client>, FileProblem> {
+    lines(bytes, &Client::FIELDS, "", |field| Client::read(field))
+}
+
+/// Gives what stands in a field of a line, by the name of its column.
+type Field<'f, 'r> = &'f dyn Fn(&str) -> Option<&'r str>;
+
+/// `may_miss` is a column that the list can do without.
+fn lines<T>(
+    bytes: &[u8],
+    names: &[&'static str],
+    may_miss: &str,
+    read: fn(Field) -> Result<T, Fault>,
+) -> Result<Lines<T>, FileProblem> {
     let t = Table::by_hand(bytes)?;
-    let (own_code, name, status) = (t.column("code")?, t.column("name")?, t.column("status")?);
-    let (pan, account, trade_ids) = (t.column("pan")?, t.column("broker_account")?, t.column("trade_ids")?);
+    let mut columns = Vec::new();
+    for name in names {
+        columns.push((*name, if *name == may_miss { t.optional(name) } else { t.column(name)? }));
+    }
     Ok(t.read(|row| {
-        let status = match row.need(status, "the status")?.to_lowercase().as_str() {
-            "open" => ClientStatus::Open,
-            "closed" => ClientStatus::Closed,
-            _ => return bad("the status is neither open nor closed"),
-        };
-        let pan = match row.text(pan).map(Pan::new) {
-            Some(None) => return bad("the PAN is not valid"),
-            Some(found) => found,
-            None => None,
-        };
-        let ids = row.text(trade_ids).unwrap_or("").split([' ', ';', ',']).filter(|i| !i.is_empty()).map(trade_id);
-        let Some(trade_ids) = ids.collect() else { return bad("a trade ID names a segment that does not exist") };
-        Ok(Client {
-            code: code(row.need(own_code, "the code")?),
-            name: row.need(name, "the name")?.into(),
-            status,
-            pan,
-            broker_account: row.text(account).map(code),
-            trade_ids,
-        })
+        let field = |name: &str| columns.iter().find(|(n, _)| *n == name).and_then(|(_, column)| row.text(*column));
+        read(&field).map_err(|fault| Refusal::Bad(fault.reason))
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::client::{ClientStatus, TradeId};
 
     #[test]
     fn r11_a_broker_account_has_cross_margin_only_when_the_list_says_so() {

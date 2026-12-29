@@ -102,6 +102,16 @@ pub async fn read_opening(db: &mut PgConnection, day: Date) -> Result<Option<Ope
     }))
 }
 
+/// Whom the opening file of `day` names, and with how many positions.
+pub async fn opening_names(db: &mut PgConnection, day: Date) -> Result<Vec<(String, i64)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT client, count(*) FROM positions.opening_line WHERE trading_day = $1::date GROUP BY client ORDER BY client",
+    )
+    .bind(day.to_string())
+    .fetch_all(db)
+    .await
+}
+
 /// The lines of the broker's file that did not become a position.
 pub async fn opening_left_out(db: &mut PgConnection, day: Date) -> Result<Vec<LeftOut>, sqlx::Error> {
     let rows: Vec<(i64, String, String, String)> = sqlx::query_as(

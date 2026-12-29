@@ -1,9 +1,10 @@
 //! How much of an index one tax number may hold in options: what the exchanges allow, and less when the desk says so.
 
+use reference::{Fault, fault};
 use rust_decimal::{Decimal, dec};
 
 use crate::domain::limit::Scope;
-use crate::domain::limit_line::{Fault, Fields, LARGEST, fault};
+use crate::domain::limit_line::{Fields, LARGEST};
 use crate::domain::words::CRORE;
 
 /// What is limited. An option counts for the long side when it gains with the index: calls bought and puts sold.
