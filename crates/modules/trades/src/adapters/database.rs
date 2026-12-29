@@ -70,7 +70,7 @@ pub struct Counts {
     pub waiting: i64,
 }
 
-fn unexpected(what: &str, text: &str) -> sqlx::Error {
+pub(super) fn unexpected(what: &str, text: &str) -> sqlx::Error {
     sqlx::Error::Decode(format!("the database has {text:?} for {what}").into())
 }
 
@@ -81,7 +81,7 @@ fn side_code(side: Side) -> &'static str {
     }
 }
 
-fn side(code: &str) -> Result<Side, sqlx::Error> {
+pub(super) fn side(code: &str) -> Result<Side, sqlx::Error> {
     match code {
         "buy" => Ok(Side::Buy),
         "sell" => Ok(Side::Sell),
@@ -594,62 +594,4 @@ pub async fn keep_sources(db: &PgPool, names: &[&str]) -> Result<(), sqlx::Error
 async fn tell_core(db: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE trades.last_change SET number = number + 1, updated_at = now()").execute(db).await?;
     Ok(())
-}
-
-/// A line that did not become a trade.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-pub struct LineLeftOut {
-    pub source: String,
-    pub file_name: String,
-    pub line: i64,
-    pub reason: String,
-    pub text: String,
-}
-
-pub async fn left_out(db: &mut PgConnection, day: Date) -> Result<Vec<LineLeftOut>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT f.source, f.file_name, l.line, l.reason, l.text
-         FROM trades.left_out l JOIN trades.source_file f ON f.id = l.file_id
-         WHERE f.trading_day = $1::date ORDER BY f.source, f.file_name, l.line",
-    )
-    .bind(day.to_string())
-    .fetch_all(db)
-    .await
-}
-
-/// A trade that two lines report in different ways.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
-pub struct Disagreement {
-    pub trade_number: String,
-    /// The one that counts.
-    pub source: String,
-    pub trade_id: String,
-    pub quantity: i64,
-    pub price: Decimal,
-    pub other_source: String,
-    pub other_line: i64,
-    pub other_trade_id: String,
-    pub other_quantity: i64,
-    pub other_price: Decimal,
-}
-
-/// Repeats that say something else than every line that counts for the same trade.
-pub async fn disagreements(db: &mut PgConnection, day: Date) -> Result<Vec<Disagreement>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT r.trade_number, cf.source, c.trade_id, c.quantity, c.price, rf.source AS other_source,
-                r.line AS other_line, r.trade_id AS other_trade_id, r.quantity AS other_quantity, r.price AS other_price
-         FROM trades.trade r
-         JOIN LATERAL (
-             SELECT t.* FROM trades.trade t
-             WHERE t.trading_day = r.trading_day AND t.contract_id = r.contract_id AND t.trade_number = r.trade_number
-                   AND t.side = r.side AND t.standing = 'counts'
-             ORDER BY t.trade_id = r.trade_id DESC, t.id LIMIT 1
-         ) c ON (c.trade_id, c.quantity, c.price) <> (r.trade_id, r.quantity, r.price)
-         JOIN trades.source_file rf ON rf.id = r.file_id
-         JOIN trades.source_file cf ON cf.id = c.file_id
-         WHERE r.trading_day = $1::date AND r.standing = 'repeat' ORDER BY rf.source, r.line",
-    )
-    .bind(day.to_string())
-    .fetch_all(db)
-    .await
 }

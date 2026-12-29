@@ -5,7 +5,6 @@ pub mod figures;
 pub mod live;
 pub mod matching;
 pub mod opening;
-pub mod owners;
 pub mod price;
 pub mod rupees;
 pub mod summary;

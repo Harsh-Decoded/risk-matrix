@@ -8,15 +8,16 @@ use jiff::Timestamp;
 use jiff::civil::{Date, date};
 use kernel::{Check, NodeStatus, Segment, State};
 use limits::{About, Acknowledgement, Limited, Reason, Severity, Subject, Unit};
-use reference::ContractName;
+use reference::{ContractName, Identity};
 use rpc::live::{
     self, Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, Mark, Money,
     Parts, Peak, Position, SegmentMargin, Underlying, UnderlyingMargin, Update, Usage,
 };
+use rust_decimal::dec;
 use serde::Serialize;
 use serde_json::json;
 
-use super::{alerts, audit, clients, funds, health, saved, session, users};
+use super::{alerts, audit, clients, funds, health, order_systems, saved, session, trades, users};
 use crate::live::Message;
 use crate::problem::ProblemBody;
 
@@ -105,6 +106,8 @@ fn samples() -> String {
     out.add("ClientFundsList", funds::Funds { day: Some(DAY), list_of: Some(DAY), clients: vec![funds] });
     out.add("DayAlerts", alerts::Alerts { day: Some(DAY), alerts: vec![day_alert()] });
     out.add("Acknowledged", alerts::Acknowledged { acknowledged: 2, already: 1 });
+    out.add("DayTrades", day_trades());
+    out.add("OrderSystems", order_systems());
     let entry = Recorded {
         id: 7,
         at: AT,
@@ -149,6 +152,86 @@ fn samples() -> String {
     out.file()
 }
 
+fn a_future() -> ContractName {
+    let identity = Identity::Future { symbol: "INDEX".into(), expiry: DAY };
+    ContractName { segment: Segment::NseFo, underlying: "INDEX".into(), identity }
+}
+
+fn day_trades() -> trades::Trades {
+    let trade = ::trades::ListedTrade {
+        id: 5,
+        change: 9,
+        counts: true,
+        source: "One".into(),
+        contract: 1,
+        trade_id: "T1".into(),
+        trade_number: Some("71".into()),
+        side: ::trades::Side::Buy,
+        quantity: 65,
+        price: dec!(100.5),
+        at: Some(AT),
+    };
+    trades::Trades {
+        day: Some(DAY),
+        list: "a1".into(),
+        is_start: true,
+        last: 9,
+        has_more: false,
+        contracts: vec![trades::TradedContract::new(1, &a_future(), Some(dec!(1)))],
+        trades: vec![trades::Trade::new(trade, None)],
+        gone: vec![4],
+    }
+}
+
+fn order_systems() -> order_systems::OrderSystems {
+    let file = ::trades::FileState {
+        name: "one.txt".into(),
+        lines: 5,
+        read_at: AT,
+        trades: 1,
+        repeats: 1,
+        without_time: 1,
+        last_trade_at: Some(AT),
+        waiting: 1,
+        left_out: 1,
+    };
+    let source = ::trades::SourceState {
+        name: "One".into(),
+        segment: Some(Segment::NseFo),
+        problem: Some("Text".into()),
+        file: Some(file),
+    };
+    let line = ::trades::LineLeftOut {
+        source: "One".into(),
+        file_name: "one.txt".into(),
+        line: 4,
+        reason: "Text".into(),
+        is_waiting: true,
+        text: "Text".into(),
+    };
+    let different = ::trades::Disagreement {
+        contract_id: 1,
+        trade_number: "71".into(),
+        source: "One".into(),
+        trade_id: "T1".into(),
+        quantity: 65,
+        price: dec!(100.5),
+        other_source: "Two".into(),
+        other_line: 7,
+        other_trade_id: "T2".into(),
+        other_quantity: 60,
+        other_price: dec!(100.5),
+    };
+    let opening = positions::LeftOut { line: 3, client: "C001".into(), contract: "OLD".into(), reason: "Text".into() };
+    order_systems::OrderSystems {
+        day: Some(DAY),
+        sources: vec![order_systems::Source::new(source)],
+        left_out: vec![order_systems::LeftOut::new(line)],
+        different: vec![order_systems::Different::new(different, Some("INDEX 29 Dec 2026 future".into()))],
+        opening: vec![order_systems::OpeningLine::new(opening)],
+    }
+}
+
 fn day_alert() -> alerts::AlertLine {
     let alert = limits::Alert {
         number: 9,
@@ -160,14 +243,9 @@ fn day_alert() -> alerts::AlertLine {
         ended_at: Some(AT),
     };
     let seen = Acknowledgement { at: AT, by: "first.user".into(), comment: "Called".into() };
-    let contract = ContractName {
-        segment: Segment::NseFo,
-        underlying: "INDEX".into(),
-        contract: "INDEX 29 Dec 2026 future".into(),
-    };
     let names = alerts::Names {
         clients: [("C001".into(), "A client".into())].into(),
-        contracts: [(1, contract)].into(),
+        contracts: [(1, a_future())].into(),
         ..Default::default()
     };
     alerts::AlertLine::new(limits::StoredAlert { alert, acknowledged: Some(seen) }, &names)

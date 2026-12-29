@@ -153,7 +153,7 @@ impl Names {
             About::Segment(segment) => (Some(segment.to_string()), None, None),
             About::Underlying(id) => (None, self.underlyings.get(&id).cloned(), None),
             About::Contract(id) => match self.contracts.get(&id) {
-                Some(c) => (Some(c.segment.to_string()), Some(c.underlying.clone()), Some(c.contract.clone())),
+                Some(c) => (Some(c.segment.to_string()), Some(c.underlying.clone()), Some(c.identity.to_string())),
                 None => (None, None, None),
             },
         }

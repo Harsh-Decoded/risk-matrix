@@ -4,8 +4,9 @@ mod adapters;
 mod application;
 mod domain;
 
-pub use adapters::database::{
-    Disagreement, LineLeftOut, StoreError, changes, disagreements, gaps, last_change, left_out,
+pub use adapters::database::{StoreError, changes, gaps, last_change};
+pub use adapters::listing::{
+    Disagreement, FileState, LineLeftOut, ListedTrade, SourceState, disagreements, left_out, read_sources, read_trades,
 };
 pub use application::follower::{Follower, Step, forget_other_files};
 pub use application::own_trades::OwnTrades;
