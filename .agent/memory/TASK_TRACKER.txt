@@ -70,6 +70,14 @@ P-6.7 | Clients, contracts, market calendar, day load | in progress | agent | 20
 P-6.8 | Ban period and index position limits | todo | agent | 2026-12-28 | 2026-12-28 | -
 P-6.9 | Margins, margin report, peak margin, delivery, concentration | todo | agent | 2026-12-28 | 2026-12-28 | -
 P-6.10 | Underlying view, market watch, notifications, dashboard | todo | agent | 2026-12-28 | 2026-12-28 | -
-P-7   | Day cycle, downloads, reports, backup | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief; own closing
-        positions: see C1 of the P-3 brief
+P-7   | Day cycle | in progress | agent (day cycle thread) | 2026-12-28 | 2026-12-29 | .agent/briefs/P-7_DAY_CYCLE.txt |
+        branch claude/project-thread-pc03i9, decision 0070
+P-7.1 | Closed days: rows, results, commands | in review | agent | 2026-12-29 | 2026-12-29 | -
+P-7.2 | The day by itself: loading, runs, special sessions, clean-up | todo | agent | 2026-12-29 | 2026-12-29 | -
+P-7.3 | Backup container with restore tests | todo | agent | 2026-12-29 | 2026-12-29 | -
+P-7.4 | Expiry, settlement, comparison with the broker's file | todo | agent | 2026-12-29 | 2026-12-29 | -
+P-7.5 | Company actions | todo | agent | 2026-12-29 | 2026-12-29 | -
+P-7.6 | Downloads | todo | agent | 2026-12-29 | 2026-12-29 | - | the library aes is approved (Q-70)
+P-7.7 | Reports | todo | agent | 2026-12-29 | 2026-12-29 | -
+P-7.8 | Five trading days without a person | blocked | agent | 2026-12-29 | 2026-12-29 | - | needs the server and Q-1, Q-30
 P-8   | Switch-over | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief

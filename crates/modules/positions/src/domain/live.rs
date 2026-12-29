@@ -15,7 +15,7 @@ use crate::domain::book::{Book, ClientBook, Holding};
 use crate::domain::corrections::{Felt, corrected};
 use crate::domain::figures::{Basis, Figures, Kind, Mark, Sensitivity, Totals};
 use crate::domain::opening::{Booked, Opening};
-use crate::domain::price::{previous_price, valuation_price};
+use crate::domain::price::{ValuationPrice, previous_price, valuation_price};
 use crate::domain::rupees::rupees_per_unit;
 
 /// What a total adds up.
@@ -48,9 +48,12 @@ pub struct PositionView<'a> {
 impl PositionView<'_> {
     /// The price where the open quantity breaks even: what was paid less what came in, for each unit.
     pub fn average(&self) -> Option<Decimal> {
-        let multiplier = self.contract.terms.multiplier;
-        let paid = self.cost + (self.holding.bought_value - self.holding.sold_value) * multiplier;
-        paid.checked_div(Decimal::from(self.holding.net()) * multiplier)
+        self.paid().checked_div(Decimal::from(self.holding.net()) * self.contract.terms.multiplier)
+    }
+
+    /// Since the start of the month less what was received, in the currency of the contract.
+    pub fn paid(&self) -> Decimal {
+        self.cost + (self.holding.bought_value - self.holding.sold_value) * self.contract.terms.multiplier
     }
 }
 
@@ -319,6 +322,20 @@ impl Live {
             }
         }
         changed
+    }
+
+    /// Values every position at a price from outside. A contract without one is valued like one that has no price in the
+    /// market.
+    pub fn revalue_at(&mut self, price: impl Fn(&Contract) -> Option<ValuationPrice>) {
+        self.changes += 1;
+        for at in 0..self.contracts.len() {
+            let state = &mut self.contracts[at];
+            let contract = &self.snapshot.days[&state.segment].contracts()[state.place];
+            state.mark = Mark { price: price(contract), greeks: None };
+            for i in 0..self.contracts[at].positions.len() {
+                self.refresh(self.contracts[at].positions[i]);
+            }
+        }
     }
 
     /// Adds up the totals of the next `clients` clients again from their positions and corrects what differs. Says which

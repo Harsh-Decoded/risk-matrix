@@ -8,6 +8,17 @@ BLOCKERS / WAITING ON: Q-30 and Q-40 for a real day.
 DECISIONS MADE: 0054.
 NOTES: limits needs nothing from the owner but the files.
 
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.1
+DONE: A day is closed for each segment as soon as its closing prices are loaded: what everybody held, the end price, and the
+  result of the day, of its trades and of the month. load-day closes days, day-results prints them. 50 000 positions of 500
+  clients are closed in 2 seconds, in a program built without optimisation.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-7.2, the day by itself: intake watches the folders of the days, loads and closes, and writes down every run.
+BLOCKERS / WAITING ON: Q-1 and Q-30 for a real day; Q-2 for how long results are kept.
+DECISIONS MADE: 0070.
+NOTES: Loads and closings take the same lock in the database (day-cycle, adapters/lock.rs), so they never run at once.
+  Loading the same files again no longer makes core read the day again.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.6
 DONE: The page Trades with the state of the order systems, and the two requests behind it. Tried in a browser with the
   keyboard and 30 000 made-up trades.

@@ -431,6 +431,19 @@ pub async fn last_change(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
 
 /// Trades of `from` and later days that are new or changed since the change `after`, in the order of the changes.
 pub async fn changes(db: &mut PgConnection, from: Date, after: i64) -> Result<Vec<TradeChange>, sqlx::Error> {
+    changes_between(db, (from, Date::MAX), after).await
+}
+
+/// The trades of a day as they stand now.
+pub async fn trades_of(db: &mut PgConnection, day: Date) -> Result<Vec<TradeChange>, sqlx::Error> {
+    changes_between(db, (day, day), 0).await
+}
+
+async fn changes_between(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+    after: i64,
+) -> Result<Vec<TradeChange>, sqlx::Error> {
     #[derive(sqlx::FromRow)]
     struct Row {
         change_number: i64,
@@ -446,9 +459,11 @@ pub async fn changes(db: &mut PgConnection, from: Date, after: i64) -> Result<Ve
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT change_number, id, trading_day::text AS day, contract_id, trade_id, side::text, quantity, price,
                 standing::text
-         FROM trades.trade WHERE trading_day >= $1::date AND change_number > $2 ORDER BY change_number",
+         FROM trades.trade
+         WHERE trading_day BETWEEN $1::date AND $2::date AND change_number > $3 ORDER BY change_number",
     )
-    .bind(from.to_string())
+    .bind(first.to_string())
+    .bind(last.to_string())
     .bind(after)
     .fetch_all(db)
     .await?;
@@ -467,6 +482,17 @@ pub async fn changes(db: &mut PgConnection, from: Date, after: i64) -> Result<Ve
             })
         })
         .collect()
+}
+
+/// Another text means that something about the trades of `day` is different: a trade, or what is known to be missing.
+pub async fn version_of(db: &mut PgConnection, day: Date) -> Result<String, sqlx::Error> {
+    let last: Option<i64> =
+        sqlx::query_scalar("SELECT max(change_number) FROM trades.trade WHERE trading_day = $1::date")
+            .bind(day.to_string())
+            .fetch_one(&mut *db)
+            .await?;
+    let gaps = gaps_of(db, day).await?;
+    Ok(format!("{} {} {}", last.unwrap_or(0), gaps.waiting.len(), gaps.sources.join(",")))
 }
 
 /// Whether a trade of `day` stopped counting since the change `after`.
@@ -532,12 +558,22 @@ pub async fn own_trades(
 
 /// What is known to be missing among the trades from `from` on.
 pub async fn gaps(db: &mut PgConnection, from: Date) -> Result<Gaps, sqlx::Error> {
+    gaps_between(db, from, Date::MAX).await
+}
+
+/// The same of one day.
+pub async fn gaps_of(db: &mut PgConnection, day: Date) -> Result<Gaps, sqlx::Error> {
+    gaps_between(db, day, day).await
+}
+
+async fn gaps_between(db: &mut PgConnection, first: Date, last: Date) -> Result<Gaps, sqlx::Error> {
     let waiting: Vec<(Option<String>, String)> = sqlx::query_as(
         "SELECT s.segment, l.waits_as_trade_id
          FROM trades.left_out l JOIN trades.source_file f ON f.id = l.file_id LEFT JOIN trades.source s ON s.name = f.source
-         WHERE f.trading_day >= $1::date AND l.waits_as_trade_id IS NOT NULL ORDER BY 2, 1",
+         WHERE f.trading_day BETWEEN $1::date AND $2::date AND l.waits_as_trade_id IS NOT NULL ORDER BY 2, 1",
     )
-    .bind(from.to_string())
+    .bind(first.to_string())
+    .bind(last.to_string())
     .fetch_all(&mut *db)
     .await?;
     let line = |(segment, trade_id): (Option<String>, String)| {
@@ -545,9 +581,11 @@ pub async fn gaps(db: &mut PgConnection, from: Date) -> Result<Gaps, sqlx::Error
         Ok(WaitingLine { segment, trade_id })
     };
     let sources = sqlx::query_scalar(
-        "SELECT name FROM trades.source WHERE trading_day >= $1::date AND problem IS NOT NULL ORDER BY name",
+        "SELECT name FROM trades.source
+         WHERE trading_day BETWEEN $1::date AND $2::date AND problem IS NOT NULL ORDER BY name",
     )
-    .bind(from.to_string())
+    .bind(first.to_string())
+    .bind(last.to_string())
     .fetch_all(db)
     .await?;
     Ok(Gaps { waiting: waiting.into_iter().map(line).collect::<Result<_, sqlx::Error>>()?, sources })

@@ -1,0 +1,122 @@
+FEATURE BRIEF: PHASE 7, DAY CYCLE
+Tracker id: P-7 | Risk level: R3 | Size: large | Built with the recommended choices, as the owner asked on 2026-12-28
+(decision 0070). Q-70 waits for the owner.
+
+WHAT THE USER GETS
+Trading days that run without anybody at the keyboard.
+- The files of a day are fetched and loaded by themselves, and loaded again when a better one comes.
+- Every day is closed: what each client held, the end price, and the result of the day and of the month.
+- The broker's opening file is compared with our own closing positions every morning.
+- What expired is settled: cash, shares or a future.
+- Old rows and files go when their time is over. A backup is made every night, and a restore is tried every week.
+
+HOW IT IS USED
+1. The desk looks at the status page: is today ready, is the next day, what is missing, how old is the newest backup.
+2. The broker's opening file and the desk's lists still go into the folder day-files. Everything else comes by itself.
+3. app day-results, app compare-opening and app settlement print a closed day. The pages come in phase 6 and 7 together and
+   use the same functions.
+
+RULES: LOADING BY ITSELF
+R1  Today is loaded whenever a file for it is new or changed. So is the next trading day, from the close of the first
+    segment on. Nobody has to run anything.
+R2  A file that is still being written is left alone until it has not changed for ten seconds.
+R3  A run that finds nothing new leaves no entry. Every other run is recorded with its start, its end and its result.
+R4  After a stop, nothing is made up for: the days that are still of use are loaded, and an earlier day stays as it is.
+R5  At 08:45 on a trading day the status page says what today still misses. Before that it only says that it waits.
+R6  From 15 December on it says when the holiday list of the next year is missing.
+R7  An exchange can hold a session on a weekend or a holiday. The desk lists it, and the day then counts as a trading day.
+
+RULES: CLOSING A DAY
+R8  Each segment is closed by itself, as soon as its closing prices of that day are loaded. MCX closes later than NSE, and a
+    holiday of one exchange does not hold up another.
+R9  A day is made only from what is stored: opening positions, trades, closing prices. The same input gives the same result.
+R10 The end price of a day is the price from which the next day's MTM starts: the settlement price of a future or an option,
+    the closing price of a share. So the results of the days of a month add up.
+R11 On its last day an option ends at what it is worth when exercised.
+R12 When a trade, the opening file or a closing price of the day changes afterwards, the segment is closed again.
+R13 A position without an end price has no result, and its client is marked as incomplete. It never counts as zero.
+R14 Until its closing prices are there, a segment stays open and the status page says so from the next morning on.
+
+RULES: THE NEXT MORNING
+R15 Our own expectation of the opening is what was held at the close, less what expired, plus the shares that were
+    delivered, changed by company actions.
+R16 It is compared with the broker's file. A quantity must be the same. A cost may differ by a rupee, and may also be the
+    value at the closing price, because the broker starts a new month that way.
+R17 The broker's file always opens the day. A difference is shown and changes nothing.
+R18 Without the broker's file a person can open the day from our own expectation. The status page then says so all day, and
+    the broker's file takes its place when it comes.
+
+RULES: EXPIRY
+R19 A future of an index, a commodity or a currency and an option of an index or a currency pair is settled in cash.
+R20 A future on a share is delivered: whoever holds it bought gets the shares at the settlement price. A share option in the
+    money is delivered at its strike. One that is not ends without anything.
+R21 An option on a commodity that is in the money becomes the future it is written on, at the strike.
+
+RULES: COMPANY ACTIONS
+R22 Bonus, split and rights change quantities and strikes on the ex-date by the factor of the exchange. The value stays.
+R23 A contract of the broker's file that carries the old strike or name is found through the action.
+
+RULES: DOWNLOADS
+R24 Every file has the hours in which it is asked for and is asked for again until it is there. "Not published yet" is not a
+    fault. The same fault is logged once.
+R25 The certificate of the other side is always checked. A sign-in that was refused is not tried again for ten minutes.
+R26 A site that keeps programs out is not worked around. Its files are placed by hand.
+R27 A file placed by hand counts as soon as it is newer than the downloaded one.
+
+RULES: CLEAN-UP
+R28 After 30 days: lines of order files that did not become a trade.
+    After 90 days: the record of files, lines of the opening file without a contract, index closes, the clearing
+    corporation's open interest, downloads, and margin files except the last SPAN file of each day.
+R29 Nothing with a possible legal duty is deleted until the owner has named the period (Q-2): trades, positions, prices,
+    contracts, margins, funds, alerts, runs, the audit record. The original contract files of BSE and MCX stay too, because
+    they cannot be downloaded a second time.
+
+RULES: BACKUP
+R30 Every night there is a full copy that has been checked, and between two of them every change is copied as it happens.
+    Seven full copies are kept.
+R31 Once a week the newest copy is started beside the running database, and the rows in it are counted.
+R32 The status page warns when the newest copy is older than 26 hours, when the last restore failed, and when copies stand
+    on the same machine as the database.
+R33 The certificate of the pages has a warning from 30 days before its end.
+
+WHEN SOMETHING GOES WRONG
+E1  The database is down: the run ends, is tried again, and leaves no half day behind.
+E2  A file is refused: what was loaded before it stays in use, and the status page names the file and the reason.
+E3  Intake stops in the middle: every step is one transaction, so the next start goes on.
+E4  No holiday list: every weekday counts as open, with a warning, as before.
+E5  The backup folder is full or gone: the program goes on, and the status page says that there is no new copy.
+
+CHOICES
+C1  A closed day is made from the stored rows, not from what core has in memory. The plan had core save it first and EOD
+    correct it. One writer is simpler, and nothing is lost when core is down at the close.
+C2  There is no closing at the last price when a price file does not come. The day stays open, visibly.
+C3  Settlement and the comparison with the broker's file are worked out when somebody asks, from rows that are kept anyway.
+    They need no tables of their own.
+C4  Loading has no fixed hour. It follows the files.
+C5  Downloads use the libraries that are here already. Only NSE's member sign-in needs one more, aes (Q-70).
+
+OUT OF SCOPE
+Pages and requests (phase 6 thread); messages by e-mail (decision 0054: failed loads, missing files
+and failed backups are lines of the status page); the move to live use (phase 8); collateral.
+
+TECHNICAL IMPACT
+Migrations 0070 to 0079. Tables: positions.closing, closing_line, client_day; day_cycle.run, day_report, request, download;
+reference.special_session, corporate_action. New module reports. New container backup with a login of its own. New settings:
+APP_BACKUP_DIR, and the member logins as secrets. intake uses its outgoing network for the first time.
+
+STEPS
+P-7.1 Closed days: rows, results, commands.
+P-7.2 The day by itself: loading, runs, the last report, requests of a page, special sessions, clean-up.
+P-7.3 Backup container with restore tests.
+P-7.4 Expiry, settlement, comparison with the broker's file, opening from our own positions.
+P-7.5 Company actions.
+P-7.6 Downloads. The sign-in to NSE's member site after the answer to Q-70.
+P-7.7 Reports.
+P-7.8 Five trading days in a row without a hand on the server. Needs the server and real files.
+
+ACCEPTANCE
+A1  Each rule and each fault above has a test with its name.
+A2  The day results of a month add up to the month's result, to the paisa.
+A3  50,000 positions are closed in less than ten seconds.
+A4  Five made-up trading days with a holiday, an expiry and a late file run without a person.
+A5  A backup made by the container starts, and has the rows of the original.

@@ -154,6 +154,19 @@ flowchart LR
   change are the same objects, so a reader sees at once whose figures it has to renew. A client's `restated` number rises
   only when the past of that client was corrected, not when a trade came on top.
 
+### A closed day
+
+When the closing prices of a segment are there, `day-cycle` closes that day of it: `positions::close` takes the opening
+positions, the trades and those prices, and stores what everybody held, the end price and the result.
+
+- **From stored rows only.** Core has no part in it, so a day can be closed again at any time and gives the same figures.
+- **The end price is the start price of the next day.** Both come from one function, so the results of the days of a month
+  add up to the result of the month.
+- **Closed again when something changed.** A closing keeps the versions of its three inputs. When one of them differs, the
+  rows of the segment are replaced in one transaction.
+- **No closing without prices.** A segment without closing prices stays open and is named, instead of being closed at the
+  last traded prices.
+
 How to describe the files and what the status page says about them:
 [runbooks/trades-and-positions.md](runbooks/trades-and-positions.md).
 
