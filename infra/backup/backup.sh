@@ -92,7 +92,7 @@ follow() {
 
 is_copy_due() {
     local all newest due
-    all=$(copies) || return 1
+    all=$(copies 2>/dev/null) || return 1
     newest=$(grep "^$(series | tail -1)/" <<< "$all" | tail -1)
     [ -n "$newest" ] || return 0
     due=$(date -d "today $HOUR" +%s)
@@ -209,8 +209,8 @@ enter() {
     local started=${2:-$(time_of "$1")} result=fine summary others
     summary="$(du -sh "/backups/$1" | cut -f1)${2:+ in $(seconds_since "$2") seconds}"
     # those over the number go only after this row is written
-    summary+=", $(own_copies | tail -n $KEEP | wc -l) copies are kept"
-    others=$(($(copies | wc -l) - $(own_copies | wc -l)))
+    summary+=", $(own_copies 2>/dev/null | tail -n $KEEP | wc -l) copies are kept"
+    others=$(($(copies 2>/dev/null | wc -l) - $(own_copies 2>/dev/null | wc -l)))
     if [ $others -gt 0 ]; then
         result=look
         summary+="; $others copies of another database stay until somebody deletes them"
@@ -305,7 +305,7 @@ look_after() {
     # while the database is away, this fails and is tried again at once
     follow || return 0
     if is_copy_due; then copy || return 1; fi
-    newest=$(copies | tail -1)
+    newest=$(copies 2>/dev/null | tail -1)
     if [ "$settled" != "$newest" ]; then
         if ! quietly put_in_order; then
             failed backup "$(date -Iseconds)" backup.failed "the folder of the copies is not in order"
