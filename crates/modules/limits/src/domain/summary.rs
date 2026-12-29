@@ -8,12 +8,20 @@ use reference::{Funds, Snapshot, in_words};
 
 use crate::domain::alert::{Area, Severity};
 use crate::domain::limit::Limits;
-use crate::domain::open_interest::DeltaOpenInterest;
+use crate::domain::open_interest::{DeltaOpenInterest, MarketWide};
+use crate::domain::rule::Rules;
 use crate::domain::tracker::Tracker;
 
-pub fn of_limits(limits: &Limits, snapshot: &Snapshot) -> Check {
+pub fn of_limits(limits: &Limits, rules: &Rules, snapshot: &Snapshot) -> Check {
     if limits.is_empty() {
-        return Check::new("Limits", State::Warning, "none are entered, so nobody is checked");
+        let (state, detail) = match rules.is_empty() {
+            true => (
+                State::Warning,
+                "none are entered, and no rules, so only the checks that need no entry look for anything",
+            ),
+            false => (State::Ok, "none are entered, the rules of the desk are in use"),
+        };
+        return Check::new("Limits", state, detail);
     }
     let clients: HashSet<&str> = snapshot.clients.iter().map(|c| c.code.as_str()).collect();
     let accounts: HashSet<&str> = snapshot.broker_accounts.iter().map(|a| a.code.as_str()).collect();
@@ -42,7 +50,7 @@ pub fn of_funds(funds: &Funds, day: Date) -> Check {
 pub fn of_delta_open_interest(lists: &DeltaOpenInterest, previous: Date) -> Check {
     const NAME: &str = "Delta open interest";
     let detail = match lists.of {
-        None => "no list of the exchange is loaded, so the limit on it is not checked".to_string(),
+        None => "no list of the exchange is loaded, so what goes by it is not checked".to_string(),
         Some(of) if of < previous => format!("that of {} is in use, because there is no newer list", in_words(of)),
         Some(of) if lists.unknown > 0 => {
             format!("{}; {} lines are of clients or stocks that nobody knows", in_words(of), lists.unknown)
@@ -52,6 +60,28 @@ pub fn of_delta_open_interest(lists: &DeltaOpenInterest, previous: Date) -> Chec
         }
     };
     Check::new(NAME, State::Warning, detail)
+}
+
+pub fn of_rules(rules: &Rules) -> Check {
+    match rules.unknown.first() {
+        None => Check::new("Rules", State::Ok, format!("{} rules", rules.len())),
+        Some(first) => {
+            let detail = format!("they name {} things that nobody knows, first {first}", rules.unknown.len());
+            Check::new("Rules", State::Warning, detail)
+        }
+    }
+}
+
+/// `previous` is the trading day before, whose end the newest limits are of.
+pub fn of_market_wide_limits(limits: &MarketWide, previous: Date) -> Check {
+    let (state, detail) = match limits.of {
+        None => (State::Warning, "none are loaded, so the rules on shares of them are not checked".to_string()),
+        Some(of) if of < previous => {
+            (State::Warning, format!("those of {} are in use, because there are no newer ones", in_words(of)))
+        }
+        Some(of) => (State::Ok, format!("{}, {} stocks", in_words(of), limits.limits.len())),
+    };
+    Check::new("Market-wide limits", state, detail)
 }
 
 /// How many are open, and how many clients cannot be checked in full.
@@ -64,7 +94,7 @@ pub fn of_alerts(tracker: &Tracker) -> Vec<Check> {
     let unsure = tracker.unsure(Area::Client);
     if unsure > 0 {
         let detail = format!(
-            "{unsure} clients have a position, a price, a margin or funds missing, so a broken limit can go unseen"
+            "{unsure} clients have a position, a price, a delta, a margin or funds missing, so a broken limit or rule can go unseen"
         );
         out.push(Check::new("Checks of limits", State::Warning, detail));
     }
@@ -72,6 +102,13 @@ pub fn of_alerts(tracker: &Tracker) -> Vec<Check> {
     if unsure > 0 {
         let detail = format!("{unsure} clients have a position or a delta missing, so more can be held than allowed");
         out.push(Check::new("Checks of banned stocks", State::Warning, detail));
+    }
+    let unsure = tracker.unsure(Area::IndexOptions).max(tracker.unsure(Area::IndexOptionsAtTheEnd));
+    if unsure > 0 {
+        let detail = format!(
+            "{unsure} clients have a position, a delta or the value of the index missing, so more can be held than allowed"
+        );
+        out.push(Check::new("Checks of index options", State::Warning, detail));
     }
     out
 }
@@ -84,6 +121,8 @@ mod tests {
 
     use super::*;
     use crate::domain::limit::{Limit, Limited, Scope, USUAL_WARNING};
+    use crate::domain::rule::Rule;
+    use crate::domain::rule::line::RuleLine;
 
     const DAY: Date = date(2026, 12, 29);
 
@@ -120,11 +159,21 @@ mod tests {
 
     #[test]
     fn e1_the_status_page_names_a_limit_for_nobody_we_know() {
-        let of = |limits: &Limits| of_limits(limits, &snapshot());
+        let of = |limits: &Limits| of_limits(limits, &Rules::default(), &snapshot());
         let check = of(&limits(&[("C1", Limited::NetExposure), ("C7", Limited::NetExposure)]));
         assert_eq!((check.state, check.detail.contains("client C7")), (State::Warning, true));
         assert_eq!(of(&limits(&[("C1", Limited::NetExposure)])).state, State::Ok);
         assert_eq!(of(&Limits::default()).state, State::Warning);
+    }
+
+    #[test]
+    fn e1_without_limits_the_status_page_says_what_is_still_checked() {
+        let fields = [("name", "One"), ("figure", "mtm"), ("condition", "< 0")];
+        let line = RuleLine::read(|name| fields.iter().find(|(f, _)| *f == name).map(|(_, text)| *text)).unwrap();
+        let rules = Rules::new(vec![Rule { id: 1, line }], &snapshot());
+        let check = of_limits(&Limits::default(), &rules, &snapshot());
+        assert_eq!((check.state, check.detail.contains("the rules of the desk are in use")), (State::Ok, true));
+        assert_eq!(of_limits(&Limits::default(), &Rules::default(), &snapshot()).state, State::Warning);
     }
 
     #[test]

@@ -10,7 +10,7 @@ fn code(text: &str) -> String {
 }
 
 pub fn broker_accounts(bytes: &[u8]) -> Result<Lines<BrokerAccount>, FileProblem> {
-    let t = Table::named(bytes)?;
+    let t = Table::by_hand(bytes)?;
     let (own_code, name, pan) = (t.column("code")?, t.column("name")?, t.column("pan")?);
     let cross_margin = t.optional("cross_margin");
     Ok(t.read(|row| {
@@ -37,7 +37,7 @@ fn trade_id(text: &str) -> Option<TradeId> {
 
 /// Several trade IDs stand in one field, with a space or a semicolon between them.
 pub fn clients(bytes: &[u8]) -> Result<Lines<Client>, FileProblem> {
-    let t = Table::named(bytes)?;
+    let t = Table::by_hand(bytes)?;
     let (own_code, name, status) = (t.column("code")?, t.column("name")?, t.column("status")?);
     let (pan, account, trade_ids) = (t.column("pan")?, t.column("broker_account")?, t.column("trade_ids")?);
     Ok(t.read(|row| {

@@ -103,9 +103,12 @@ pub struct Checked {
     pub unsure: Vec<Reason>,
 }
 
-pub fn check(client: &ClientFigures<'_>, limits: &ClientLimits<'_>) -> Checked {
+/// `rules_need_funds` says whether a rule of the desk goes by them too.
+pub fn check(client: &ClientFigures<'_>, limits: &ClientLimits<'_>, rules_need_funds: bool) -> Checked {
     let mut out = Round { client, checked: Checked::default() };
-    out.funds(limits);
+    if limits.need_funds() || rules_need_funds {
+        out.funds();
+    }
     out.margin(limits);
     let segments = client.segments.iter().map(|(segment, sums)| (Some(*segment), sums));
     for (segment, sums) in std::iter::once((None, &client.total)).chain(segments) {
@@ -132,18 +135,18 @@ struct Round<'a> {
 impl Round<'_> {
     fn find(&mut self, reason: Reason, about: About, severity: Severity, message: String) {
         let subject = Subject { who: Arc::clone(&self.client.client), reason, about };
-        self.checked.findings.push(Finding { subject, severity, message });
+        self.checked.findings.push(Finding { subject, severity, is_pressing: false, message });
     }
 
     fn uses(&mut self, limit: &Limit, about: About, figure: Option<Decimal>, severity: Option<Severity>) {
         self.checked.usage.push(Usage { limited: limit.limited, about, figure, limit: limit.amount, severity });
     }
 
-    fn funds(&mut self, limits: &ClientLimits<'_>) {
-        if self.client.funds.is_some() || self.client.positions.is_empty() || !limits.need_funds() {
+    fn funds(&mut self) {
+        if self.client.funds.is_some() || self.client.positions.is_empty() {
             return;
         }
-        let message = "no funds are entered, so the limits on margin and loss cannot be checked".to_string();
+        let message = "no funds are entered, so the limits and rules that go by them cannot be checked".to_string();
         self.find(Reason::FundsMissing, About::Everything, Severity::Warning, message);
     }
 
@@ -318,12 +321,12 @@ mod tests {
 
     /// Severities by what they are about.
     fn found(client: &ClientFigures<'_>, limits: &Limits) -> Vec<(Reason, About, Severity)> {
-        let checked = check(client, &limits.of_client("C1", None));
+        let checked = check(client, &limits.of_client("C1", None), false);
         checked.findings.iter().map(|f| (f.subject.reason, f.subject.about, f.severity)).collect()
     }
 
     fn message(client: &ClientFigures<'_>, limits: &Limits) -> String {
-        check(client, &limits.of_client("C1", None)).findings[0].message.clone()
+        check(client, &limits.of_client("C1", None), false).findings[0].message.clone()
     }
 
     const MARGIN: Reason = Reason::Limit(Limited::MarginUsed);
@@ -391,10 +394,11 @@ mod tests {
         let needs_funds = limits(&[(None, Limited::MarginUsed, dec!(80)), (None, Limited::Loss, dec!(10))]);
         let missing = client(None, &contract);
         assert_eq!(found(&missing, &needs_funds), [(Reason::FundsMissing, About::Everything, Severity::Warning)]);
-        let checked = check(&missing, &needs_funds.of_client("C1", None));
+        let checked = check(&missing, &needs_funds.of_client("C1", None), false);
         assert_eq!(checked.unsure, [MARGIN, LOSS]);
-        // nobody asks for funds without a limit that needs them, or without positions
+        // nobody asks for funds without a limit or a rule that needs them, or without positions
         assert_eq!(found(&missing, &limits(&[(None, Limited::GrossExposure, dec!(1))])), []);
+        assert_eq!(check(&missing, &limits(&[]).of_client("C1", None), true).findings.len(), 1);
         assert_eq!(found(&ClientFigures { positions: vec![], ..missing }, &needs_funds), []);
     }
 
@@ -443,7 +447,7 @@ mod tests {
         ]);
         let unsure = |misses_positions| {
             let client = ClientFigures { misses_positions, ..ClientFigures::default() };
-            check(&client, &limits.of_client("C1", None)).unsure
+            check(&client, &limits.of_client("C1", None), false).unsure
         };
         assert_eq!(unsure(true), [Limited::Loss, Limited::Position].map(Reason::Limit));
         assert!(unsure(false).is_empty());
@@ -474,10 +478,10 @@ mod tests {
             total: Sums { net_exposure: dec!(2000), in_doubt, ..Sums::default() },
             ..ClientFigures::default()
         };
-        let checked = check(&sums(true), &limits.of_client("C1", None));
+        let checked = check(&sums(true), &limits.of_client("C1", None), false);
         assert_eq!(checked.unsure, [LOSS, Reason::Limit(Limited::NetExposure)]);
         assert_eq!(checked.findings.len(), 1, "what is over a limit all the same still has its alert");
-        assert!(check(&sums(false), &limits.of_client("C1", None)).unsure.is_empty());
+        assert!(check(&sums(false), &limits.of_client("C1", None), false).unsure.is_empty());
     }
 
     #[test]
@@ -485,10 +489,10 @@ mod tests {
         let (contract, limits) = (contract(), limits(&[(None, Limited::MarginUsed, dec!(80))]));
         let mut client = client(Some(LAKH), &contract);
         client.margin = Some(MarginInUse { total: LAKH, is_complete: false });
-        let checked = check(&client, &limits.of_client("C1", None));
+        let checked = check(&client, &limits.of_client("C1", None), false);
         assert_eq!((checked.findings.len(), &checked.unsure[..]), (1, &[MARGIN][..]));
         client.margin = None;
-        let checked = check(&client, &limits.of_client("C1", None));
+        let checked = check(&client, &limits.of_client("C1", None), false);
         assert_eq!((checked.findings.len(), &checked.unsure[..]), (0, &[MARGIN][..]));
     }
 
@@ -507,7 +511,7 @@ mod tests {
                 open_interest: vec![OfUnderlying { id: 3, symbol: "INDEX", quantity: dec!(1200) }],
                 ..client(funds, &contract)
             };
-            let usage = check(&client, &limits.of_client("C1", None)).usage;
+            let usage = check(&client, &limits.of_client("C1", None), false).usage;
             usage.iter().map(|u| (u.limited, u.figure, u.share(), u.severity)).collect::<Vec<_>>()
         };
         let quantities = [

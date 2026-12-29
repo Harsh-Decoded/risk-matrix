@@ -56,6 +56,13 @@ impl ContractRow {
     }
 }
 
+/// The symbols of all indices that have futures or options.
+pub async fn index_symbols(db: &mut PgConnection) -> Result<HashSet<String>, sqlx::Error> {
+    let symbols: Vec<String> =
+        sqlx::query_scalar("SELECT symbol FROM reference.underlying WHERE kind = 'index'").fetch_all(db).await?;
+    Ok(symbols.into_iter().collect())
+}
+
 /// Stores the contracts of `date`. Loading the same day again replaces what it was given before.
 pub async fn store_contracts(
     db: &mut PgConnection,

@@ -1,11 +1,13 @@
 //! What a check can find, and the alert that comes of it.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
 use jiff::Timestamp;
 use kernel::Segment;
 
+use crate::domain::index_options::limits::{IndexLook, IndexSide};
 use crate::domain::limit::Limited;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -40,6 +42,22 @@ pub enum Reason {
     Banned,
     /// Somebody added to them on the trading day before.
     AddedInBan,
+    /// The options of one index are worth more than the exchanges or the desk allow.
+    IndexOptions(IndexSide, IndexLook),
+    /// A rule of the desk, by its permanent number.
+    Rule(i64),
+    /// A share of which every purchase has to be paid for and every sale delivered.
+    TradeForTrade,
+    /// An option was sold for less than whoever has it gets for exercising it.
+    SoldBelowWorth,
+    /// Trades came in under an ID that belongs to no client.
+    UnknownClient,
+    /// Somebody who is no client any more has positions or trades.
+    ClosedClient,
+    /// The same client was on both sides of a trade.
+    SelfTrade,
+    /// Two clients were.
+    CrossTrade,
 }
 
 /// Checks that run together. What one of them does not find any more says nothing about the others.
@@ -49,30 +67,72 @@ pub enum Area {
     Client,
     /// Stocks in the ban period, by tax number.
     Bans,
+    /// Options of an index while the exchanges look at random moments, by tax number.
+    IndexOptions,
+    /// What is left of them when the day ends.
+    IndexOptionsAtTheEnd,
+    /// Trades with the desk's own clients on both sides.
+    BothSides,
 }
 
 impl Reason {
-    const OTHERS: [Self; 3] = [Self::FundsMissing, Self::Banned, Self::AddedInBan];
-
     /// Used in the database.
-    pub fn code(self) -> &'static str {
-        match self {
+    pub fn code(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
+            Self::Rule(id) => return Cow::Owned(format!("rule {id}")),
             Self::Limit(limited) => limited.code(),
             Self::FundsMissing => "funds_missing",
             Self::Banned => "banned",
             Self::AddedInBan => "added_in_ban",
-        }
+            Self::IndexOptions(IndexSide::Net, IndexLook::DuringTheDay) => "index_net",
+            Self::IndexOptions(IndexSide::Long, IndexLook::DuringTheDay) => "index_long",
+            Self::IndexOptions(IndexSide::Short, IndexLook::DuringTheDay) => "index_short",
+            Self::IndexOptions(IndexSide::Net, IndexLook::EndOfDay) => "index_net_at_the_end",
+            Self::IndexOptions(IndexSide::Long, IndexLook::EndOfDay) => "index_long_at_the_end",
+            Self::IndexOptions(IndexSide::Short, IndexLook::EndOfDay) => "index_short_at_the_end",
+            Self::TradeForTrade => "trade_for_trade",
+            Self::SoldBelowWorth => "sold_below_worth",
+            Self::UnknownClient => "unknown_client",
+            Self::ClosedClient => "closed_client",
+            Self::SelfTrade => "self_trade",
+            Self::CrossTrade => "cross_trade",
+        })
+    }
+
+    /// All but the limits and the rules of the desk.
+    fn others() -> impl Iterator<Item = Self> {
+        let looks = [IndexLook::DuringTheDay, IndexLook::EndOfDay];
+        let of_index = looks.into_iter().flat_map(|look| IndexSide::ALL.map(|side| Self::IndexOptions(side, look)));
+        let single = [
+            Self::FundsMissing,
+            Self::Banned,
+            Self::AddedInBan,
+            Self::TradeForTrade,
+            Self::SoldBelowWorth,
+            Self::UnknownClient,
+            Self::ClosedClient,
+            Self::SelfTrade,
+            Self::CrossTrade,
+        ];
+        single.into_iter().chain(of_index)
     }
 
     pub fn from_code(code: &str) -> Option<Self> {
-        let other = Self::OTHERS.into_iter().find(|r| r.code() == code);
+        if let Some(id) = code.strip_prefix("rule ") {
+            return id.parse().ok().map(Self::Rule);
+        }
+        let other = Self::others().find(|r| r.code() == code);
         other.or_else(|| Limited::from_code(code).map(Self::Limit))
     }
 
     pub fn area(self) -> Area {
         match self {
-            Self::Limit(_) | Self::FundsMissing => Area::Client,
+            Self::Limit(_) | Self::FundsMissing | Self::Rule(_) => Area::Client,
+            Self::TradeForTrade | Self::SoldBelowWorth | Self::UnknownClient | Self::ClosedClient => Area::Client,
+            Self::SelfTrade | Self::CrossTrade => Area::BothSides,
             Self::Banned | Self::AddedInBan => Area::Bans,
+            Self::IndexOptions(_, IndexLook::DuringTheDay) => Area::IndexOptions,
+            Self::IndexOptions(_, IndexLook::EndOfDay) => Area::IndexOptionsAtTheEnd,
         }
     }
 }
@@ -135,8 +195,17 @@ impl Subject {
 pub struct Finding {
     pub subject: Subject,
     pub severity: Severity,
+    /// Worse than others of its severity, so that the desk hears of it although the alert was open before.
+    pub is_pressing: bool,
     /// For the desk, with the figures.
     pub message: String,
+}
+
+impl Finding {
+    /// When this rises, an alert is news again.
+    pub fn weight(&self) -> (Severity, bool) {
+        (self.severity, self.is_pressing)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,8 +272,8 @@ mod tests {
     #[test]
     fn what_stands_in_the_database_reads_back() {
         let limits = Limited::ALL.into_iter().map(Reason::Limit);
-        for reason in limits.chain([Reason::FundsMissing]) {
-            assert_eq!(Reason::from_code(reason.code()), Some(reason));
+        for reason in limits.chain(Reason::others()).chain([Reason::Rule(12)]) {
+            assert_eq!(Reason::from_code(&reason.code()), Some(reason));
         }
         for about in [About::Everything, About::Segment(Segment::NseFo), About::Underlying(5), About::Contract(-1)] {
             assert_eq!(About::read(&about.to_string()), Some(about));

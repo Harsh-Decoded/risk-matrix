@@ -2,18 +2,19 @@
 
 use std::collections::{HashMap, HashSet};
 
-use access::{Action, Entry, Right};
+use access::{Action, Entry};
 use axum::Json;
 use axum::extract::State;
 use jiff::Timestamp;
 use jiff::civil::Date;
-use limits::{About, Acknowledgement, Reason, StoredAlert};
+use limits::{About, Acknowledgement, IndexLook, IndexSide, Reason, StoredAlert};
 use reference::ContractName;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{Answer, Asked, Sent, Web, newest_day};
 use crate::guard::Asker;
+use crate::live::sees_alert;
 use crate::problem::Problem;
 
 /// More than a day has, and what one request can do in a moment.
@@ -34,7 +35,7 @@ pub struct AlertLine {
     pub who: String,
     pub is_account: bool,
     pub name: Option<String>,
-    pub kind: &'static str,
+    pub kind: String,
     pub severity: &'static str,
     pub segment: Option<String>,
     pub underlying: Option<String>,
@@ -50,14 +51,35 @@ pub struct AlertLine {
     pub is_unseen: bool,
 }
 
-/// What was checked, as a heading.
-fn kind(reason: Reason) -> &'static str {
-    match reason {
+/// What was checked, as a heading. `rules` has the names of the desk's rules by number.
+fn kind(reason: Reason, rules: &HashMap<i64, String>) -> String {
+    let name = match reason {
         Reason::Limit(limited) => limited.name(),
         Reason::FundsMissing => "No funds entered",
         Reason::Banned => "Stock in the ban period",
         Reason::AddedInBan => "Position added in the ban period",
-    }
+        Reason::IndexOptions(side, look) => {
+            let side = match side {
+                IndexSide::Net => "net",
+                IndexSide::Long => "long side",
+                IndexSide::Short => "short side",
+            };
+            let when = match look {
+                IndexLook::DuringTheDay => "",
+                IndexLook::EndOfDay => " at the end of the day",
+            };
+            return format!("Index options, {side}{when}");
+        }
+        // a rule that was removed since has no name any more
+        Reason::Rule(id) => return rules.get(&id).cloned().unwrap_or_else(|| "Rule of the desk".into()),
+        Reason::TradeForTrade => "Share in trade for trade",
+        Reason::SoldBelowWorth => "Option sold below its worth",
+        Reason::UnknownClient => "Trades without a client",
+        Reason::ClosedClient => "Closed client",
+        Reason::SelfTrade => "Trade with oneself",
+        Reason::CrossTrade => "Trade between two clients",
+    };
+    name.into()
 }
 
 impl AlertLine {
@@ -76,7 +98,7 @@ impl AlertLine {
             is_account: account.is_some(),
             name: client.or(account).cloned(),
             who: alert.subject.who.to_string(),
-            kind: kind(alert.subject.reason),
+            kind: kind(alert.subject.reason, &names.rules),
             severity: alert.severity.code(),
             segment,
             underlying,
@@ -100,6 +122,7 @@ pub struct Names {
     pub accounts: HashMap<String, String>,
     pub underlyings: HashMap<i64, String>,
     pub contracts: HashMap<i64, ContractName>,
+    pub rules: HashMap<i64, String>,
 }
 
 impl Names {
@@ -119,6 +142,7 @@ impl Names {
             accounts: reference::broker_account_names(db).await?.into_iter().collect(),
             underlyings: reference::underlying_names(db, &underlyings.into_iter().collect::<Vec<_>>()).await?,
             contracts: reference::contract_names(db, &contracts.into_iter().collect::<Vec<_>>()).await?,
+            rules: rule_names(db).await?,
         })
     }
 
@@ -136,6 +160,10 @@ impl Names {
     }
 }
 
+async fn rule_names(db: &mut sqlx::PgConnection) -> Result<HashMap<i64, String>, sqlx::Error> {
+    Ok(limits::read_rules(db).await?.into_iter().map(|rule| (rule.id, rule.line.name)).collect())
+}
+
 #[derive(Deserialize)]
 pub struct Which {
     /// Without it, the newest day that is loaded.
@@ -150,9 +178,7 @@ pub async fn list(State(web): Web, asker: Asker, Asked(which): Asked<Which>) -> 
     };
     let Some(day) = day else { return Ok(Json(Alerts { day: None, alerts: Vec::new() })) };
     let mut alerts = limits::read_alerts(&mut db, day).await?;
-    if !asker.person.may(Right::SeeAllClients) {
-        alerts.retain(|a| asker.person.clients.iter().any(|own| **own == *a.alert.subject.who));
-    }
+    alerts.retain(|a| sees_alert(&asker.person, &a.alert.subject.who, &a.alert.subject.reason.code()));
     let names = Names::of(&mut db, &alerts).await?;
     Ok(Json(Alerts { day: Some(day), alerts: alerts.into_iter().map(|a| AlertLine::new(a, &names)).collect() }))
 }
@@ -197,7 +223,9 @@ pub async fn acknowledge(State(web): Web, asker: Asker, Sent(seen): Sent<Seen>) 
     if !alerts.is_empty() {
         let line = |a: &StoredAlert| format!("{}: {}", a.alert.subject.who, a.alert.message);
         let subject = match &alerts[..] {
-            [one] => format!("{}, {}", one.alert.subject.who, kind(one.alert.subject.reason)),
+            [one] => {
+                format!("{}, {}", one.alert.subject.who, kind(one.alert.subject.reason, &rule_names(&mut tx).await?))
+            }
             many => format!("{} alerts", many.len()),
         };
         let after = json!({ "Comment": mark.comment, "Alerts": alerts.iter().map(line).collect::<Vec<_>>() });

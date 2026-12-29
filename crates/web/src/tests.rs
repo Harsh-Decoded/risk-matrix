@@ -332,7 +332,9 @@ async fn x3_a_trader_reads_the_alerts_of_the_own_clients_and_the_desk_acknowledg
         "INSERT INTO limits.alert (number, trading_day, reason, who, about, severity, message, raised_at, ended_at) VALUES
            (1, '2026-12-29', 'loss', 'C1', '', 'breach', 'Loss is too high', '2026-12-29 05:00Z', NULL),
            (2, '2026-12-29', 'net_exposure', 'C2', 'segment NSEFO', 'warning', 'Text', '2026-12-29 05:00Z', '2026-12-29 06:00Z'),
-           (3, '2026-12-28', 'loss', 'C2', '', 'breach', 'Text', '2026-12-28 05:00Z', '2026-12-28 06:00Z')",
+           (3, '2026-12-28', 'loss', 'C2', '', 'breach', 'Text', '2026-12-28 05:00Z', '2026-12-28 06:00Z'),
+           (4, '2026-12-28', 'cross_trade', 'C2', '', 'warning', 'Sold to C1', '2026-12-28 05:00Z', '2026-12-28 06:00Z'),
+           (5, '2026-12-28', 'rule 77', 'C1', '', 'warning', 'Text', '2026-12-28 05:00Z', '2026-12-28 06:00Z')",
     )
     .execute(&db)
     .await
@@ -345,9 +347,12 @@ async fn x3_a_trader_reads_the_alerts_of_the_own_clients_and_the_desk_acknowledg
     let own = trader.get("/api/alerts").await.json();
     assert_eq!((&own["day"], &own["alerts"][0]["segment"]), (&json!("2026-12-29"), &json!("NSE F&O")));
     assert_eq!(numbers(own), [2]);
-    assert_eq!(numbers(trader.get("/api/alerts?day=2026-12-28").await.json()), [3]);
+    assert_eq!(numbers(trader.get("/api/alerts?day=2026-12-28").await.json()), [3], "r2: 4 names another client");
 
     let desk = office.with_role(Role::RiskManager).await;
+    let before = desk.get("/api/alerts?day=2026-12-28").await.json();
+    let kinds: Vec<_> = (1..3).map(|at| before["alerts"][at]["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["Trade between two clients", "Rule of the desk"], "the rule has been removed");
     let seen = json!({ "day": "2026-12-29", "numbers": [1, 2], "comment": " Called " });
     assert_eq!(trader.ask(Method::POST, "/api/alerts/acknowledge", Some(seen.clone())).await.code(), "not_allowed");
     let reply = desk.ask(Method::POST, "/api/alerts/acknowledge", Some(seen.clone())).await;

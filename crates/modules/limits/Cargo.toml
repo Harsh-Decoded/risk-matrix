@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 kernel.workspace = true
 margin.workspace = true
+market-data.workspace = true
 positions.workspace = true
 reference.workspace = true
 jiff.workspace = true
@@ -19,6 +20,3 @@ rust_decimal.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-market-data.workspace = true

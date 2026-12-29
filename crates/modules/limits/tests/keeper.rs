@@ -10,9 +10,11 @@ use jiff::{SignedDuration, Timestamp};
 use kernel::Segment::NseFo;
 use kernel::{Check, State, ist};
 use limits::{
-    Acknowledgement, Alert, BanStanding, DeltaLine, Keeper, LimitLine, Limited, Member, Reason, Scope, Severity,
-    acknowledge, read_alerts, read_limits, remove_limits, remove_own_ban, save_limits, save_own_ban, store_ban_list,
-    store_delta_open_interest, store_limits,
+    Acknowledgement, Alert, Area, BanStanding, DeltaLine, IndexLimitLine, IndexLook, IndexSide, Keeper, LimitLine,
+    Limited, MarketLine, Member, Reason, ReportedTrade, ReportedTrades, RuleLine, Scope, Severity, Sources,
+    acknowledge, read_alerts, read_index_limits, read_limits, read_rules, remove_index_limits, remove_limits,
+    remove_own_ban, remove_rule, save_index_limits, save_limits, save_own_ban, save_rule, store_ban_list,
+    store_delta_open_interest, store_limits, store_open_interest, store_rules, store_volatility,
 };
 use margin::{
     Choices, ClientMargin, DayFile, FileKind, Margin, Margins, Parts, SegmentMargin, StoredFile, UnderlyingMargin,
@@ -22,7 +24,7 @@ use market_data::{Mark, Market, News};
 use positions::{Opened, OpeningLine, store_opening};
 use reference::{
     Client, ClientFunds, ClientStatus, ClosingLine, ClosingPrices, ContractLine, DayState, FundsLine, Identity, Pan,
-    Terms, TradeId, UnderlyingKind, UnderlyingName, finish_day, read_snapshot, set_ad_hoc_funds, store_clients,
+    Side, Terms, TradeId, UnderlyingKind, UnderlyingName, finish_day, read_snapshot, set_ad_hoc_funds, store_clients,
     store_closing_prices, store_contracts, store_funds,
 };
 use rust_decimal::{Decimal, dec};
@@ -36,8 +38,10 @@ const FUTURE: i64 = 10;
 struct Desk {
     db: PgPool,
     market: Arc<Market>,
+    newest_market: watch::Sender<Option<Arc<Market>>>,
     positions: positions::Keeper,
     newest_margins: watch::Sender<Option<Arc<Margins>>>,
+    newest_trades: watch::Sender<Option<Arc<ReportedTrades>>>,
     limits: Keeper,
     /// Where the margin files are.
     folder: PathBuf,
@@ -70,10 +74,16 @@ impl Desk {
         let positions = positions::Keeper::new(db.clone());
         let (newest_margins, margins) = watch::channel(None);
         let folder = temp_folder();
-        let limits = Keeper::new(db.clone(), positions.positions(), margins, folder.clone());
         let market = market(&db, DAY).await;
+        let (newest_market, prices) = watch::channel(None);
+        let (newest_trades, own_trades) = watch::channel(None);
+        let margin_files = folder.clone();
+        let sources = Sources { positions: positions.positions(), market: prices, margins, own_trades, margin_files };
+        let limits = Keeper::new(db.clone(), sources);
         let now = ist::at(DAY, 10, 0);
-        let mut desk = Self { db, market, positions, newest_margins, limits, folder, now, traded: 0 };
+        let traded = 0;
+        let mut desk =
+            Self { db, market, newest_market, positions, newest_margins, newest_trades, limits, folder, now, traded };
         desk.price(dec!(100)).await;
         desk
     }
@@ -87,6 +97,7 @@ impl Desk {
     }
 
     async fn step(&mut self) -> Vec<Check> {
+        self.newest_market.send_replace(Some(Arc::clone(&self.market)));
         self.positions.step(Some(&self.market), self.now).await;
         self.limits.step(self.now).await
     }
@@ -102,8 +113,14 @@ impl Desk {
 
     fn restart(&mut self) {
         self.positions = positions::Keeper::new(self.db.clone());
-        let (margins, folder) = (self.newest_margins.subscribe(), self.folder.clone());
-        self.limits = Keeper::new(self.db.clone(), self.positions.positions(), margins, folder);
+        let sources = Sources {
+            positions: self.positions.positions(),
+            market: self.newest_market.subscribe(),
+            margins: self.newest_margins.subscribe(),
+            own_trades: self.newest_trades.subscribe(),
+            margin_files: self.folder.clone(),
+        };
+        self.limits = Keeper::new(self.db.clone(), sources);
     }
 
     /// The files about banned stocks are read next to the other work, so this goes on until they are there.
@@ -130,21 +147,23 @@ fn limit(limited: Limited, amount: Decimal) -> LimitLine {
     LimitLine { scope: Scope::Everyone, segment: None, amounts: vec![(limited, amount)], warn_percent: dec!(80) }
 }
 
+fn contract(token: i64, identity: Identity) -> ContractLine {
+    let terms = Terms {
+        token,
+        name: None,
+        lot_size: 1,
+        multiplier: Decimal::ONE,
+        tick_size: None,
+        units: Decimal::ONE,
+        asset_code: None,
+    };
+    let underlying = UnderlyingName::Other { kind: UnderlyingKind::Index, symbol: "INDEX".into() };
+    ContractLine { identity, terms, underlying }
+}
+
 /// The future of the day, which settled at what it cost the day before.
 async fn contracts(db: &PgPool, day: Date) {
-    let contract = ContractLine {
-        identity: Identity::Future { symbol: "INDEX".into(), expiry: date(2027, 1, 28) },
-        terms: Terms {
-            token: FUTURE,
-            name: None,
-            lot_size: 1,
-            multiplier: Decimal::ONE,
-            tick_size: None,
-            units: Decimal::ONE,
-            asset_code: None,
-        },
-        underlying: UnderlyingName::Other { kind: UnderlyingKind::Index, symbol: "INDEX".into() },
-    };
+    let contract = contract(FUTURE, Identity::Future { symbol: "INDEX".into(), expiry: date(2027, 1, 28) });
     let mut tx = db.begin().await.unwrap();
     let before = ClosingLine {
         date: day.yesterday().unwrap(),
@@ -464,6 +483,84 @@ async fn r16_the_desk_bans_a_stock_and_takes_the_ban_back_while_the_program_runs
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r25_r27_options_on_an_index_are_watched_through_the_day(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000)))]).await;
+    let mut db = desk.db.acquire().await.unwrap();
+    // a call that moves like the index itself, worth 5,100 crore of it
+    let (expiry, strike, side) = (date(2027, 1, 28), dec!(1), Side::Call);
+    let call = contract(20, Identity::Option { symbol: "INDEX".into(), expiry, strike, side });
+    store_contracts(&mut db, NseFo, DAY, &[call]).await.unwrap();
+    store_volatility(&mut db, date(2026, 12, 28), &[("INDEX".into(), 0.12)]).await.unwrap();
+    open_with(&desk.db, DAY, &["A"], 2_040_000).await;
+    desk.market = market(&desk.db, DAY).await;
+    let is_unsure = |checks: &[Check]| checks.iter().any(|c| c.name == "Checks of index options");
+    desk.now = ist::at(DAY, 9, 30);
+    assert!(is_unsure(&desk.step().await), "the index has no value yet");
+    let newest = async |desk: &mut Desk, hour, minute, value| {
+        desk.now = ist::at(DAY, hour, minute);
+        desk.market.take(NseFo, &News::Index { symbol: "INDEX".into(), value }, desk.now);
+        assert!(!is_unsure(&desk.step().await));
+        let of_index = desk.stored(DAY).await.into_iter().filter(|a| a.subject.reason.area() == Area::IndexOptions);
+        of_index.map(|a| a.message).next_back()
+    };
+    assert_eq!(newest(&mut desk, 9, 31, dec!(15000)).await, None);
+    // coming close is one thing, and going over it starts the 15 minutes
+    assert!(newest(&mut desk, 9, 40, dec!(20000)).await.unwrap().contains("81.6 % of the"));
+    assert!(newest(&mut desk, 10, 0, dec!(25000)).await.unwrap().contains("still over at 10:15"));
+    let look = async |desk: &mut Desk, hour, minute| {
+        desk.now = ist::at(DAY, hour, minute);
+        let news = News::Index { symbol: "INDEX".into(), value: dec!(25000) };
+        desk.market.take(NseFo, &news, desk.now);
+        let checks = desk.step().await;
+        let found = |a: &Alert| match a.subject.reason {
+            Reason::IndexOptions(side, look) => Some((side, look, a.severity, a.ended_at.is_some())),
+            _ => None,
+        };
+        (desk.stored(DAY).await.iter().filter_map(found).collect::<Vec<_>>(), checks)
+    };
+    let net = |severity, has_ended| (IndexSide::Net, IndexLook::DuringTheDay, severity, has_ended);
+    let (alerts, checks) = look(&mut desk, 10, 0).await;
+    assert_eq!(alerts, [net(Severity::Warning, false)]);
+    let line = checks.iter().find(|c| c.name == "Index options").unwrap();
+    assert_eq!((line.state, line.detail.as_str()), (State::Ok, "1 holder"));
+    let standing = desk.limits.standing().borrow().clone().unwrap();
+    let position = &standing.index_options[0];
+    assert_eq!((&*position.who, &*position.symbol, position.price), ("A", "INDEX", Some(dec!(25000))));
+    assert_eq!(position.sides[0].value, dec!(51000000000));
+    assert_eq!(look(&mut desk, 10, 15).await.0, [net(Severity::Breach, false)]);
+
+    // the desk's own limit counts from the next look on, and no longer when it is taken back
+    let crores = [None, Some(dec!(3000)), None, None];
+    let own = IndexLimitLine { scope: Scope::Client("A".into()), index: Some("INDEX".into()), crores };
+    save_index_limits(&mut db, &IndexLimitLine { crores: [Some(dec!(1)), None, None, None], ..own.clone() })
+        .await
+        .unwrap();
+    save_index_limits(&mut db, &own).await.unwrap();
+    assert_eq!(read_index_limits(&mut db).await.unwrap(), std::slice::from_ref(&own));
+    let long = |severity, has_ended| (IndexSide::Long, IndexLook::DuringTheDay, severity, has_ended);
+    let expected = [net(Severity::Breach, false), long(Severity::Warning, false)];
+    assert_eq!(look(&mut desk, 10, 16).await.0, expected);
+    assert!(remove_index_limits(&mut db, &own.scope, own.index.as_deref()).await.unwrap());
+    assert!(!remove_index_limits(&mut db, &own.scope, own.index.as_deref()).await.unwrap());
+    // within again, and named until a second look could no longer find it over the limit
+    assert_eq!(look(&mut desk, 10, 17).await.0, expected);
+    for minute in [40, 41] {
+        look(&mut desk, 10, minute).await;
+    }
+    let ended = long(Severity::Warning, true);
+    assert_eq!(look(&mut desk, 10, 42).await.0, [net(Severity::Breach, false), ended]);
+
+    // what is open stays open over a restart and after the last look
+    desk.restart();
+    let end = |severity| (IndexSide::Net, IndexLook::EndOfDay, severity, false);
+    let expected = [net(Severity::Breach, false), ended, end(Severity::Warning)];
+    assert_eq!(look(&mut desk, 14, 50).await.0, expected);
+    let expected = [net(Severity::Breach, false), ended, end(Severity::Breach)];
+    assert_eq!(look(&mut desk, 16, 0).await.0, expected);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn r24_the_delta_open_interest_of_the_exchange_is_limited(db: PgPool) {
     let mut desk = Desk::new(db, &[("A", Some(dec!(1000)))]).await;
     let mut db = desk.db.acquire().await.unwrap();
@@ -482,4 +579,129 @@ async fn r24_the_delta_open_interest_of_the_exchange_is_limited(db: PgPool) {
     let alerts = desk.stored(DAY).await;
     assert_eq!(short(&alerts), [("A", delta, Severity::Breach, false)]);
     assert_eq!(alerts[0].message, "INDEX: 1,200 open in futures by the exchange's count, limit 1000");
+}
+
+fn rule(name: &'static str, figure: &'static str, condition: &'static str) -> RuleLine {
+    let field = |field: &str| match field {
+        "name" => Some(name),
+        "figure" => Some(figure),
+        "condition" => Some(condition),
+        _ => None,
+    };
+    RuleLine::read(field).unwrap()
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r28_a_rule_of_the_desk_has_alerts_like_a_limit(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000000)))]).await;
+    let mut db = desk.db.acquire().await.unwrap();
+    let detail = |checks: &[Check], name: &str| {
+        checks.iter().find(|c| c.name == name).map(|c| (c.state, c.detail.clone())).unwrap_or((State::Ok, "".into()))
+    };
+    store_rules(&mut db, &[rule("Exposure", "gross_exposure", "> 9500"), rule("Loss", "mtm", "< 0")]).await.unwrap();
+    // the price is 100, and the day began at 90
+    assert_eq!(detail(&desk.after(1).await, "Rules"), (State::Ok, "2 rules".into()));
+    let ids: Vec<(i64, String)> = read_rules(&mut db).await.unwrap().into_iter().map(|r| (r.id, r.line.name)).collect();
+    let raised = desk.stored(DAY).await;
+    assert_eq!(short(&raised), [("A", Reason::Rule(ids[0].0), Severity::Warning, false)]);
+    assert_eq!(raised[0].message, "Exposure: gross exposure ₹10,000 (rule: > ₹9,500)");
+
+    // the alert goes on when the list is loaded again, and neither the letters of the name nor the condition matter
+    let louder = RuleLine { severity: Severity::Breach, ..rule("EXPOSURE", "gross_exposure", "> 9600") };
+    store_rules(&mut db, &[louder]).await.unwrap();
+    desk.after(1).await;
+    let louder = desk.stored(DAY).await;
+    assert_eq!(short(&louder), [("A", Reason::Rule(ids[0].0), Severity::Breach, false)]);
+    assert_eq!(louder[0].raised_at, raised[0].raised_at);
+    assert_eq!(read_rules(&mut db).await.unwrap().len(), 1, "the other one was not in the new list");
+
+    // without the rule there is nothing to be alerted of
+    assert!(remove_rule(&mut db, "exposure").await.unwrap());
+    assert!(!remove_rule(&mut db, "exposure").await.unwrap());
+    desk.after(1).await;
+    desk.after(30).await;
+    assert_eq!(short(&desk.stored(DAY).await), [("A", Reason::Rule(ids[0].0), Severity::Breach, true)]);
+
+    // the market-wide limits come with the files of the day, also after the rule
+    save_rule(&mut db, &rule("Stock", "underlying_open_interest_percent", ">= 1")).await.unwrap();
+    assert_eq!(detail(&desk.after(1).await, "Market-wide limits").0, State::Warning, "there are none");
+    let market = MarketLine { symbol: "INDEX".into(), quantity: 0, market_wide_limit: 5000 };
+    store_open_interest(&mut db, date(2026, 12, 28), &[market]).await.unwrap();
+    assert_eq!(detail(&desk.after(1).await, "Market-wide limits").0, State::Ok);
+    let message = desk.stored(DAY).await.pop().unwrap().message;
+    assert_eq!(message, "Stock: open interest of the market-wide limit in INDEX 2 % (rule: >= 1 %)");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r31_trades_with_both_sides_ours_have_alerts_that_last_for_the_day(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000))), ("B", Some(dec!(1000)))]).await;
+    let contract = desk.market.day().days[&NseFo].contracts()[0].id;
+    let trade = |number: &str, buyer: &str, seller: &str| ReportedTrade {
+        contract,
+        number: number.into(),
+        buyer: buyer.into(),
+        seller: seller.into(),
+    };
+    let publish = |desk: &Desk, trades: &[ReportedTrade]| {
+        desk.newest_trades.send_replace(Some(Arc::new(ReportedTrades { day: DAY, trades: trades.to_vec() })));
+    };
+    publish(&desk, &[trade("7", "A", "A"), trade("8", "A", "X9")]);
+    desk.after(1).await;
+    let (own, cross) = (Reason::SelfTrade, Reason::CrossTrade);
+    let raised = desk.stored(DAY).await;
+    let expected = [
+        ("A", own, Severity::Warning, false),
+        ("A", cross, Severity::Warning, false),
+        ("X9", cross, Severity::Warning, false),
+    ];
+    assert_eq!(short(&raised), expected);
+    let message = "NSE F&O INDEX 28 Jan 2027 future: on both sides of a trade once, last in trade 7";
+    assert_eq!(raised[0].message, message);
+
+    // after a restart they are not over before the trades are read again
+    desk.newest_trades.send_replace(None);
+    desk.restart();
+    desk.after(100).await;
+    desk.after(100).await;
+    assert_eq!(desk.stored(DAY).await, raised);
+    // nothing new was traded, and the past stays as it was
+    publish(&desk, &[trade("7", "A", "A"), trade("8", "A", "X9")]);
+    desk.after(100).await;
+    desk.after(100).await;
+    assert_eq!(desk.stored(DAY).await, raised);
+
+    // a trade that is no longer in its file never happened
+    publish(&desk, &[trade("7", "A", "A"), trade("9", "A", "A")]);
+    desk.after(1).await;
+    desk.after(30).await;
+    let after = desk.stored(DAY).await;
+    let is_over: Vec<bool> = after.iter().map(|a| a.ended_at.is_some()).collect();
+    assert_eq!(is_over, [false, true, true]);
+    assert!(after[0].message.ends_with("2 times, last in trade 9"), "{}", after[0].message);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r32_a_client_who_was_closed_and_somebody_unknown_have_a_warning(db: PgPool) {
+    let mut desk = Desk::new(db, &[("A", Some(dec!(1000000)))]).await;
+    open(&desk.db, DAY, &["A", "X9"]).await;
+    let closed = Client {
+        code: "A".into(),
+        name: "A".into(),
+        status: ClientStatus::Closed,
+        pan: Some(Pan::new("ABCDE1234A").unwrap()),
+        broker_account: None,
+        trade_ids: vec![TradeId::everywhere("A")],
+    };
+    store_clients(&mut desk.db.acquire().await.unwrap(), None, Some(&[closed])).await.unwrap();
+    desk.market = market(&desk.db, DAY).await;
+    desk.price(dec!(100)).await;
+    let mut alerts = desk.stored(DAY).await;
+    alerts.retain(|a| a.subject.reason != Reason::FundsMissing);
+    alerts.sort_by(|a, b| a.subject.cmp(&b.subject));
+    let warning = Severity::Warning;
+    let expected = [("A", Reason::ClosedClient, warning, false), ("X9", Reason::UnknownClient, warning, false)];
+    assert_eq!(short(&alerts), expected);
 }

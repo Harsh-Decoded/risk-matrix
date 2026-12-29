@@ -23,6 +23,8 @@ shares/day-files/
   other-names.csv             only if others call an index otherwise than the exchange
   limits.csv                  see limits-and-alerts.md
   own-bans.csv                stocks that the desk bans by itself, see limits-and-alerts.md
+  index-limits.csv            only if the desk allows less in index options than the exchanges, see limits-and-alerts.md
+  rules.csv                   what else the desk wants to be warned of, see limits-and-alerts.md
   2026-12-29/                 the files of this trading day
     funds.csv                 what the clients have with the broker, see limits-and-alerts.md
 ```
@@ -57,6 +59,9 @@ A contract file named after the evening before, or after a day since the last tr
 
 Stocks in the ban period and the open interest behind it: `fo_secban_29122026.csv` and `combineoi_28122026.csv`, see
 [limits and alerts](limits-and-alerts.md#banned-stocks).
+
+Volatilities for the position limits of index options: `fovolt_28122026.csv`, of the trading day before, see
+[limits and alerts](limits-and-alerts.md#index-options).
 
 ## Opening positions
 

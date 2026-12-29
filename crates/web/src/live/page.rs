@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use access::{Person, Right};
 use axum::extract::ws::Utf8Bytes;
+use limits::Reason;
 use rpc::live::{Alerts, Mark, Underlying, Update};
 use serde::Deserialize;
 
@@ -16,6 +17,11 @@ use super::{Known, Live, Message, News};
 pub struct Wants {
     /// Positions, margins and everything about clients. Alerts come in any case.
     pub book: bool,
+}
+
+/// Whether an alert about `who` is for this person. One about a trade between two clients names the other one.
+pub fn sees_alert(person: &Person, who: &str, reason: &str) -> bool {
+    person.may(Right::SeeAllClients) || (person.may_see(who) && Reason::from_code(reason) != Some(Reason::CrossTrade))
 }
 
 pub struct Page {
@@ -65,7 +71,7 @@ impl Page {
     }
 
     fn own_alerts(&self, alerts: &Alerts) -> Alerts {
-        Alerts { open: alerts.open.iter().filter(|a| self.person.may_see(&a.who)).cloned().collect() }
+        Alerts { open: alerts.open.iter().filter(|a| sees_alert(&self.person, &a.who, &a.reason)).cloned().collect() }
     }
 
     /// `book` has at least what is in `update`.

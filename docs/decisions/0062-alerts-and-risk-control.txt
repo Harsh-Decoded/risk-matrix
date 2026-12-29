@@ -13,7 +13,7 @@ DECISION:
    there now, and can save once more.
 5. The page Alerts begins with what nobody has acknowledged, also when it has ended. An acknowledgement cannot be taken back,
    and one comment can be for many alerts.
-6. An alert about a broker account is for those who see all clients.
+6. An alert about a broker account or about a trade between two clients is for those who see all clients.
 
 OPTIONS CONSIDERED:
 Limits only by list or only on the page; a mark on each limit that says where it comes from, so that a list leaves those of

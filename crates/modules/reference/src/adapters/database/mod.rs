@@ -11,7 +11,7 @@ mod prices;
 mod snapshot;
 
 pub use clients::{ClientsStored, store_clients};
-pub use contracts::{ContractsStored, store_contracts};
+pub use contracts::{ContractsStored, index_symbols, store_contracts};
 pub use days::{calendar, close_day, data_version, finish_day, has_contracts, newest_day, store_holidays};
 pub use funds::{change_ad_hoc_funds, funds_version, read_ad_hoc_funds, read_funds, set_ad_hoc_funds, store_funds};
 pub use names::{ContractName, all_client_names, broker_account_names, client_names, contract_names, underlying_names};

@@ -33,11 +33,19 @@ pub async fn remove_limits(
     Ok(was_there)
 }
 
-fn codes(scope: &Scope) -> (Option<&str>, Option<&str>) {
+pub(super) fn codes(scope: &Scope) -> (Option<&str>, Option<&str>) {
     match scope {
         Scope::Client(code) => (Some(code), None),
         Scope::BrokerAccount(code) => (None, Some(code)),
         Scope::Everyone => (None, None),
+    }
+}
+
+pub(super) fn scope(client: Option<String>, account: Option<String>) -> Scope {
+    match (client, account) {
+        (Some(code), _) => Scope::Client(code),
+        (None, Some(code)) => Scope::BrokerAccount(code),
+        (None, None) => Scope::Everyone,
     }
 }
 
@@ -82,11 +90,7 @@ pub async fn read_limits(db: &mut PgConnection) -> Result<Vec<LimitLine>, sqlx::
     .fetch_all(db)
     .await?;
     let limits = rows.into_iter().map(|(client, account, segment, limited, amount, warn_percent)| {
-        let scope = match (client, account) {
-            (Some(code), _) => Scope::Client(code),
-            (None, Some(code)) => Scope::BrokerAccount(code),
-            (None, None) => Scope::Everyone,
-        };
+        let scope = scope(client, account);
         let segment = segment.map(|s| s.parse().map_err(|_| unexpected("a segment", &s))).transpose()?;
         let limited = Limited::from_code(&limited).ok_or_else(|| unexpected("a limited figure", &limited))?;
         Ok(Limit { scope, segment, limited, amount, warn_percent })

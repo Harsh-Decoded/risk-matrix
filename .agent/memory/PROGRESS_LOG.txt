@@ -6,10 +6,32 @@ DONE: The pages Alerts and Risk control with limits, their use and ad hoc funds,
   with two people at the same line. scripts/smoke.sh sets a limit through the pages and waits for its alert.
 IN PROGRESS: nothing half done.
 NEXT STEP: P-6.6, the pages for trades and order systems.
-BLOCKERS / WAITING ON: P-5.4 and P-5.5 for the parts index limits and own rules (P-6.8).
+BLOCKERS / WAITING ON: nothing.
 DECISIONS MADE: 0062.
 NOTES: useChange in ui/src/lib/server/change.ts is the one way to change something and read it again. The names of the kinds of
   alerts stand in crates/web/src/requests/alerts.rs.
+
+DATE: 2026-12-29   AGENT/PERSON: agent (limits)   TASKS: P-5.5
+DONE: rules.csv with the desk's own rules on 74 figures. Warnings without an entry: shares for delivery only, options sold
+  below what they are worth when exercised, unknown and closed clients, and trades with our own clients on both sides. One
+  price in twenty of 50 000 positions is revalued and checked, with five rules, in 31 milliseconds.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-5.6 and P-5.7 wait for the owner. The pages of P-6.5 and P-6.8 can be built.
+BLOCKERS / WAITING ON: Q-50 for messages by e-mail; Q-30 and Q-40 for a real day.
+DECISIONS MADE: 0053.
+NOTES: limits::Figure::all() has every figure with its code, name and meaning for a page. save_rule and remove_rule work by the
+  name of the rule. A query over a table that has just been filled can get a bad plan: see own_trades in the trades module.
+
+DATE: 2026-12-29   AGENT/PERSON: agent (limits)   TASKS: P-5.4
+DONE: load-day takes the clearing corporation's volatilities and the desk's index-limits.csv. Core counts what everybody holds
+  in the options of each index with the exchanges' formula, warns from 80 % of a limit, and names a likely breach after 15
+  minutes or from 14:45, and at the end of the day. Looking at 50 000 of them takes 10 milliseconds.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-5.5, the desk's own rules and the smaller checks.
+BLOCKERS / WAITING ON: Q-50 for messages by e-mail.
+DECISIONS MADE: 0052.
+NOTES: Standing.index_options has every holder with the use of each limit. limits::save_index_limits, remove_index_limits and
+  read_index_limits are for the pages; a change counts at the next look.
 
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.4
 DONE: Core tells web every second what changed in positions, margins and limits (rpc live/v1), web passes it on over one

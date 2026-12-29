@@ -16,6 +16,7 @@ use tokio::sync::broadcast;
 use tokio::time::{sleep, timeout};
 
 use self::book::Book;
+pub use self::page::sees_alert;
 
 /// Core says something every five seconds.
 const SILENT: Duration = Duration::from_secs(20);

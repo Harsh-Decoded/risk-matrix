@@ -7,7 +7,7 @@ use super::{FileProblem, Lines, Refusal};
 use crate::domain::funds::{ClientFunds, FundsLine};
 
 pub fn funds(bytes: &[u8]) -> Result<Lines<FundsLine>, FileProblem> {
-    let t = Table::named(bytes)?;
+    let t = Table::by_hand(bytes)?;
     let (code, ledger, ad_hoc) = (t.column("code")?, t.column("ledger")?, t.column("ad_hoc")?);
     let mut lines = t.read(|row| {
         let client = row.need(code, "the code")?.to_uppercase();

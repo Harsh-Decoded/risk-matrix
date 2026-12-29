@@ -2,6 +2,8 @@
 //! load can stop anywhere and be started again.
 
 mod bans;
+mod index_options;
+mod rules;
 
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
@@ -86,6 +88,7 @@ async fn load(
         margin_files: places.margin_files,
         accept_doubtful,
         clients_are_new: false,
+        contracts_are_new: false,
         report: Report { day, segments: vec![], files: vec![], unused: vec![], warnings: vec![] },
     };
     run.holidays(&standing).await?;
@@ -93,6 +96,8 @@ async fn load(
     run.other_names(&standing).await?;
     run.limits(&standing).await?;
     run.own_bans(&standing).await?;
+    run.index_limits(&standing).await?;
+    run.rules(&standing).await?;
     let calendar = reference::calendar(run.db).await?;
     let mut used = Vec::new();
     for segment in Segment::ALL {
@@ -106,6 +111,7 @@ async fn load(
     if run.report.segments.iter().any(is_open) {
         let previous = calendar.previous_trading_day(Segment::NseFo, day);
         run.bans(previous, &of_day, &mut used).await?;
+        run.volatility(previous, &of_day, &mut used).await?;
     }
     run.finish().await?;
     if trades {
@@ -144,6 +150,8 @@ struct Run<'a> {
     accept_doubtful: bool,
     /// Whether this load has changed the client list.
     clients_are_new: bool,
+    /// The same of the contracts of any segment.
+    contracts_are_new: bool,
     report: Report,
 }
 
@@ -288,6 +296,7 @@ impl Run<'_> {
                     (list.items.len(), vec![format!("{} new, {} changed, {} ended", s.new, s.changed, s.ended)])
                 });
                 contracts_are_new = stored.is_ok();
+                self.contracts_are_new |= contracts_are_new;
                 self.report.files.push(end(tx, day, list, stored).await?);
             }
         }

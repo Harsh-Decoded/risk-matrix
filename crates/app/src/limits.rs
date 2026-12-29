@@ -5,10 +5,12 @@ use std::time::Duration;
 
 use anyhow::Result;
 use jiff::Timestamp;
-use limits::Keeper;
+use limits::{Keeper, ReportedTrades, Sources};
+use market_data::CurrentMarket;
 use platform::board::Board;
 use platform::db;
 use positions::Positions;
+use tokio::sync::watch;
 
 use crate::live_margins::CurrentMargins;
 use crate::settings::Installation;
@@ -21,9 +23,16 @@ const VALID_FOR: Duration = Duration::from_secs(60);
 const POOL: u32 = 2;
 
 /// Nothing is checked or written before `run`.
-pub fn keeper(site: &Installation, positions: Arc<Positions>, margins: CurrentMargins) -> Result<Keeper> {
+pub fn keeper(
+    site: &Installation,
+    positions: Arc<Positions>,
+    market: CurrentMarket,
+    margins: CurrentMargins,
+    own_trades: watch::Receiver<Option<Arc<ReportedTrades>>>,
+) -> Result<Keeper> {
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
-    Ok(Keeper::new(db::pool(&login, POOL), positions, margins, site.paths.margin_files()))
+    let sources = Sources { positions, market, margins, own_trades, margin_files: site.paths.margin_files() };
+    Ok(Keeper::new(db::pool(&login, POOL), sources))
 }
 
 pub fn run(mut keeper: Keeper, board: Arc<Board>) {

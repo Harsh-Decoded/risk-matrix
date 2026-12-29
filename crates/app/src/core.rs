@@ -18,7 +18,9 @@ use tonic::service::Routes;
 use crate::live_margins::Sources;
 use crate::node::{self, Role};
 use crate::settings::Installation;
-use crate::{day, limits, live_figures, live_margins, margins, positions, show_margins, show_positions, show_prices};
+use crate::{
+    day, limits, live_figures, live_margins, margins, own_trades, positions, show_margins, show_positions, show_prices,
+};
 
 const CYCLE: Duration = Duration::from_secs(1);
 const HANGS_AFTER: Duration = Duration::from_secs(30);
@@ -43,7 +45,8 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let market = day::watch(site, Arc::clone(&board), saved)?;
     let positions = positions::watch(site, Arc::clone(&board), market.clone())?;
     let (newest_margins, margins) = watch::channel(None);
-    let limits = limits::keeper(site, Arc::clone(&positions), margins.clone())?;
+    let own_trades = own_trades::watch(site, Arc::clone(&board), Arc::clone(&positions))?;
+    let limits = limits::keeper(site, Arc::clone(&positions), market.clone(), margins.clone(), own_trades)?;
     let live = live_figures::Sources {
         positions: Arc::clone(&positions),
         market: market.clone(),

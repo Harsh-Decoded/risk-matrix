@@ -15,6 +15,7 @@ mod margins;
 mod migrate;
 mod node;
 mod order_systems;
+mod own_trades;
 mod positions;
 mod screens;
 mod settings;

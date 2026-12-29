@@ -196,10 +196,12 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  lists([limits, funds, bans, open interest]) -- load-day --> db[(PostgreSQL)]
+  lists([limits, rules, funds, bans, open interest, volatilities]) -- load-day --> db[(PostgreSQL)]
   db -- when their version rises --> keeper[Keeper: twice a second]
   positions[Positions and totals] --> keeper
   margins[Margins] --> keeper
+  prices[Values of the indices] --> keeper
+  trades[Trades with our clients on both sides] --> keeper
   span([SPAN files]) -- deltas, read beside the checks --> keeper
   keeper -- alerts that changed, bases of banned stocks --> db
   keeper -- open alerts, use of every limit --> readers[Whoever shows them]
@@ -216,6 +218,11 @@ flowchart LR
   `reference.funds_version`, in the same transaction. Core looks at both on every round.
 - **Bans have a base.** What everybody held when a ban began is stored as positions and not as a number, so base and
   position are always counted with the same deltas. [Decision 0051](decisions/0051-how-bans-are-judged.txt).
+- **Index options are looked at all the time.** The exchanges look at moments that nobody knows before, so each one counts.
+  The keeper remembers for the last 15 minutes when somebody was over a limit, and nothing longer.
+  [Decision 0052](decisions/0052-how-index-options-are-watched.txt).
+- **A rule is a figure and a condition.** The figures are a fixed list in `domain/rule/figure.rs`, and only those that a rule
+  asks for are worked out. [Decision 0053](decisions/0053-rules-of-the-desk-and-smaller-checks.txt).
 - **What takes seconds runs beside the checks.** `BanWatch` reads the SPAN files in the background. Until it is done, what
   was known before stays in use, and open alerts stay open.
 - **Core gives an alert its number.** So alerts are found and counted while the database is away, and written afterwards.

@@ -44,7 +44,7 @@ pub fn ban_list(bytes: &[u8], day: Date) -> Result<Lines<Vec<String>>, FileProbl
 
 /// The stocks that the desk bans by itself. It counts as one line too, and it can be empty.
 pub fn own_bans(bytes: &[u8]) -> Result<Lines<Vec<String>>, FileProblem> {
-    let t = Table::named(bytes)?;
+    let t = Table::by_hand(bytes)?;
     let symbol = t.column("symbol")?;
     let lines = t.read(|row| Ok(row.need(symbol, "the symbol")?.to_uppercase()));
     if let Some((reason, at)) = lines.bad.reasons().next() {
