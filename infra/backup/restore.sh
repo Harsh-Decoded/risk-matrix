@@ -8,6 +8,7 @@ set -uo pipefail
 
 readonly PLACE=/var/lib/postgresql/18
 readonly DATA=$PLACE/docker
+readonly WRITTEN_TIME='^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$'
 
 give_up() { echo "$1"; exit 1; }
 
@@ -47,9 +48,12 @@ is_stopped() {
 until=$*
 is_stopped || give_up "the database is running or just starting. First: docker compose stop"
 if [ -n "$until" ]; then
-    # a day alone would mean its first moment, which nobody expects
-    { [[ $until == *:* ]] && until=$(date -d "$until" "+%Y-%m-%d %H:%M:%S%:z" 2>/dev/null); } ||
+    # One form only: a day alone would mean its first moment, and 11/01 the first of November.
+    { [[ $until =~ $WRITTEN_TIME ]] && until=$(date -d "$until" "+%Y-%m-%d %H:%M:%S%:z" 2>/dev/null); } ||
         give_up "\"$*\" is not a time, write it as \"2026-12-29 14:30\""
+    # It would bring back all changes, also the mistake before which somebody wants to go.
+    [ "$(date -d "$until" +%s)" -le "$(date +%s)" ] ||
+        give_up "\"$*\" is still to come. Give a time that is over, or none to get all changes"
 fi
 all=$(copies) || give_up "the folder of the copies cannot be read"
 usable=$(for one in $all; do

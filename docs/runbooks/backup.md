@@ -54,6 +54,8 @@ docker compose up -d
 - **Restore first, and start after it.** Whoever starts everything after a loss gets a new, empty database. Nothing is lost by
   that: the copies of the old one stay. The restore then says that there are copies of two databases, and gives the command
   for each. Take the older one.
+- A time is written exactly as above, with the year first. One that is still to come is refused, because it would bring back
+  all changes, also the mistake.
 - The present database is set aside and not deleted. The command says where it is. Delete it when all is well.
 - When something goes wrong, the command says what, and the present database stays in use. A damaged copy is left out, and the
   one before it is taken with all changes since.

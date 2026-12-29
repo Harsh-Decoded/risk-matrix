@@ -207,6 +207,8 @@ docker exec smoke-backup-starting bash -c 'until pg_isready -q; [ $? -eq 1 ]; do
 refuses "the database is running or just starting" compose run --rm restore
 docker stop smoke-backup-starting >/dev/null
 refuses "is not a time" compose run --rm restore 2026-12-29
+refuses "is not a time" compose run --rm restore "01/02/2026 14:30"
+refuses "is still to come" compose run --rm restore "$(TZ=Asia/Kolkata date -d '1 year' '+%F %H:%M')"
 printf '#!/bin/sh\necho "$@" >> /backups/arguments\nexec /usr/bin/psql "$@"\n' > "$work/psql"
 chmod 755 "$work/psql"
 # shellcheck disable=SC2086 # the time without quotation marks counts as well
