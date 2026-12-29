@@ -16,13 +16,14 @@ use rpc::live::{
     MarginFiles, Mark, Money, Parts, Peak, Position, SegmentMargin, Underlying, UnderlyingMargin, Update, Usage,
 };
 use rpc::margins::{Delivery, LotMargin, LotSide};
+use rpc::prices::{self, ListedQuote, Quote};
 use rust_decimal::dec;
 use serde::Serialize;
 use serde_json::json;
 
 use super::{
     alerts, audit, bans, calendar, client_list, clients, contracts, day_load, funds, health, holders, index_options,
-    margins, order_systems, saved, session, trades, underlyings, users,
+    margins, order_systems, quotes, results, saved, session, trades, underlyings, users,
 };
 use crate::live::Message;
 use crate::problem::ProblemBody;
@@ -113,6 +114,7 @@ fn samples() -> String {
     };
     out.add("ClientFundsList", funds::Funds { day: Some(DAY), list_of: Some(DAY), clients: vec![funds] });
     out.add("DayAlerts", alerts::Alerts { day: Some(DAY), alerts: vec![day_alert()] });
+    out.add("WaitingAlerts", alerts::WaitingAlerts { breaches: 2, warnings: 5 });
     out.add("Acknowledged", alerts::Acknowledged { acknowledged: 2, already: 1 });
     out.add("DayTrades", day_trades());
     out.add("OrderSystems", order_systems());
@@ -556,6 +558,27 @@ fn exchange_samples(out: &mut Samples) {
     let of_call = LotMargin { contract: 2, value: Some("1000".into()), bought: Some(known), sold: Some(unknown) };
     let lots = vec![margins::LotLine::new(share.clone(), None), margins::LotLine::new(call.clone(), Some(of_call))];
     out.add("LotMargins", margins::LotMargins { day: Some(DAY), found: 2, contracts: lots });
+    let greeks = prices::Greeks {
+        volatility: 0.125,
+        volatility_from: "last trade".into(),
+        underlying_traded_today: true,
+        delta: 0.5,
+        gamma: 0.0004,
+        theta: -2.5,
+        vega: 4.0,
+        theoretical: "101.25".into(),
+    };
+    let traded = Quote { last: Some("100.5".into()), traded_today: true, greeks: Some(greeks), ..Quote::default() };
+    let unknown = Quote { no_greeks: Some("the underlying has no price".into()), ..Quote::default() };
+    let quote = |quote: Quote| ListedQuote {
+        contract: 1,
+        previous: quote.last.clone(),
+        traded_at: quote.last.is_some().then_some(1_798_536_600_000),
+        underlying: quote.last.clone(),
+        quote: Some(quote),
+    };
+    let lines = [quote(traded), quote(unknown)].map(quotes::QuoteLine::from);
+    out.add("Quotes", quotes::Quotes { quotes: lines.into() });
     out.add("Contracts", contracts::Contracts { found: 2, contracts: vec![share, call] });
     let holiday = |closure| calendar::Holiday { date: DAY, segment: "MCX", occasion: "A holiday".into(), closure };
     out.add("Calendar", calendar::Calendar { holidays: ["full", "morning", "evening"].map(holiday).into() });
@@ -587,6 +610,9 @@ fn day_samples(out: &mut Samples) {
             request: Some(request.into()),
         },
     );
+    let result = results::DayResult { day: DAY, mtm: Some("-125.5".into()), missing: vec!["MCX"], is_complete: true };
+    let open = results::DayResult { day: DAY, mtm: None, missing: vec!["NSEFO", "MCX"], is_complete: false };
+    out.add("MonthResults", results::MonthResults { days: vec![result, open] });
     let run = |result| {
         let day = (result == RunResult::Fine).then_some(DAY);
         Run { job: Job::Load, day, started: AT, ended: AT, result, summary: "loaded: Funds".into() }.into()

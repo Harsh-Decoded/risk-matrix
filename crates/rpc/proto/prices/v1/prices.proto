@@ -4,6 +4,7 @@ package prices.v1;
 // Core answers this with the prices it holds at this moment.
 service Prices {
   rpc FindQuotes(FindQuotesRequest) returns (FindQuotesResponse);
+  rpc ListQuotes(ListQuotesRequest) returns (ListQuotesResponse);
 }
 
 message FindQuotesRequest {
@@ -18,6 +19,26 @@ message FindQuotesResponse {
   repeated Quote quotes = 1;
   // Of the underlying itself.
   optional string underlying = 2;
+}
+
+message ListQuotesRequest {
+  repeated int64 contracts = 1;
+}
+
+message ListQuotesResponse {
+  // Without those that the loaded day does not have.
+  repeated ListedQuote quotes = 1;
+}
+
+message ListedQuote {
+  int64 contract = 1;
+  Quote quote = 2;
+  // What the trading day before ended at.
+  optional string previous = 3;
+  // Of the last trade, in milliseconds since 1970.
+  optional int64 traded_at = 4;
+  // The price of the underlying.
+  optional string underlying = 5;
 }
 
 // Prices are decimal texts, because a floating point number cannot hold every price.

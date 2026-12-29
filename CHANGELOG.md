@@ -69,6 +69,11 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   is old or missing. Every step of a margin can be opened and copied.
 - The page Day load: how each segment of a day stands, what is missing, every file with its lines in use and left out, and
   the runs that loaded, closed and cleaned up. A day can be loaded at once, also with files that were refused.
+- The page Overview: MTM of today and of every trading day of the month, margin, alerts to review, segments, the clients to look
+  at first, and what is missing.
+- The page Underlying view: all positions by underlying and client, with net calls, puts and futures and the delta in rupees.
+- The page Market watch: prices and Greeks of any contracts, in lists of one's own.
+- A count of the alerts to review at the top of every page, and messages about new ones.
 - Special trading sessions are entered on the page Market calendar.
 - The page Contracts shows what one lot needs, bought and sold.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only

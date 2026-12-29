@@ -27,7 +27,7 @@ const result = (id: string, header: string, width: number, value: Column['value'
   colour: 'pnl',
   ...more,
 })
-const greek = (id: string, header: string, decimals: number, value: Column['value'], hint?: string): Column => ({ id, header, kind: 'number', decimals, width: 80, value, hint })
+const greek = (id: string, header: string, decimals: number, value: Column['value'], hint?: string): Column => ({ id, header, kind: 'number', decimals, width: 80, summary: 'sum', value, hint })
 /** An amount of today's trades: nothing when there were none. */
 const ofTrades = (amount: number | null, quantity: number) => (quantity === 0 ? null : amount)
 

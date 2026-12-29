@@ -1,0 +1,34 @@
+DECISION 0068: Overview, underlying view, market watch and messages about alerts
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The page Overview is what a user sees after signing in: the MTM of today and of the month, the margin, the alerts to review,
+   every trading day of the month, the segments, the largest losses, and who uses the most of the funds. Above them stands
+   what is missing, with the page that shows more.
+2. The bars of the month come from the closed days, and today from the live positions. A day that was not closed, or not
+   completely, says so. When the days do not add up to the MTM of the month, the page names both figures.
+3. The bell counts the alerts of the present day that nobody has reviewed. A message appears for a new alert, or for a warning
+   that became a breach: at most one in ten seconds, none on the page Alerts, and every user can switch them off.
+4. There is no separate box of messages. The page Alerts has them all, with who reviewed what.
+5. The page Underlying view shows the same positions as the other two, by underlying and then by client, with net calls,
+   puts, futures and shares, their MTM and the delta in rupees. A pair that is not in rupees has no delta in rupees.
+6. The page Market watch shows the prices and Greeks of any contracts, asked once a second. A user has any number of lists,
+   which only that user sees, with at most 100 contracts each. The page Contracts can put a contract into a list.
+7. Every sum says what it is without: positions without an MTM, clients whose funds are not known, options without Greeks, and
+   a count of alerts that could not be read. A client without positions stays in a closed day, marked as not complete, when
+   a trade or an opening position may be missing.
+8. Market depth, traded volume, open interest and price charts are left out, because the calculation program does not keep
+   them.
+
+OPTIONS CONSIDERED:
+The portfolio as the first page; one message for every alert; lists of contracts that all users share; a table with underlyings
+as rows and clients as columns.
+
+WHY:
+On a moving day dozens of alerts come within seconds, and a message for each would hide the screen. The third view needs no
+figures of its own, so it is another look of the same table. A list to watch is a habit of one person.
+
+REVISIT WHEN:
+The desk asks for depth, volume or charts: the exchange lines carry them, and they need storage.

@@ -5,7 +5,9 @@ mod application;
 mod domain;
 
 pub use adapters::broker_file::read as read_broker_file;
-pub use adapters::closings::{ClientDay, client_days, closed_positions, closed_segments, newest_closed};
+pub use adapters::closings::{
+    ClientDay, DayTotal, client_days, closed_positions, closed_segments, day_totals, newest_closed,
+};
 pub use adapters::database::{
     OpenedBy, delete_left_out_before, opened_by, opening_left_out, opening_load, opening_names, read_opening,
     store_opening,

@@ -1,14 +1,18 @@
 // A search in the contracts of any loaded day, with lot sizes and the last closing prices.
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { EyeIcon } from 'lucide-react'
 import { SelectField } from '@/components/app/form'
 import { ErrorState } from '@/components/app/states'
 import { Note } from '@/components/app/text'
 import { DataGrid } from '@/grid/DataGrid'
+import type { RowAction } from '@/grid/types'
 import { useDebounced } from '@/hooks/use-debounced'
 import { fmtDate } from '@/lib/format'
+import { useContractDay, useContracts } from '@/lib/server/contracts'
 import type { ContractLine } from '@/lib/server/types'
+import { toast } from '@/lib/toast'
+import { holds, isFull, newList, useWatchLists, withContract } from '@/lib/watchLists'
 import { PageToolbar } from '@/workspace/PageToolbar'
-import { useContractDay, useContracts } from './data'
 import { EVERY, foundInWords, SearchBox, SegmentChoice, type SearchText } from './Search'
 import { contractsSchema } from './schema'
 
@@ -27,6 +31,20 @@ export function ContractsTab({ text, onText }: SearchText) {
   const q = useContracts({ day, segment: segment === EVERY ? '' : segment, words })
   const { found = 0, contracts = NONE } = q.data ?? {}
   const hasNoDay = loaded.data !== undefined && day === ''
+  const { lists, isKnown, change } = useWatchLists()
+  const rowMenu = useCallback(
+    ({ id, contract: name, segment }: ContractLine): RowAction[] =>
+      (!isKnown ? [] : lists.length > 0 ? lists : [newList(lists)])
+        .filter((list) => !holds(list, id) && !isFull(list))
+        .map((list) => ({
+          label: `Watch in ${list.name}`,
+          icon: EyeIcon,
+          onSelect: async () => {
+            if (await change(list, (now) => withContract(now, { id, name, segment }))) toast.push({ tone: 'info', title: `${name} is in ${list.name}`, href: '/market-watch' })
+          },
+        })),
+    [lists, isKnown, change],
+  )
 
   return (
     <>
@@ -47,6 +65,7 @@ export function ContractsTab({ text, onText }: SearchText) {
           viewKey={`${day} ${segment} ${words}`}
           loading={!q.data && !hasNoDay}
           footer={false}
+          rowMenu={rowMenu}
           empty={hasNoDay ? 'No trading day is loaded yet' : 'No contract fits the search'}
         />
       </div>

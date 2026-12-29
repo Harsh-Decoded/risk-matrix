@@ -1,7 +1,6 @@
 // Which rows the pages of positions show.
 import { isInBreach } from '@/grid/schemas/clientMarks'
 import type { PositionRow } from '@/lib/live/rows'
-import { SEGMENTS } from '@/lib/server/words.gen'
 
 export type Wanted = {
   client: string | null
@@ -27,11 +26,4 @@ export function rowsWanted(all: readonly PositionRow[], { client, underlying, se
     if (underlying !== null && r.instrument.underlying.id !== underlying) return false
     return (segment === '' || r.instrument.segment === segment) && (!openOnly || r.net !== 0)
   })
-}
-
-/** The MTM of the day in each segment that has positions, in the exchanges' order. */
-export function mtmBySegment(all: readonly PositionRow[]): { code: string; name: string; mtm: number }[] {
-  const sums = new Map<string, number>()
-  for (const { instrument, dayMtm } of all) if (instrument) sums.set(instrument.segment, (sums.get(instrument.segment) ?? 0) + (dayMtm ?? 0))
-  return SEGMENTS.filter((s) => sums.has(s.code)).map((s) => ({ ...s, mtm: sums.get(s.code) ?? 0 }))
 }

@@ -11,6 +11,17 @@ DECISIONS MADE: 0073.
 NOTES: For the pages: reference::{company_actions, company_actions_reach, changed_overnight}. A symbol that changed is kept in
   reference.former_symbol, so the broker's file and the desk's lists may use the old one.
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.10
+DONE: The pages Overview, Underlying view and Market watch, the count of alerts at the bell and messages about new ones. Tried
+  in a browser with the keyboard, as a trader, on a phone, in dark colours and with core stopped.
+IN PROGRESS: nothing half done.
+NEXT STEP: the comparison of the broker's opening file on the page Day load, then the measurement of rule X4.
+BLOCKERS / WAITING ON: nothing.
+DECISIONS MADE: 0068.
+NOTES: The made-up figures now raise and end alerts by themselves, so messages can be tried. The month on the overview needs
+  closed days in positions.closing and positions.client_day. The closing now also keeps clients without positions when one may
+  be missing, so its count of clients can be larger than before.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.4
 DONE: What becomes of contracts that end: money, shares or a future (app settlement). What a day should open with by our own
   count, and how the broker's file differs from it (app compare-opening, line "Opening positions" of intake). A day can be

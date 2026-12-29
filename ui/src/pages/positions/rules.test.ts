@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Book } from '@/lib/live/book'
 import { contract, news, position, state, whole } from '@/lib/live/live.fixtures'
 import { positionMark } from '@/grid/schemas/clientMarks'
-import { EVERYTHING, mtmBySegment, rowsWanted, type Wanted } from './rules'
+import { EVERYTHING, rowsWanted, type Wanted } from './rules'
 
 function rows() {
   const book = new Book()
@@ -30,12 +30,6 @@ describe('the rows of the pages of positions', () => {
     // bought and sold again today
     expect(keys({ openOnly: true })).toEqual(['C1|1', 'C1|2', 'C2|9'])
     expect(keys({ inBreachOnly: true })).toEqual([])
-  })
-  it('have an MTM for each segment, in the order of the exchanges', () => {
-    expect(mtmBySegment(rows())).toEqual([
-      { code: 'NSEFO', name: 'NSE F&O', mtm: 300 },
-      { code: 'MCX', name: 'MCX', mtm: 0 },
-    ])
   })
   it('have the mark of their client', () => {
     const marks = rows().map((r) => [r.key, positionMark(r)?.kind])

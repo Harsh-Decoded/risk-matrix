@@ -5,7 +5,6 @@ import type { LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SidebarMenuButton } from '@/components/ui/sidebar'
 import { cn } from '@/lib/utils'
-import { CountBadge } from './badges'
 
 /** A page in a list (sidebar, rail group, phone group sheet): stock SidebarMenuButton, solid when it is the page shown. */
 export function NavMenuButton({ className, ...props }: ComponentProps<typeof SidebarMenuButton>) {
@@ -25,15 +24,13 @@ type GroupButtonProps = Omit<ComponentProps<typeof Button>, 'children'> & {
   label: string
   /** the group holds the page shown: a primary pill behind the icon, the name in the primary colour */
   active: boolean
-  /** open alerts on the Risk group */
-  count?: number
 }
 
 /**
  * A page group as its icon in a pill with the name under it (sidebar rail, phone bottom bar). Only the pill takes the
  * hover tint and the selected colour, so the rail stays light. Arrow keys reach it (data-nav-item).
  */
-export function NavGroupButton({ icon: Icon, label, active, count, className, ...props }: GroupButtonProps) {
+export function NavGroupButton({ icon: Icon, label, active, className, ...props }: GroupButtonProps) {
   return (
     <Button
       variant="ghost"
@@ -48,7 +45,6 @@ export function NavGroupButton({ icon: Icon, label, active, count, className, ..
     >
       <span className="relative flex h-7 w-12 items-center justify-center rounded-full transition-colors group-hover/nav:bg-sidebar-accent group-aria-expanded/nav:bg-sidebar-accent group-aria-[current=true]/nav:bg-sidebar-primary group-aria-[current=true]/nav:text-sidebar-primary-foreground">
         <Icon className="size-5" />
-        {!!count && <CountBadge count={count} tone="destructive" />}
       </span>
       {/* the name a step smaller than the text size picked, so it stays under the pill */}
       <span className="text-[0.85em] leading-tight">{label}</span>
