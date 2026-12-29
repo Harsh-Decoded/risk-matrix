@@ -16,8 +16,8 @@ use wire::live_client::LiveClient;
 use wire::live_server::{Live, LiveServer};
 pub use wire::{
     Account, Accounts, Alert, Alerts, BanHolder, BannedStock, Bans, Client, Contract, ContractMargin, Funds, Greeks,
-    IndexOptions, IndexPosition, IndexUsage, Margin, Mark, Money, NearBan, Parts, Peak, Position, SegmentMargin, State,
-    Underlying, UnderlyingMargin, Update, Usage,
+    IndexOptions, IndexPosition, IndexUsage, Margin, MarginFile, MarginFiles, Mark, Money, NearBan, Parts, Peak,
+    Position, SegmentMargin, State, Underlying, UnderlyingMargin, Update, Usage,
 };
 
 /// A position as browsers get it: there are tens of thousands, and names would make them three times as long.

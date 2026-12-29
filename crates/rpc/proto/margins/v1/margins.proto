@@ -4,6 +4,8 @@ package margins.v1;
 // Core answers this with the margins as they stand at this moment.
 service Margins {
   rpc Explain(ExplainRequest) returns (ExplainResponse);
+  rpc ListDeliveries(ListDeliveriesRequest) returns (ListDeliveriesResponse);
+  rpc FindLotMargins(FindLotMarginsRequest) returns (FindLotMarginsResponse);
 }
 
 message ExplainRequest {
@@ -14,4 +16,68 @@ message ExplainRequest {
 message ExplainResponse {
   // Every step of the margin, for a person to read.
   string text = 1;
+}
+
+message ListDeliveriesRequest {}
+
+message ListDeliveriesResponse {
+  repeated Delivery all = 1;
+}
+
+// What a client's futures and options on one share come to at an expiry that is near. Numbers are decimal texts, because a
+// floating point number cannot hold every amount.
+message Delivery {
+  string client = 1;
+  // Such as NSEFO.
+  string segment = 2;
+  // The symbol of the share.
+  string underlying = 3;
+  // Such as 2026-12-29.
+  string expiry = 4;
+  uint32 trading_days_left = 5;
+  // Those that the client gets, below zero when the client has to deliver them. Nothing while the share has no price.
+  optional string shares = 6;
+  // Those that the client has to pay margin for.
+  optional string charged = 7;
+  optional string price = 8;
+  // The cash margin of the share in %.
+  optional string rate = 9;
+  // The part of it in % that is due by now.
+  string step = 10;
+  // In rupees. Nothing without the price or the rate.
+  optional string margin = 11;
+}
+
+message FindLotMarginsRequest {
+  // By their permanent numbers.
+  repeated int64 contracts = 1;
+}
+
+message FindLotMarginsResponse {
+  // Contracts that the day does not have are left out.
+  repeated LotMargin all = 1;
+}
+
+// What one lot needs from a client who holds nothing else.
+message LotMargin {
+  int64 contract = 1;
+  // What the lot stands for, in rupees: of an option, the value of what it depends on.
+  optional string value = 2;
+  LotSide bought = 3;
+  LotSide sold = 4;
+}
+
+message LotSide {
+  // Why the margin is not known, in words. Empty when it is.
+  string missing = 1;
+  // In rupees, as decimal texts.
+  string total = 2;
+  string span = 3;
+  string exposure = 4;
+  // What MCX adds.
+  string additional = 5;
+  string tender = 6;
+  string cash = 7;
+  // In no total.
+  string delivery = 8;
 }

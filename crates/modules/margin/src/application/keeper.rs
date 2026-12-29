@@ -7,15 +7,13 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::{Check, Segment, State, ist};
 use market_data::Market;
-use positions::{Book, ClientBook, valuation_price};
+use positions::{Book, ClientBook};
 use reference::{Hours, Snapshot, in_words};
-use rust_decimal::Decimal;
 
 use crate::application::bases::Bases;
 use crate::application::margins::Margins;
-use crate::domain::closing::ClosingPrices;
+use crate::application::prices::Shares;
 use crate::domain::live::{ClientPositions, Live, SampleMargin};
-use crate::domain::margin::Prices;
 use crate::domain::peak::Peaks;
 use crate::domain::sample::{Sample, SampleState, plan};
 
@@ -37,50 +35,22 @@ pub fn planned_samples(snapshot: &Snapshot, known: &[Sample], random: impl FnMut
     plan(&hours(snapshot), known, random)
 }
 
-/// Prices of the market. A share that nobody traded today stands at its last close.
-struct MarketPrices<'a> {
-    market: &'a Market,
-    closing: &'a ClosingPrices,
-    shares: &'a HashMap<i64, (Segment, usize)>,
-}
-
-impl Prices for MarketPrices<'_> {
-    fn of_contract(&self, contract: i64) -> Option<Decimal> {
-        let (segment, place) = self.shares.get(&contract)?;
-        let contract = self.market.day().days.get(segment)?.contracts().get(*place)?;
-        let quote = self.market.slot(contract.id).map(|slot| self.market.quote(slot)).unwrap_or_default();
-        valuation_price(contract, &quote).map(|p| p.price)
-    }
-
-    fn of_underlying(&self, underlying: i64) -> Option<Decimal> {
-        self.market.spot(underlying).or_else(|| self.closing.of_underlying(underlying))
-    }
-}
-
 /// What follows from a snapshot.
 struct Day {
     date: Date,
     hours: HashMap<Segment, Hours>,
-    closing: ClosingPrices,
-    /// Where each share stands in the snapshot.
-    shares: HashMap<i64, (Segment, usize)>,
+    shares: Shares,
     /// The broker account of each client that has one.
     accounts: HashMap<String, Arc<str>>,
 }
 
 impl Day {
     fn new(snapshot: &Snapshot, date: Date) -> Self {
-        let mut shares = HashMap::new();
-        for segment in [Segment::NseCash, Segment::BseCash] {
-            let contracts = snapshot.days.get(&segment).into_iter().flat_map(|d| d.contracts().iter().enumerate());
-            shares.extend(contracts.map(|(place, c)| (c.id, (segment, place))));
-        }
         let account = |c: &reference::Client| Some((c.code.clone(), Arc::from(c.broker_account.as_deref()?)));
         Self {
             date,
             hours: hours(snapshot).into_iter().collect(),
-            closing: ClosingPrices::new(snapshot),
-            shares,
+            shares: Shares::new(snapshot),
             accounts: snapshot.clients.iter().filter_map(account).collect(),
         }
     }
@@ -178,10 +148,10 @@ impl Keeper {
     /// Brings all margins up to date. The book and the market are of the same snapshot as the files.
     pub fn calculate(&mut self, book: &Book, market: &Market, now: Timestamp) -> Margins {
         self.take_in(book);
-        let Day { closing, shares, .. } = &self.day;
+        let shares = &self.day.shares;
         // before and after its day a margin is no peak of the day
         let counts = ist::from_utc(now).date() == self.day.date;
-        self.live.calculate(&MarketPrices { market, closing, shares }, closing, now, counts);
+        self.live.calculate(&shares.at(market), &shares.closing, now, counts);
         let peaks = |client: &Arc<str>| (Arc::clone(client), self.live.peaks().all_of(client));
         Margins {
             day: Arc::clone(&self.bases.day),
@@ -270,7 +240,7 @@ mod tests {
     use market_data::Quote;
     use positions::Holding;
     use reference::{BrokerAccount, Client, ClientStatus, Pan};
-    use rust_decimal::dec;
+    use rust_decimal::{Decimal, dec};
 
     use super::*;
     use crate::domain::made_up;

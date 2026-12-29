@@ -15,6 +15,7 @@ platform.workspace = true
 rpc.workspace = true
 access.workspace = true
 limits.workspace = true
+margin.workspace = true
 positions.workspace = true
 reference.workspace = true
 trades.workspace = true
@@ -34,4 +35,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
+tonic.workspace = true
 tower.workspace = true

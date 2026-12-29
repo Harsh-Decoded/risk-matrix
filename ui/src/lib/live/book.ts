@@ -1,7 +1,7 @@
 // The book of all positions, put together from what the server sends: everything once, and then what changed.
 import { fmtDate } from '@/lib/format'
 import type { LiveAccount, LiveBook, LiveContract, LiveMargin, LiveMark, LivePeak, LivePosition, LiveState, LiveUnderlying } from '@/lib/server/types'
-import type { AccountRow, ClientRow, Instrument, MarginRow, PeakRow, PositionRow } from './rows'
+import type { AccountRow, ClientRow, Instrument, MarginFile, MarginRow, PeakRow, PositionRow, Underlying } from './rows'
 
 /** How everything stands at one moment. */
 export type Picture = {
@@ -15,9 +15,14 @@ export type Picture = {
   missingSources: readonly string[]
   positions: readonly PositionRow[]
   clients: readonly ClientRow[]
+  underlyings: ReadonlyMap<number, Underlying>
+  /** by code; empty for a user who sees only some clients */
+  accounts: ReadonlyMap<string, AccountRow>
+  /** empty while there are no margins */
+  marginFiles: readonly MarginFile[]
 }
 
-export const EMPTY: Picture = { isKnown: false, day: '', at: 0, missingSources: [], positions: [], clients: [] }
+export const EMPTY: Picture = { isKnown: false, day: '', at: 0, missingSources: [], positions: [], clients: [], underlyings: new Map(), accounts: new Map(), marginFiles: [] }
 
 type Held = {
   state: LiveState
@@ -39,20 +44,22 @@ const NO_STATE: LiveState = { name: '', broker_account: '', pending: false, comp
 export class Book {
   private head: Pick<Picture, 'day' | 'at' | 'missingSources'> | null = null
   private contracts = new Map<number, LiveContract>()
-  private underlyings = new Map<number, LiveUnderlying>()
+  private underlyings: ReadonlyMap<number, Underlying> = new Map()
   private marks = new Map<number, LiveMark>()
   private instruments = new Map<number, Instrument>()
-  private accounts = new Map<string, AccountRow>()
+  private accounts: ReadonlyMap<string, AccountRow> = new Map()
+  private marginFiles: readonly MarginFile[] = []
   private clients = new Map<string, Held>()
 
   take(news: LiveBook): void {
     if (news.whole) this.clear()
     this.head = { day: news.day, at: news.at, missingSources: news.missing_sources }
     for (const c of news.contracts) this.contracts.set(c.id, c)
-    for (const u of news.underlyings) this.underlyings.set(u.id, u)
+    if (news.underlyings.length > 0) this.underlyings = new Map([...this.underlyings, ...news.underlyings.map((u) => [u.id, underlyingOf(u)] as const)])
     for (const m of news.marks) this.marks.set(m.contract, m)
     this.renewInstruments(news)
     if (news.accounts) this.takeAccounts(news.accounts.all)
+    if (news.margin_files) this.marginFiles = news.margin_files.all.map(({ segment, name, old }) => ({ segment, name: name || null, isOld: old }))
     for (const { code, positions, gone, state } of news.clients) {
       let held = this.clients.get(code)
       if (!held) this.clients.set(code, (held = { state: NO_STATE, positions: new Map(), row: null, rows: new Map(), idle: null }))
@@ -68,7 +75,10 @@ export class Book {
 
   clear(): void {
     this.head = null
-    for (const all of [this.contracts, this.underlyings, this.marks, this.instruments, this.accounts, this.clients]) all.clear()
+    for (const all of [this.contracts, this.marks, this.instruments, this.clients]) all.clear()
+    this.underlyings = new Map()
+    this.accounts = new Map()
+    this.marginFiles = []
   }
 
   picture(): Picture {
@@ -95,7 +105,8 @@ export class Book {
         positions.push(known.row)
       }
     }
-    return { isKnown: true, ...this.head, positions, clients }
+    const { underlyings, accounts, marginFiles } = this
+    return { isKnown: true, ...this.head, positions, clients, underlyings, accounts, marginFiles }
   }
 
   private renewInstruments(news: LiveBook): void {
@@ -149,6 +160,7 @@ export class Book {
       tradesMtm: rupees(trades),
       monthMtm: rupees(month),
       booked: rupees(state.booked),
+      positions: positions.size,
       inDoubt,
       ledger: state.funds && rupees(state.funds.ledger),
       adHoc: state.funds && rupees(state.funds.ad_hoc),
@@ -196,12 +208,14 @@ function nameOf(c: LiveContract, symbol: string): string {
   return `${symbol} ${fmtDate(c.expiry)} ${what}`
 }
 
-function instrumentOf(c: LiveContract, u: LiveUnderlying | undefined, mark: LiveMark | undefined): Instrument {
+const underlyingOf = (u: LiveUnderlying): Underlying => ({ id: u.id, symbol: u.symbol, price: price(u.price) })
+
+function instrumentOf(c: LiveContract, u: Underlying | undefined, mark: LiveMark | undefined): Instrument {
   const symbol = u?.symbol ?? ''
   return {
     id: c.id,
     segment: c.segment,
-    underlying: { id: c.underlying, symbol, price: price(u?.price ?? null) },
+    underlying: u ?? { id: c.underlying, symbol, price: null },
     kind: c.kind,
     name: nameOf(c, symbol),
     series: c.series || null,

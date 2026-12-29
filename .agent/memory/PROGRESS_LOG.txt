@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.9
+DONE: The page Margins with the parts Clients, Underlyings, Peaks, Delivery and Broker accounts, every step of a margin as a
+  text, and the margin of one lot in the page Contracts. Tried in a browser with the keyboard, as a trader, on a phone and with
+  core stopped.
+IN PROGRESS: nothing half done.
+NEXT STEP: the page Day load of P-6.7, then P-6.10.
+BLOCKERS / WAITING ON: nothing.
+DECISIONS MADE: 0066.
+NOTES: web asks core for margins over crates/rpc/proto/margins. An answer that core refuses is 409 and the browser does not ask
+  again; core not answering is 503. Asked for the margins of 1,000 single lots, core answers in half a second.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.2
 DONE: Intake loads a day when its files change, closes it when its closing prices are there, and cleans up at night. Every
   run and what is known of every file of a day are stored for the pages. Special sessions, a warning before the certificate

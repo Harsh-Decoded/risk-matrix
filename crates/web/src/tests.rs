@@ -10,6 +10,7 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, C
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use jiff::Timestamp;
 use rpc::live;
+use rpc::margins::{Delivery, LotMargin, LotSide, MarginSource};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -53,10 +54,21 @@ impl Office {
     }
 
     async fn with_screens(db: PgPool, screens: PathBuf) -> Self {
+        Self::beside(db, screens, "/nowhere/core.sock".into()).await
+    }
+
+    /// With a core that listens there.
+    async fn beside(db: PgPool, screens: PathBuf, core: PathBuf) -> Self {
         let access = Access::new(db.clone());
         access.make_admin("boss", PASSWORD.into(), Timestamp::now()).await.unwrap();
-        let shared =
-            Arc::new(Shared { database: db, access, programs: Vec::new(), live: Arc::default(), is_https: false });
+        let shared = Arc::new(Shared {
+            database: db,
+            access,
+            core: rpc::channel(core),
+            programs: Vec::new(),
+            live: Arc::default(),
+            is_https: false,
+        });
         Self { router: crate::router(shared.clone(), screens), shared }
     }
 
@@ -151,7 +163,7 @@ async fn s6_a_browser_signs_in_and_out(db: PgPool) {
 
 /// A path that fits the pattern of a request.
 fn some_address(pattern: &str) -> String {
-    pattern.replace("{id}", "1").replace("{key}", "grid.density")
+    pattern.replace("{id}", "1").replace("{key}", "grid.density").replace("{code}", "C1")
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -255,15 +267,13 @@ async fn x3_a_trader_finds_only_the_own_clients_by_name(db: PgPool) {
     assert_eq!(all["clients"].as_array().unwrap().len(), 2);
 }
 
+const CLIENTS: &str = "
+    INSERT INTO reference.client (code, name, status) VALUES ('C1', 'First', 'pending'), ('C2', 'Second', 'pending');
+    INSERT INTO reference.trading_day (segment, date, state) VALUES ('NSEFO', '2026-12-29', 'ready')";
+
 /// Two clients on a loaded day.
 async fn with_clients(db: PgPool) -> Office {
-    sqlx::raw_sql(
-        "INSERT INTO reference.client (code, name, status) VALUES ('C1', 'First', 'pending'), ('C2', 'Second', 'pending');
-         INSERT INTO reference.trading_day (segment, date, state) VALUES ('NSEFO', '2026-12-29', 'ready')",
-    )
-    .execute(&db)
-    .await
-    .unwrap();
+    sqlx::raw_sql(CLIENTS).execute(&db).await.unwrap();
     Office::new(db).await
 }
 
@@ -782,4 +792,145 @@ async fn everybody_can_look_up_contracts_and_holidays(db: PgPool) {
     let holiday = |segment, closure| json!({ "date": "2026-12-25", "segment": segment, "occasion": "Christmas", "closure": closure });
     let holidays = json!([holiday("NSEFO", "full"), holiday("MCX", "morning")]);
     assert_eq!(trader.get("/api/calendar").await.json()["holidays"], holidays);
+}
+
+/// Core with a few margins.
+struct SomeMargins;
+
+impl MarginSource for SomeMargins {
+    fn explain(&self, code: &str) -> Result<String, String> {
+        if code == "C1" {
+            Ok("the steps of C1".into())
+        } else {
+            Err(format!("nobody with positions has the code {code}"))
+        }
+    }
+
+    fn deliveries(&self) -> Result<Vec<Delivery>, String> {
+        let of = |client: &str, price: Option<&str>| Delivery {
+            client: client.into(),
+            segment: "NSEFO".into(),
+            underlying: "SHARE".into(),
+            expiry: "2026-12-29".into(),
+            step: "20".into(),
+            price: price.map(String::from),
+            ..Delivery::default()
+        };
+        Ok(vec![of("C1", Some("100.5")), of("C2", None)])
+    }
+
+    fn lot_margins(&self, contracts: &[i64]) -> Result<Vec<LotMargin>, String> {
+        let bought = LotSide { total: "150".into(), span: "100".into(), exposure: "50".into(), ..LotSide::default() };
+        let sold = LotSide { missing: "the contract has no price".into(), ..LotSide::default() };
+        let lot = |contract| LotMargin {
+            contract,
+            value: Some("1000".into()),
+            bought: Some(bought.clone()),
+            sold: Some(sold.clone()),
+        };
+        Ok(contracts.iter().copied().filter(|id| *id == 1).map(lot).collect())
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn r2_x3_everybody_sees_the_steps_and_deliveries_of_the_own_clients(db: PgPool) {
+    sqlx::raw_sql(CLIENTS).execute(&db).await.unwrap();
+    sqlx::raw_sql(TRADES).execute(&db).await.unwrap();
+    let folder = std::env::temp_dir().join(format!("web-margins-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let socket = folder.join("core.sock");
+    let incoming = rpc::listen(&socket).unwrap();
+    let core = tonic::transport::Server::builder().add_service(rpc::margins::server(SomeMargins));
+    tokio::spawn(core.serve_with_incoming(incoming));
+    let office = Office::beside(db, "/nowhere".into(), socket).await;
+    let desk = office.with_role(Role::RiskManager).await;
+    let trader = office.with_role(Role::Trader).await;
+    office.give_clients("one.trader", &["C1"]).await;
+
+    let steps = json!({ "text": "the steps of C1" });
+    assert_eq!(desk.get("/api/margin-steps/C1").await.json(), steps);
+    assert_eq!(trader.get("/api/margin-steps/c1").await.json(), steps);
+    assert_eq!(trader.get("/api/margin-steps/C2").await.code(), "not_there");
+    let nobody = desk.get("/api/margin-steps/C2").await;
+    assert_eq!((nobody.status, nobody.code().as_str()), (StatusCode::CONFLICT, "refused"));
+    assert_eq!(nobody.json()["message"], "Nobody with positions has the code C2.");
+
+    let names = async |browser: &Browser| {
+        let deliveries = browser.get("/api/deliveries").await.json()["deliveries"].clone();
+        deliveries.as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&desk).await, ["First", "Second"]);
+    assert_eq!(names(&trader).await, ["First"]);
+
+    let lots = trader.get("/api/lot-margins?segment=NSEFO&words=index").await.json();
+    assert_eq!((&lots["day"], &lots["found"]), (&json!("2026-12-29"), &json!(1)));
+    let line = &lots["contracts"][0];
+    assert_eq!((&line["lot_size"], &line["bought"]["total"]), (&json!(65), &json!("150")));
+    assert_eq!(line["sold"]["missing"], "the contract has no price");
+    assert_eq!(line["sold"]["total"], Value::Null, "e4: never zero");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e1_without_core_the_margins_are_not_possible_now(db: PgPool) {
+    let office = with_clients(db).await;
+    let desk = office.with_role(Role::RiskManager).await;
+    for path in ["/api/margin-steps/C1", "/api/deliveries", "/api/lot-margins"] {
+        let reply = desk.get(path).await;
+        assert_eq!((reply.status, reply.code().as_str()), (StatusCode::SERVICE_UNAVAILABLE, "no_core"), "{path}");
+        assert!(reply.json()["message"].as_str().unwrap().contains("the calculation does not answer"));
+    }
+}
+
+const KEPT_MARGINS: &str = "
+    INSERT INTO reference.trading_day (segment, date, state) VALUES ('NSEFO', '2026-12-28', 'ready');
+    INSERT INTO margin.peak (trading_day, client, segment, margin, reached_at, is_complete, file_name) VALUES
+        ('2026-12-28', 'C1', 'ALL', 1000.50, '2026-12-28 05:00Z', true, NULL),
+        ('2026-12-28', 'C1', 'NSEFO', 900, '2026-12-28 06:00Z', false, 'one.spn'),
+        ('2026-12-28', 'C2', 'ALL', 500, '2026-12-28 05:00Z', true, NULL),
+        ('2026-12-28', 'C2', 'NSEFO', 0, '2026-12-28 05:00Z', false, NULL);
+    INSERT INTO margin.sample (trading_day, number, kind, planned_for, taken_at) VALUES
+        ('2026-12-28', 1, 'random', '2026-12-28 05:00Z', '2026-12-28 05:00Z'),
+        ('2026-12-28', 2, 'random', '2026-12-28 07:00Z', NULL),
+        ('2026-12-28', 3, 'close', '2026-12-28 10:00Z', '2026-12-28 10:00Z');
+    INSERT INTO margin.sample_margin (trading_day, number, client, segment, span, exposure, additional, tender, cash,
+                                      delivery, is_complete) VALUES
+        ('2026-12-28', 1, 'C1', 'NSEFO', 600, 200, 0, 0, 0, 0, true),
+        ('2026-12-28', 1, 'C1', 'NSECM', 0, 0, 0, 0, 100, 0, false);
+    INSERT INTO reference.client_funds (trading_day, client_id, ledger, ad_hoc)
+        SELECT '2026-12-28', id, 500, 200.25 FROM reference.client";
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_r13_the_kept_margins_of_a_day_stand_beside_the_funds(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    sqlx::raw_sql(KEPT_MARGINS).execute(&db).await.unwrap();
+    let desk = office.with_role(Role::RiskManager).await;
+    let kept = desk.get("/api/kept-margins?day=2026-12-28").await.json();
+    assert_eq!(kept["days"], json!(["2026-12-29", "2026-12-28"]));
+    let missed: Vec<_> = kept["moments"].as_array().unwrap().iter().map(|m| m["is_missed"].clone()).collect();
+    assert_eq!(missed, [json!(false), json!(true), json!(false)]);
+    assert_eq!(kept["moments"][2]["is_close"], true);
+    let first = json!({
+        "who": "C1", "is_account": false, "name": "First",
+        "peak": { "margin": "1000.5", "at": "2026-12-28T05:00:00Z", "is_complete": true, "file": null },
+        "funds": "700.25", "shortfall": "300.25",
+        "samples": [{ "margin": "900", "is_complete": false }, null, null]
+    });
+    assert_eq!(kept["clients"][0], first);
+    assert_eq!(kept["clients"][1]["shortfall"], Value::Null, "the funds cover all of it");
+
+    let one = desk.get("/api/kept-margins?day=2026-12-28&segment=NSEFO").await.json();
+    assert_eq!(one["clients"][1]["peak"]["margin"], Value::Null, "e4: nothing could be calculated");
+    assert_eq!(one["clients"][0]["peak"]["file"], "one.spn");
+    assert_eq!(one["clients"][0]["samples"][0], json!({ "margin": "800", "is_complete": true }));
+    assert_eq!(one["clients"][0]["shortfall"], Value::Null, "the funds stand for all segments");
+    assert_eq!(desk.get("/api/kept-margins").await.json()["day"], "2026-12-29");
+
+    let trader = office.with_role(Role::Trader).await;
+    office.give_clients("one.trader", &["C2"]).await;
+    let own = trader.get("/api/kept-margins?day=2026-12-28").await.json();
+    assert_eq!((own["clients"].as_array().unwrap().len(), &own["clients"][0]["who"]), (1, &json!("C2")));
 }

@@ -1,0 +1,30 @@
+DECISION 0066: Margins, peaks, delivery and the margin of one lot on the pages
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. One page, Margins, with five parts: the clients, the underlyings of each client (where a margin is concentrated), the
+   peaks of a day, delivery of shares, and the broker accounts.
+2. The page names the margin file of every segment, and says when one is old or missing.
+3. Every step of a margin opens as a text, from the page and from the figure Margin of the client window.
+4. The part Peaks shows for a day the peak and its time, the margin at each random moment and at the close, and what the
+   funds of that day did not cover. That amount stands only beside all segments together. Funds below zero count as none.
+   A moment that was missed is marked as missed. An incomplete margin of zero is shown as empty.
+5. The likely penalty for a shortfall is left out. The clearing corporations report the shortfall and the penalty.
+6. The part Delivery lists what turns into shares, from five trading days before the expiry until the evening of the expiry.
+7. The margin of one lot, bought and sold, is a part of the page Contracts, and only for the present day.
+8. Deliveries, steps and margins of a lot are asked from core when somebody looks at them. The live connection does not carry
+   them.
+9. Everybody sees these pages, a trader only the own clients and no broker accounts.
+
+OPTIONS CONSIDERED:
+A page for each part; deliveries on the live connection; an estimate of the penalty; the margin of one lot for past days.
+
+WHY:
+The five parts answer one question, who needs how much and why, and share the same columns. Few people look at deliveries and
+at single lots, and only now and then. An estimate of a penalty beside the figure of the clearing corporation would be a
+second truth. Past days have no prices of every contract at every moment.
+
+REVISIT WHEN:
+The desk asks for the penalty, for past deliveries, or for the margin of a basket of contracts.

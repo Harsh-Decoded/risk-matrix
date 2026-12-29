@@ -62,6 +62,7 @@ export const news = (more: Partial<LiveBook> = {}): LiveBook => ({
   marks: [],
   clients: [],
   accounts: null,
+  margin_files: null,
   ...more,
 })
 

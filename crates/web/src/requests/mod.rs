@@ -17,6 +17,7 @@ mod health;
 mod holders;
 mod index_options;
 mod limits;
+mod margins;
 mod order_systems;
 mod rules;
 mod saved;
@@ -31,7 +32,7 @@ use access::Right;
 use axum::Json;
 use axum::extract::{FromRequest, FromRequestParts, State};
 use jiff::civil::Date;
-use kernel::ist;
+use kernel::{Segment, ist};
 use serde::Serialize;
 use sqlx::PgConnection;
 
@@ -67,6 +68,11 @@ const DONE: Json<Done> = Json(Done {});
 /// The trading day that everything is about now.
 async fn newest_day(db: &mut PgConnection) -> Result<Option<Date>, sqlx::Error> {
     reference::newest_day(db, ist::now().date()).await
+}
+
+/// A segment by its code, such as `NSEFO`.
+fn segment(code: &str) -> Result<Segment, Problem> {
+    code.parse().map_err(|_| Problem::unusable("There is no such segment."))
 }
 
 pub fn all(shared: Arc<Shared>) -> Requests {
@@ -109,6 +115,10 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .get("/api/order-systems", One(&[Right::SeeAllClients]), order_systems::state)
         .get("/api/contracts", One(&[Right::SeeOwnPositions]), contracts::find)
         .get("/api/contracts/day", One(&[Right::SeeOwnPositions]), contracts::day)
+        .get("/api/margin-steps/{code}", One(&[Right::SeeOwnPositions]), margins::steps)
+        .get("/api/deliveries", One(&[Right::SeeOwnPositions]), margins::deliveries)
+        .get("/api/lot-margins", One(&[Right::SeeOwnPositions]), margins::per_lot)
+        .get("/api/kept-margins", One(&[Right::SeeOwnPositions]), margins::kept)
         .get("/api/calendar", One(&[Right::SeeOwnPositions]), calendar::holidays)
         .get("/api/audit", One(&[Right::SeeAudit]), audit::entries)
         .get("/api/audit/choices", One(&[Right::SeeAudit]), audit::choices)

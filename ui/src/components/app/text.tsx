@@ -30,7 +30,7 @@ export function InlineStat({ label, children, tone, onClick, title }: { label: s
   const value = <span className={cn('font-mono', tone === 'warning' ? 'text-warning' : tone === 'destructive' ? 'text-destructive' : 'text-foreground')}>{children}</span>
   if (onClick)
     return (
-      <Button variant="link" size="xs" className="h-auto px-0 text-muted-foreground" onClick={onClick} title={title}>
+      <Button variant="link" size="sm" className="h-auto px-0 font-normal text-muted-foreground" onClick={onClick} title={title}>
         {label} {value}
       </Button>
     )

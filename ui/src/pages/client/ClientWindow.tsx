@@ -16,14 +16,19 @@ import { fmtClock, fmtDate, fmtInt } from '@/lib/format'
 import { useBook } from '@/lib/live/live'
 import { clientLabel, type ClientRow, type PositionRow } from '@/lib/live/rows'
 import type { LiveUsage } from '@/lib/server/types'
+import { MarginStepsDialog } from '@/workspace/MarginSteps'
 import { byUnderlying, choices, type UnderlyingLine } from './rollup'
 import { futuresOfClient, optionsOfClient, positionsOfClient, underlyingsOfClient } from './schema'
+
+const CLIENT_FIELD = 'client-code'
+/** So that another client can be typed at once. A client that is still loading has no field yet. */
+const clientField = () => document.getElementById(CLIENT_FIELD) ?? true
 
 export function ClientWindow() {
   const code = useClientWindow()
   return (
     <Sheet open={code !== null} onOpenChange={(open) => !open && clientWindow.close()}>
-      <SheetContent side="right" className="flex flex-col gap-0 p-0 data-[side=right]:w-[min(84rem,100vw)] data-[side=right]:sm:max-w-none">
+      <SheetContent side="right" initialFocus={clientField} className="flex flex-col gap-0 p-0 data-[side=right]:w-[min(84rem,100vw)] data-[side=right]:sm:max-w-none">
         {code !== null && <Content key={code} code={code} />}
       </SheetContent>
     </Sheet>
@@ -60,6 +65,7 @@ function Content({ code }: { code: string }) {
 
 function Figures({ client }: { client: ClientRow }) {
   const { margin, available, used } = client
+  const [hasSteps, setHasSteps] = useState(false)
   return (
     <>
       <InlineStat label="MTM" tone={client.dayMtm < 0 ? 'destructive' : undefined}>
@@ -69,7 +75,9 @@ function Figures({ client }: { client: ClientRow }) {
         {rupees(client.monthMtm)}
       </InlineStat>
       <InlineStat label="Funds">{rupees(client.funds)}</InlineStat>
-      <InlineStat label="Margin">{rupees(margin?.total)}</InlineStat>
+      <InlineStat label="Margin" title="Every step of the margin" onClick={margin ? () => setHasSteps(true) : undefined}>
+        {rupees(margin?.total)}
+      </InlineStat>
       <InlineStat label="Available" tone={available !== null && available < 0 ? 'destructive' : undefined}>
         {rupees(available)}
       </InlineStat>
@@ -80,6 +88,7 @@ function Figures({ client }: { client: ClientRow }) {
         </InlineStat>
       )}
       {client.brokerAccount && <InlineStat label="Broker account">{client.brokerAccount}</InlineStat>}
+      <MarginStepsDialog code={hasSteps ? client.code : null} onClose={() => setHasSteps(false)} />
     </>
   )
 }
@@ -121,8 +130,8 @@ function Positions({ client, clients, all }: { client: ClientRow; clients: reado
       )}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <Field>
-          <FieldLabel>Client</FieldLabel>
-          <ComboField aria-label="Client" value={client.code} options={clientChoices} onValueChange={(to) => to && clientWindow.open(to)} required />
+          <FieldLabel htmlFor={CLIENT_FIELD}>Client</FieldLabel>
+          <ComboField id={CLIENT_FIELD} aria-label="Client" value={client.code} options={clientChoices} onValueChange={(to) => to && clientWindow.open(to)} required />
         </Field>
         <Field>
           <FieldLabel htmlFor="client-underlying">Underlying</FieldLabel>

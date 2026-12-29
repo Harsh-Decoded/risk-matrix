@@ -37,7 +37,11 @@ pub type CurrentBook = watch::Receiver<Option<Arc<Book>>>;
 /// `None` until there are positions, prices and margin files of one day.
 pub type CurrentMargins = watch::Receiver<Option<Arc<Margins>>>;
 
+/// The files, prices and positions of one day.
+pub type Together = (Arc<Bases>, Arc<Market>, Arc<Book>);
+
 /// What the margins follow from. Each part is replaced as a whole when something in it is new.
+#[derive(Clone)]
 pub struct Sources {
     pub bases: CurrentBases,
     pub market: CurrentMarket,
@@ -47,7 +51,7 @@ pub struct Sources {
 impl Sources {
     /// The newest of each, when all three are of the same day and the same data. After a load, and at midnight, one comes
     /// sooner than the others.
-    fn together(&mut self) -> Option<(Arc<Bases>, Arc<Market>, Arc<Book>)> {
+    pub fn together(&mut self) -> Option<Together> {
         let bases = self.bases.borrow().clone()?;
         let market = self.market.borrow().clone()?;
         let book = self.book.borrow_and_update().clone()?;
@@ -293,10 +297,12 @@ mod tests {
     use platform::stop;
     use positions::Holding;
     use reference::{ClosingPrices, Contract, DayState, Identity, SegmentDay, Terms, Underlying, UnderlyingKind};
+    use rpc::margins::MarginSource;
     use rust_decimal::{Decimal, dec};
     use tokio::time::sleep;
 
     use super::*;
+    use crate::show_margins::Answers;
 
     /// A day with one share that closed at 1000 rupees.
     fn day(version: i64, date: Date) -> Arc<Snapshot> {
@@ -367,6 +373,27 @@ mod tests {
         // at midnight the version stays the same
         core.market.send_replace(Some(Arc::new(Market::new(day(7, today.tomorrow().unwrap())))));
         assert!(core.sources().together().is_none());
+    }
+
+    #[test]
+    fn e4_core_tells_the_margin_of_a_lot_or_why_there_is_none() {
+        let core = Core::new();
+        let (_, margins) = watch::channel(None);
+        let answers = Answers { margins, sources: core.sources() };
+        assert!(answers.lot_margins(&[1]).unwrap_err().starts_with("there are no margins yet"));
+        assert!(answers.deliveries().is_err() && answers.explain("C1").is_err());
+        core.load(&day(7, ist::now().date()), 1);
+        let lots = answers.lot_margins(&[1, 2]).unwrap();
+        assert_eq!(lots.len(), 1, "the day has no contract 2");
+        let bought = lots[0].bought.as_ref().unwrap();
+        assert_eq!((&*bought.missing, &*bought.total, &*bought.cash), ("", "200", "200"));
+        assert!(answers.deliveries().unwrap().is_empty());
+        let mut without_rates = Bases::default();
+        without_rates.day = day(7, ist::now().date());
+        core.market.send_replace(Some(Arc::new(Market::new(Arc::clone(&without_rates.day)))));
+        core.bases.send_replace(Some(Arc::new(without_rates)));
+        let bought = answers.lot_margins(&[1]).unwrap()[0].bought.clone().unwrap();
+        assert!(!bought.missing.is_empty() && bought.total.is_empty(), "{bought:?}");
     }
 
     #[sqlx::test(migrations = "../../migrations")]

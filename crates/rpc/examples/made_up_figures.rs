@@ -3,16 +3,17 @@
 //! Everything is made up, moves every second, and fits together: the MTM follows the prices, the margin the positions.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::{Timestamp, ToSpan};
 use kernel::{Check, NodeStatus, State as Condition};
 use rpc::live::{
     Account, Accounts, Alert, Alerts, BanHolder, BannedStock, Bans, Client, Contract, ContractMargin, Funds, Greeks,
-    IndexOptions, IndexPosition, IndexUsage, Margin, Mark, Money, NearBan, Parts, Peak, Position, SegmentMargin, State,
-    Underlying, UnderlyingMargin, Update, Usage,
+    IndexOptions, IndexPosition, IndexUsage, Margin, MarginFile, MarginFiles, Mark, Money, NearBan, Parts, Peak,
+    Position, SegmentMargin, State, Underlying, UnderlyingMargin, Update, Usage,
 };
+use rpc::margins::{Delivery, LotMargin, LotSide, MarginSource};
 use tokio::sync::mpsc::Sender;
 
 /// Prices are in ten-thousandths of a rupee, and this many are one paisa.
@@ -33,10 +34,13 @@ const STRIKES: i64 = 10;
 /// Those that the exchange and the desk have banned, and one that is close to it.
 const BANNED: [(&str, bool); 2] = [("ALPHA", false), ("DELTA", true)];
 const NEAR_A_BAN: &str = "SIGMA";
+const ACCOUNTS: [&str; 3] = ["ACC1", "ACC2", "ACC3"];
+const ACCOUNT_MARGIN: i64 = 90 * LAKH;
 /// So low that some are over them.
 const INDEX_LIMIT: i64 = 60 * LAKH;
 
 /// Numbers that look random and are the same in every run.
+#[derive(Clone)]
 struct Dice(u64);
 
 impl Dice {
@@ -61,6 +65,7 @@ struct Held {
     average: i64,
 }
 
+#[derive(Clone)]
 struct Desk {
     dice: Dice,
     prices: Vec<i64>,
@@ -139,10 +144,11 @@ impl Desk {
         let clients: Vec<Client> = self.clients.iter().enumerate().map(|(i, held)| self.client(i, held)).collect();
         let now = Timestamp::now();
         let accounts = Accounts {
-            all: (0..3)
-                .map(|i| Account {
-                    code: format!("ACC{}", i + 1),
-                    margin: 90 * LAKH,
+            all: (0..)
+                .zip(ACCOUNTS)
+                .map(|(i, code)| Account {
+                    code: code.into(),
+                    margin: ACCOUNT_MARGIN,
                     complete: true,
                     saved_by_netting: 5 * LAKH * i,
                     saved_by_cross_margin: LAKH,
@@ -162,6 +168,7 @@ impl Desk {
             accounts: whole.then_some(accounts),
             bans: Some(self.bans()),
             index_options: Some(self.index_options()),
+            margin_files: whole.then(margin_files),
         }
     }
 
@@ -275,7 +282,8 @@ impl Desk {
         let total: i64 = by_underlying.values().map(|(margin, _)| margin).sum();
         let ledger = 15 * LAKH + i64::try_from(number % 40).unwrap() * 5 * LAKH / 2;
         let share = share_of(total, ledger);
-        let parts = Parts { total, span: total * 3 / 4, exposure: total / 4, ..Parts::default() };
+        let delivery = if number.is_multiple_of(9) { total / 6 } else { 0 };
+        let parts = Parts { total, span: total * 3 / 4, exposure: total / 4, delivery, ..Parts::default() };
         let peak = Peak { margin: total * 11 / 10, at: Timestamp::now().as_millisecond() - 3_600_000, complete: true };
         let is_gap = number % 50 == 13;
         let margin = Margin {
@@ -317,7 +325,7 @@ impl Desk {
             gone: Vec::new(),
             state: Some(State {
                 name: format!("Client number {}", number + 1),
-                broker_account: if number.is_multiple_of(5) { format!("ACC{}", number % 3 + 1) } else { String::new() },
+                broker_account: if number.is_multiple_of(5) { ACCOUNTS[number % 3].into() } else { String::new() },
                 pending: false,
                 complete: true,
                 booked: 0,
@@ -411,11 +419,131 @@ fn alerts(clients: &[Client], now: Timestamp) -> Vec<Alert> {
         .collect()
 }
 
-async fn tell(updates: Sender<Update>, clients: i64, positions: i64) {
+/// One of them is old, as on a morning before every exchange has sent its own.
+fn margin_files() -> MarginFiles {
+    let file =
+        |(segment, name, old): (&str, &str, bool)| MarginFile { segment: segment.into(), name: name.into(), old };
+    let files = [("NSEFO", "first of the day", false), ("BSEFO", "last of the day before", true), ("MCX", "", false)];
+    MarginFiles { all: files.into_iter().map(file).collect() }
+}
+
+/// Answers for the desk of the browser that connected last.
+struct Answers(SharedDesk);
+
+impl Answers {
+    fn ask<T>(&self, question: impl FnOnce(&Desk) -> Result<T, String>) -> Result<T, String> {
+        let desk = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        question(desk.as_ref().ok_or("there are no margins yet")?)
+    }
+}
+
+/// Paise as rupees.
+fn rupees(paise: i64) -> String {
+    format!("{}.{:02}", paise / 100, paise.abs() % 100)
+}
+
+impl MarginSource for Answers {
+    fn explain(&self, code: &str) -> Result<String, String> {
+        if ACCOUNTS.contains(&code) {
+            return Ok(format!("{code}: exchange margin {}\n", rupees(ACCOUNT_MARGIN)));
+        }
+        self.ask(|desk| {
+            let number = desk.number_of(code).ok_or_else(|| format!("nobody with positions has the code {code}"))?;
+            let state = desk.client(number, &desk.clients[number]).state.unwrap_or_default();
+            let margin = state.margin.unwrap_or_default();
+            let parts = margin.total.unwrap_or_default();
+            let mut lines = vec![
+                format!("{code}: margin {}", rupees(parts.total)),
+                format!("  SPAN {}, exposure {}", rupees(parts.span), rupees(parts.exposure)),
+            ];
+            for of in &margin.underlyings {
+                let symbol = SYMBOLS[usize::try_from(of.underlying - 1).unwrap()].0;
+                lines.push(format!("  NSEFO {symbol}: {}", rupees(of.margin)));
+            }
+            Ok(lines.join("\n"))
+        })
+    }
+
+    fn deliveries(&self) -> Result<Vec<Delivery>, String> {
+        self.ask(|desk| Ok((0..desk.clients.len()).flat_map(|number| desk.deliveries(number)).collect()))
+    }
+
+    fn lot_margins(&self, contracts: &[i64]) -> Result<Vec<LotMargin>, String> {
+        self.ask(|desk| {
+            let known = desk.contracts.iter().filter(|c| contracts.contains(&c.id));
+            Ok(known.map(|contract| desk.lot_margin(contract)).collect())
+        })
+    }
+}
+
+impl Desk {
+    fn number_of(&self, code: &str) -> Option<usize> {
+        let number: usize = code.strip_prefix('C')?.parse().ok()?;
+        number.checked_sub(1).filter(|at| *at < self.clients.len())
+    }
+
+    /// For the clients that `client` gives a delivery margin.
+    #[allow(clippy::cast_possible_truncation)]
+    fn deliveries(&self, number: usize) -> Vec<Delivery> {
+        if !number.is_multiple_of(9) {
+            return Vec::new();
+        }
+        let shares = SYMBOLS.iter().enumerate().skip(2);
+        shares
+            .filter_map(|(at, (symbol, _))| {
+                let count = self.in_futures(&self.clients[number], at).1 as i64;
+                let price = self.prices[at] / PRICE_PARTS;
+                let has_price = at != 5;
+                (count != 0).then(|| Delivery {
+                    client: format!("C{:04}", number + 1),
+                    segment: "NSEFO".into(),
+                    underlying: (*symbol).into(),
+                    expiry: self.contracts[0].expiry.clone(),
+                    trading_days_left: 3,
+                    shares: Some(count.to_string()),
+                    charged: Some(count.abs().to_string()),
+                    price: has_price.then(|| rupees(price)),
+                    rate: Some("22.5".into()),
+                    step: "20".into(),
+                    margin: has_price.then(|| rupees(count.abs() * price * 225 / 1000 / 5)),
+                })
+            })
+            .collect()
+    }
+
+    fn lot_margin(&self, contract: &Contract) -> LotMargin {
+        let price = self.prices[usize::try_from(contract.underlying - 1).unwrap()] / PRICE_PARTS;
+        let value = price * contract.lot_size;
+        let side = |span: i64, exposure: i64| LotSide {
+            total: rupees(span + exposure),
+            span: rupees(span),
+            exposure: rupees(exposure),
+            additional: "0".into(),
+            tender: "0".into(),
+            cash: "0".into(),
+            delivery: "0".into(),
+            missing: String::new(),
+        };
+        let (bought, sold) = match contract.kind.as_str() {
+            "future" => (side(value / 8, value / 50), side(value / 8, value / 50)),
+            "option" => (side(0, 0), side(value / 9, value / 50)),
+            _ => {
+                let missing = || LotSide { missing: "the rate of the share is missing".into(), ..LotSide::default() };
+                (missing(), missing())
+            }
+        };
+        LotMargin { contract: contract.id, value: Some(rupees(value)), bought: Some(bought), sold: Some(sold) }
+    }
+}
+
+type SharedDesk = Arc<Mutex<Option<Desk>>>;
+
+async fn tell(updates: Sender<Update>, clients: i64, positions: i64, shared: SharedDesk) {
     let mut desk = Desk::new(clients, positions);
     let mut is_first = true;
     while updates.send(desk.picture(is_first)).await.is_ok() {
         is_first = false;
+        *shared.lock().unwrap_or_else(PoisonError::into_inner) = Some(desk.clone());
         tokio::time::sleep(Duration::from_secs(1)).await;
         desk.move_prices();
     }
@@ -438,13 +566,16 @@ async fn main() {
             detail: "all of them are made up".into(),
         }],
     });
+    let shared = SharedDesk::default();
+    let answers = Answers(Arc::clone(&shared));
     let live = Arc::new(move |updates| {
-        tokio::spawn(tell(updates, clients, positions));
+        tokio::spawn(tell(updates, clients, positions, Arc::clone(&shared)));
     });
     let incoming = rpc::listen(socket.as_ref()).expect("the socket can be opened");
     tonic::transport::Server::builder()
         .add_service(rpc::node_server(status))
         .add_service(rpc::live::server(live))
+        .add_service(rpc::margins::server(answers))
         .serve_with_incoming(incoming)
         .await
         .expect("the server runs");

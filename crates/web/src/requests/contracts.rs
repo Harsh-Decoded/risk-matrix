@@ -7,6 +7,7 @@ use kernel::Segment;
 use reference::{ContractSearch, Found, FoundContract, Identity, Side};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 
 use super::{Answer, Asked, Web, newest_day};
 use crate::problem::Problem;
@@ -14,7 +15,7 @@ use crate::problem::Problem;
 /// Nobody reads more than these. The answer says how many there are.
 const SHOWN_AT_MOST: i64 = 1_000;
 /// About a year and a half of trading days.
-const DAYS_AT_MOST: i64 = 400;
+pub const DAYS_AT_MOST: i64 = 400;
 
 pub fn kind_in_words(identity: &Identity) -> &'static str {
     match identity {
@@ -139,14 +140,28 @@ impl From<FoundContract> for ContractFields {
 }
 
 pub async fn find(State(web): Web, Asked(search): Asked<Search>) -> Answer<Contracts> {
-    let segments: Vec<Segment> = match search.segment.as_str() {
-        "" => Segment::ALL.to_vec(),
-        code => vec![code.parse().map_err(|_| Problem::unusable("There is no such segment."))?],
-    };
-    let mut db = web.database.acquire().await?;
-    let calendar = reference::calendar(&mut db).await?;
-    let wanted = ContractSearch::read(&search.words);
+    let segments = one_or_all(&search.segment)?;
+    let found = search_for(&mut *web.database.acquire().await?, search.day, &segments, &search.words).await?;
+    Ok(Json(found))
+}
+
+/// The segments that a page asks for: the one with this code, or without a code all of them.
+pub fn one_or_all(code: &str) -> Result<Vec<Segment>, Problem> {
+    match code {
+        "" => Ok(Segment::ALL.to_vec()),
+        code => Ok(vec![super::segment(code)?]),
+    }
+}
+
+pub async fn search_for(
+    db: &mut PgConnection,
+    day: Date,
+    segments: &[Segment],
+    words: &str,
+) -> Result<Contracts, Problem> {
+    let calendar = reference::calendar(db).await?;
+    let wanted = ContractSearch::read(words);
     let Found { total, contracts } =
-        reference::find_contracts(&mut db, &calendar, search.day, &segments, &wanted, SHOWN_AT_MOST).await?;
-    Ok(Json(Contracts { found: total, contracts: contracts.into_iter().map(ContractFields::from).collect() }))
+        reference::find_contracts(db, &calendar, day, segments, &wanted, SHOWN_AT_MOST).await?;
+    Ok(Contracts { found: total, contracts: contracts.into_iter().map(ContractFields::from).collect() })
 }

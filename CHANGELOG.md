@@ -63,6 +63,11 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   desk's own bans, which are set there.
 - The page Index options: every position against the limits of the exchanges and of the desk, and the desk's limits.
 - The desk's own rules are set on the page Risk control, with every figure they can look at and its meaning.
+- The page Margins: the live margin of every client against the funds and in its parts, the underlyings where it is
+  concentrated, the peak of any day with the margins at the random moments and what the funds did not cover, the shares that
+  are to be delivered with their margin, and the broker accounts. It names the margin file of each segment and says when one
+  is old or missing. Every step of a margin can be opened and copied.
+- The page Contracts shows what one lot needs, bought and sold.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only
   be opened on the server itself.
 - One pull request a week with newer versions of libraries, images and actions.

@@ -54,14 +54,15 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
         standing: limits.standing(),
         funds: live_figures::watch_funds(site, Arc::clone(&positions))?,
     };
+    let bases = margins::watch(site, Arc::clone(&board), market.clone())?;
+    let sources = Sources { bases, market: market.clone(), book: positions.book() };
+    let about_margins = show_margins::Answers { margins, sources: sources.clone() };
     let services = Routes::new(rpc::prices::server(show_prices::source(market.clone())))
         .add_service(rpc::positions::server(show_positions::source(Arc::clone(&positions))))
-        .add_service(rpc::margins::server(show_margins::source(margins)))
+        .add_service(rpc::margins::server(about_margins))
         .add_service(rpc::live::server(live_figures::source(live)));
     // Fails when another core answers. Nothing may be written before that.
     let answers = node::start(site, Role::Core, Arc::clone(&board), services, stop.clone())?;
-    let bases = margins::watch(site, Arc::clone(&board), market.clone())?;
-    let sources = Sources { bases, market: market.clone(), book: positions.book() };
     let margins_saved = live_margins::start(site, Arc::clone(&board), sources, newest_margins, stop.clone())?;
     limits::run(limits, Arc::clone(&board));
     let saving = Saving::start(store, market.clone()).context("saving prices")?;
