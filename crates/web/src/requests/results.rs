@@ -3,12 +3,14 @@
 use access::{Person, Right};
 use axum::Json;
 use axum::extract::State;
+use jiff::ToSpan;
 use jiff::civil::Date;
 use kernel::Segment;
 use positions::{ClientDay, ClosedPosition, DayTotal};
 use reference::{Calendar, ContractName, contract_names};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 
 use super::{Answer, Asked, Web, newest_day};
 use crate::guard::Asker;
@@ -64,7 +66,7 @@ pub async fn month(State(web): Web, asker: Asker) -> Answer<MonthResults> {
 }
 
 /// The clients whose results a person gets. `None` is everybody.
-fn whose(person: &Person, picked: Option<String>) -> Option<Vec<String>> {
+pub(super) fn whose(person: &Person, picked: Option<String>) -> Option<Vec<String>> {
     match picked {
         Some(client) => Some(if person.may_see(&client) { vec![client] } else { Vec::new() }),
         None => (!person.may(Right::SeeAllClients)).then(|| person.clients.clone()),
@@ -73,11 +75,43 @@ fn whose(person: &Person, picked: Option<String>) -> Option<Vec<String>> {
 
 #[derive(Deserialize)]
 pub struct WhichResults {
-    /// Without them, the month of the newest closed day until that day.
+    /// Without them, the month of the newest day that is over, until that day.
     first: Option<Date>,
     last: Option<Date>,
     /// Without it, all that the person sees.
-    client: Option<String>,
+    pub client: Option<String>,
+}
+
+pub(super) struct AskedDays {
+    pub first: Date,
+    pub last: Date,
+    /// Those of them of which something is kept: nobody counted before the first closed day.
+    pub kept: (Date, Date),
+}
+
+/// `None` while no day is closed.
+pub(super) async fn asked_days(
+    db: &mut PgConnection,
+    calendar: &Calendar,
+    which: &WhichResults,
+) -> Result<Option<AskedDays>, Problem> {
+    let known = positions::oldest_closed(db).await?.zip(positions::newest_closed(db).await?);
+    let Some((oldest, newest)) = known else { return Ok(None) };
+    let over = newest_over(calendar, newest, newest_day(db).await?);
+    let last = which.last.unwrap_or(over);
+    let first = which.first.unwrap_or_else(|| last.first_of_month());
+    if first > last {
+        return Err(Problem::unusable("The first day is after the last one."));
+    }
+    Ok(Some(AskedDays { first, last, kept: (first.max(oldest), last.min(over)) }))
+}
+
+/// The newest trading day that is over. A day that nobody closed is over too as soon as a later one is loaded, and has to
+/// show that it is missing.
+fn newest_over(calendar: &Calendar, newest_closed: Date, present: Option<Date>) -> Date {
+    let is_trading = |day: &Date| Segment::ALL.into_iter().any(|segment| calendar.closed(segment, *day).is_none());
+    let before = present.and_then(|day| day.yesterday().ok()).unwrap_or(newest_closed);
+    before.series((-1).days()).take_while(|day| *day > newest_closed).find(is_trading).unwrap_or(newest_closed)
 }
 
 #[derive(Serialize)]
@@ -121,34 +155,27 @@ impl From<ClientDay> for ClientResult {
     }
 }
 
-fn text(amount: Decimal) -> String {
+pub(super) fn text(amount: Decimal) -> String {
     amount.normalize().to_string()
 }
 
 pub async fn history(State(web): Web, asker: Asker, Asked(which): Asked<WhichResults>) -> Answer<DayHistory> {
     let mut db = web.database.acquire().await?;
-    let known = positions::oldest_closed(&mut db).await?.zip(positions::newest_closed(&mut db).await?);
-    let Some((oldest, newest)) = known else {
+    let calendar = reference::calendar(&mut db).await?;
+    let Some(AskedDays { first, last, kept }) = asked_days(&mut db, &calendar, &which).await? else {
         return Ok(Json(DayHistory { first: None, last: None, days: Vec::new(), results: Vec::new() }));
     };
-    let last = which.last.unwrap_or(newest);
-    let first = which.first.unwrap_or_else(|| last.first_of_month());
-    if first > last {
-        return Err(Problem::unusable("The first day is after the last one."));
-    }
     let clients = whose(&asker.person, which.client);
-    let count = positions::count_client_days(&mut db, (first, last), clients.as_deref()).await?;
+    let count = positions::count_client_days(&mut db, kept, clients.as_deref()).await?;
     if count > RESULTS_AT_MOST {
         return Err(Problem::unusable("These days have too many results to show. Choose fewer days or one client."));
     }
-    let results = positions::client_days(&mut db, (first, last), clients.as_deref()).await?;
-    let closed = positions::day_totals(&mut db, (first, last), clients.as_deref()).await?;
-    let calendar = reference::calendar(&mut db).await?;
+    let results = positions::client_days(&mut db, kept, clients.as_deref()).await?;
+    let closed = positions::day_totals(&mut db, kept, clients.as_deref()).await?;
     Ok(Json(DayHistory {
         first: Some(first),
         last: Some(last),
-        // nobody counted before the first closed day, and what comes after the newest is not over
-        days: days_of(&calendar, (first.max(oldest), last.min(newest)), &closed),
+        days: days_of(&calendar, kept, &closed),
         results: results.into_iter().map(ClientResult::from).collect(),
     }))
 }
@@ -233,4 +260,21 @@ pub async fn held(State(web): Web, asker: Asker, Asked(which): Asked<WhichHeld>)
         result: days_of(&calendar, (day, day), &closed).pop(),
         positions: held.into_iter().map(line).collect(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::date;
+
+    use super::*;
+
+    #[test]
+    fn e2_a_trading_day_that_nobody_closed_is_over_as_soon_as_a_later_one_is_loaded() {
+        let calendar = Calendar::default();
+        let (friday, monday, tuesday) = (date(2026, 12, 4), date(2026, 12, 7), date(2026, 12, 8));
+        assert_eq!(newest_over(&calendar, friday, Some(monday)), friday, "nothing trades on a weekend");
+        assert_eq!(newest_over(&calendar, friday, Some(tuesday)), monday);
+        assert_eq!(newest_over(&calendar, tuesday, Some(tuesday)), tuesday, "closed in the evening");
+        assert_eq!(newest_over(&calendar, friday, None), friday);
+    }
 }

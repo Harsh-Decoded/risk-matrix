@@ -3341,6 +3341,7 @@ dependencies = [
  "positions",
  "rcgen",
  "reference",
+ "reports",
  "rpc",
  "rust_decimal",
  "rust_xlsxwriter",

@@ -5,6 +5,7 @@ mod alerts;
 mod audit;
 mod bans;
 mod calendar;
+mod client_history;
 mod client_list;
 mod clients;
 mod company_actions;
@@ -133,6 +134,7 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .get("/api/kept-margins", One(&[Right::SeeOwnPositions]), margins::kept)
         .get("/api/quotes", One(&[Right::SeeOwnPositions]), quotes::list)
         .get("/api/results", One(&[Right::SeeOwnPositions]), results::history)
+        .get("/api/results/clients", One(&[Right::SeeOwnPositions]), client_history::history)
         .get("/api/results/month", One(&[Right::SeeOwnPositions]), results::month)
         .get("/api/results/positions", One(&[Right::SeeOwnPositions]), results::held)
         .get("/api/company-actions", One(&[Right::SeeOwnPositions]), company_actions::list)

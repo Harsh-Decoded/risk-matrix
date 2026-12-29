@@ -10,6 +10,7 @@ import type {
   Calendar,
   Changed,
   ClientFundsList,
+  ClientHistory,
   ClientList,
   ClientNames,
   ClientsOfUser,
@@ -1146,6 +1147,55 @@ export const dayHistory = {
     }
   ]
 } satisfies DayHistory
+
+export const clientHistory = {
+  "first": "2026-12-29",
+  "last": "2026-12-29",
+  "since": "2026-12-29",
+  "days": [
+    {
+      "day": "2026-12-29",
+      "mtm": "120",
+      "missing": [],
+      "is_complete": true
+    }
+  ],
+  "lines": [
+    {
+      "day": "2026-12-29",
+      "client": "C001",
+      "results": {
+        "mtm": "120",
+        "trades_mtm": "-5.5",
+        "month_mtm": "900",
+        "year_mtm": "1200",
+        "is_complete": true,
+        "month_is_complete": false,
+        "year_is_complete": false
+      },
+      "peak": {
+        "margin": "1500",
+        "is_complete": false
+      },
+      "funds": "1000",
+      "not_covered": "350",
+      "short_in_a_row": 2,
+      "short_in_month": 3,
+      "unknown_in_month": 1
+    },
+    {
+      "day": "2026-12-29",
+      "client": "C001",
+      "results": null,
+      "peak": null,
+      "funds": null,
+      "not_covered": null,
+      "short_in_a_row": 2,
+      "short_in_month": 3,
+      "unknown_in_month": 1
+    }
+  ]
+} satisfies ClientHistory
 
 export const heldAtClose = {
   "day": "2026-12-29",

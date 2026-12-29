@@ -19,6 +19,7 @@ limits.workspace = true
 margin.workspace = true
 positions.workspace = true
 reference.workspace = true
+reports.workspace = true
 trades.workspace = true
 anyhow.workspace = true
 axum.workspace = true

@@ -1198,6 +1198,66 @@ async fn x3_the_results_of_the_month_name_every_trading_day_and_count_only_the_c
 
 #[sqlx::test(migrations = "../../migrations")]
 #[ignore = "needs a database"]
+async fn r2_l5_the_history_of_clients_shows_the_own_ones_and_leaves_empty_what_nobody_knows(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    let desk = office.with_role(Role::RiskManager).await;
+    let nothing = json!({ "first": null, "last": null, "since": null, "days": [], "lines": [] });
+    assert_eq!(desk.get("/api/results/clients").await.json(), nothing);
+    sqlx::raw_sql(
+        "INSERT INTO reference.client_funds (trading_day, client_id, ledger, ad_hoc)
+             SELECT '2026-12-28', id, 90, 10 FROM reference.client WHERE code = 'C1';
+         INSERT INTO positions.closing (trading_day, segment, made_from)
+             SELECT day, unnest(ARRAY['NSECM', 'NSEFO', 'NSECD', 'BSECM', 'BSEFO', 'MCX']), ''
+             FROM unnest(ARRAY['2025-06-02', '2026-11-02', '2026-12-28']::date[]) day;
+         INSERT INTO positions.client_day (trading_day, segment, client, day_mtm, trades_mtm, month_mtm, is_complete) VALUES
+             ('2026-11-02', 'MCX', 'C1', 30, 0, 30, true),
+             ('2026-12-28', 'NSEFO', 'C1', 100.50, 10, 0, true), ('2026-12-28', 'MCX', 'C1', -31, 0, 0, true);
+         INSERT INTO margin.sample (trading_day, number, kind, planned_for, taken_at) VALUES
+             ('2026-12-28', 1, 'close', now(), now());
+         INSERT INTO margin.sample_margin
+             (trading_day, number, client, segment, span, exposure, additional, tender, cash, delivery, is_complete) VALUES
+             ('2026-12-28', 1, 'C1', 'NSEFO', 120, 0, 0, 0, 0, 0, true),
+             ('2026-12-28', 1, 'C2', 'NSEFO', 120, 0, 0, 0, 0, 0, true);
+         INSERT INTO margin.peak (trading_day, client, segment, margin, reached_at, is_complete) VALUES
+             ('2026-12-28', 'C1', 'ALL', 130, now(), false)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let month = desk.get("/api/results/clients").await.json();
+    assert_eq!((&month["first"], &month["last"]), (&json!("2026-12-01"), &json!("2026-12-28")));
+    assert_eq!((&month["since"], month["days"].as_array().unwrap().len()), (&json!("2026-11-02"), 20));
+    let mut line = month["lines"][0].clone();
+    line.as_object_mut().unwrap().remove("unknown_in_month");
+    let known = json!({
+        "day": "2026-12-28", "client": "C1",
+        "results": { "mtm": "69.5", "trades_mtm": "10", "month_mtm": "69.5", "year_mtm": "99.5",
+                     "is_complete": true, "month_is_complete": false, "year_is_complete": false },
+        "peak": { "margin": "130", "is_complete": false }, "funds": "100", "not_covered": "20",
+        "short_in_a_row": 1, "short_in_month": 1
+    });
+    assert_eq!(line, known);
+    let other = &month["lines"][1];
+    assert_eq!((&other["funds"], &other["not_covered"], &other["peak"]), (&Value::Null, &Value::Null, &Value::Null));
+
+    let long = desk.get("/api/results/clients?first=2026-11-02").await;
+    assert_eq!((long.status, long.code().as_str()), (StatusCode::BAD_REQUEST, "unusable"), "57 days of everybody");
+    let of_one = desk.get("/api/results/clients?first=2026-11-02&client=C1").await.json();
+    assert_eq!(of_one["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(desk.get("/api/results/clients?first=2025-01-01&client=C1").await.status, StatusCode::BAD_REQUEST);
+    let ahead = desk.get("/api/results/clients?first=2026-12-29&last=2027-12-31").await.json();
+    assert_eq!((&ahead["days"], &ahead["lines"]), (&json!([]), &json!([])));
+
+    let trader = office.with_role(Role::Trader).await;
+    office.give_clients("one.trader", &["C2"]).await;
+    let own = trader.get("/api/results/clients?first=2026-11-02").await.json();
+    assert_eq!((own["lines"].as_array().unwrap().len(), &own["lines"][0]["client"]), (1, &json!("C2")));
+    assert_eq!(trader.get("/api/results/clients?client=C1").await.json()["lines"], json!([]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
 async fn r2_the_results_of_days_show_a_person_only_the_own_clients(db: PgPool) {
     let office = with_clients(db.clone()).await;
     let desk = office.with_role(Role::RiskManager).await;
@@ -1226,13 +1286,17 @@ async fn r2_the_results_of_days_show_a_person_only_the_own_clients(db: PgPool) {
     .unwrap();
 
     let month = desk.get("/api/results").await.json();
-    assert_eq!((&month["first"], &month["last"]), (&json!("2026-12-01"), &json!("2026-12-02")));
+    assert_eq!((&month["first"], &month["last"]), (&json!("2026-12-01"), &json!("2026-12-28")));
+    let left_open = month["days"].as_array().unwrap().last().unwrap();
+    assert_eq!((&left_open["day"], &left_open["mtm"]), (&json!("2026-12-28"), &Value::Null), "over, yet not closed");
     let mtm = |of: &Value| of["results"].as_array().unwrap().iter().map(|r| r["mtm"].clone()).collect::<Vec<_>>();
     assert_eq!(mtm(&month), ["100.5", "-40", "7"], "by day, client and segment");
     assert_eq!((&month["days"][1]["mtm"], &month["days"][1]["is_complete"]), (&json!("-33"), &json!(false)));
     assert_eq!(month["days"][1]["missing"], json!(["NSECM", "NSECD", "BSECM", "BSEFO"]));
-    let wide = desk.get("/api/results?first=2026-01-01&last=2027-12-31&client=C2").await.json();
+    let wide = desk.get("/api/results?first=2026-01-01&last=2026-12-02&client=C2").await.json();
     assert_eq!((mtm(&wide), wide["days"].as_array().unwrap().len()), (vec![json!("7")], 2), "nobody counted before");
+    let ahead = desk.get("/api/results?last=2027-12-31&first=2026-12-29").await.json();
+    assert_eq!(ahead["days"], json!([]), "the present day is not over");
     assert_eq!(desk.get("/api/results?first=2026-12-02&last=2026-12-01").await.code(), "unusable");
 
     let held = desk.get("/api/results/positions").await.json();
