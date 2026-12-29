@@ -1,12 +1,12 @@
 //! What everybody held at the end of a day and what the day brought, from what is stored: the opening positions, the
 //! trades and the closing prices.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::AddAssign;
 use std::sync::Arc;
 
 use kernel::Segment;
-use reference::{ClosingPrices, Contract, Identity, Snapshot};
+use reference::{ClientStatus, ClosingPrices, Contract, Identity, Snapshot};
 use rust_decimal::Decimal;
 use trades::{Gaps, TradeChange};
 
@@ -81,20 +81,32 @@ pub fn close(
     let mut live = Live::new(Arc::clone(snapshot), opening, trades, gaps, None);
     live.revalue_at(|contract| end_price(contract, closings.get(&contract.id)));
     let book = Arc::clone(live.book());
+    let has_every_source = book.missing_sources.is_empty();
     let mut out = ClosedSegment::default();
     for client in &book.clients {
         let views = live.positions_of(&client.client);
         let positions = views.iter().filter(|v| v.segment == segment).filter_map(|v| closed(&client.client, v));
         let positions: Vec<ClosedPosition> = positions.collect();
-        if positions.is_empty() {
+        // somebody without a position has no result, unless it could be that one is missing
+        if positions.is_empty() && client.complete && has_every_source {
             continue;
         }
         let mut gains = Gains::default();
         positions.iter().filter_map(|p| p.gains).for_each(|g| gains += g);
-        let is_complete =
-            client.complete && book.missing_sources.is_empty() && positions.iter().all(|p| p.gains.is_some());
+        let is_complete = client.complete && has_every_source && positions.iter().all(|p| p.gains.is_some());
         out.clients.push(ClosedClient { client: client.client.to_string(), gains, is_complete });
         out.positions.extend(positions);
+    }
+    if !has_every_source {
+        // nobody knows whose trades are missing, so nobody's day is complete
+        let seen: HashSet<&str> = book.clients.iter().map(|c| &*c.client).collect();
+        let others = snapshot.clients.iter().filter(|c| c.status != ClientStatus::Closed && !seen.contains(&*c.code));
+        out.clients.extend(others.map(|c| ClosedClient {
+            client: c.code.clone(),
+            gains: Gains::default(),
+            is_complete: false,
+        }));
+        out.clients.sort_unstable_by(|a, b| a.client.cmp(&b.client));
     }
     out
 }
@@ -274,6 +286,21 @@ mod tests {
         let gaps = Gaps { waiting: vec![], sources: vec!["one".into()] };
         let out = close(&snapshot(), Segment::NseCash, &opening, &[], &gaps, &prices);
         assert!(out.clients.iter().all(|c| !c.is_complete), "nobody knows whose trades are missing");
+    }
+
+    #[test]
+    fn r13_a_client_without_a_position_is_incomplete_when_one_may_be_missing() {
+        let of_the_day = |opening: &Opening, gaps: &Gaps| {
+            let out = close(&snapshot(), Segment::NseCash, opening, &[], gaps, &prices(&[(SHARE, dec!(51), dec!(51))]));
+            out.clients.into_iter().map(|c| (c.client, c.gains.day, c.is_complete)).collect::<Vec<_>>()
+        };
+        let incomplete = |code: &str| (code.to_string(), dec!(0), false);
+        let nothing = opening(&[]);
+        assert_eq!(of_the_day(&nothing, &Gaps::default()), []);
+        let waiting = vec![WaitingLine { segment: None, trade_id: "C2-id".into() }];
+        assert_eq!(of_the_day(&nothing, &Gaps { waiting, sources: vec![] }), [incomplete("C2")]);
+        let sources = Gaps { waiting: vec![], sources: vec!["one".into()] };
+        assert_eq!(of_the_day(&nothing, &sources), [incomplete("C1"), incomplete("C2")]);
     }
 
     #[test]
