@@ -6,7 +6,7 @@ use sqlx::PgConnection;
 
 use super::bans::read_day;
 use super::limits::{codes, scope};
-use super::raise_version;
+use super::{LimitChange, raise_version};
 use crate::application::index_options::Volatility;
 use crate::domain::index_options::limits::IndexLimitLine;
 use crate::domain::limit::Scope;
@@ -34,6 +34,29 @@ pub async fn remove_index_limits(
     let was_there = delete(db, scope, index).await?;
     raise_version(db).await?;
     Ok(was_there)
+}
+
+/// Puts `now` in the place of `was`, if that is still there as somebody saw it. Without `was` the line is new, without
+/// `now` it goes away.
+pub async fn change_index_limits(
+    db: &mut PgConnection,
+    was: Option<&IndexLimitLine>,
+    now: Option<&IndexLimitLine>,
+) -> Result<LimitChange, sqlx::Error> {
+    // until this one is through, another change waits here
+    raise_version(db).await?;
+    let same_place = |a: &IndexLimitLine, b: &IndexLimitLine| a.scope == b.scope && a.index == b.index;
+    let change = LimitChange::check(&read_index_limits(db).await?, was, now, same_place);
+    if change != LimitChange::Done {
+        return Ok(change);
+    }
+    if let Some(was) = was {
+        delete(db, &was.scope, was.index.as_deref()).await?;
+    }
+    if let Some(now) = now {
+        insert(db, std::slice::from_ref(now)).await?;
+    }
+    Ok(change)
 }
 
 async fn delete(db: &mut PgConnection, scope: &Scope, index: Option<&str>) -> Result<bool, sqlx::Error> {

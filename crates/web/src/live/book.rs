@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rpc::live::{Accounts, Alerts, Client, Contract, Mark, Position, State, Underlying, Update};
+use rpc::live::{Accounts, Alerts, Bans, Client, Contract, IndexOptions, Mark, Position, State, Underlying, Update};
 
 #[derive(Default)]
 pub struct Book {
@@ -15,6 +15,8 @@ pub struct Book {
     clients: BTreeMap<String, Known>,
     accounts: Accounts,
     alerts: Alerts,
+    bans: Bans,
+    index_options: IndexOptions,
 }
 
 #[derive(Default)]
@@ -48,9 +50,15 @@ impl Book {
         if let Some(alerts) = &update.alerts {
             self.alerts.clone_from(alerts);
         }
+        if let Some(bans) = &update.bans {
+            self.bans.clone_from(bans);
+        }
+        if let Some(index_options) = &update.index_options {
+            self.index_options.clone_from(index_options);
+        }
     }
 
-    /// As if core said it now for the first time.
+    /// As if core said it now for the first time. What pages ask for by themselves is left out.
     pub fn whole(&self) -> Update {
         let client = |(code, known): (&String, &Known)| Client {
             code: code.clone(),
@@ -69,11 +77,21 @@ impl Book {
             clients: self.clients.iter().map(client).collect(),
             accounts: Some(self.accounts.clone()),
             alerts: None,
+            bans: None,
+            index_options: None,
         }
     }
 
     pub fn alerts(&self) -> &Alerts {
         &self.alerts
+    }
+
+    pub fn bans(&self) -> &Bans {
+        &self.bans
+    }
+
+    pub fn index_options(&self) -> &IndexOptions {
+        &self.index_options
     }
 
     /// A contract with what goes with it.

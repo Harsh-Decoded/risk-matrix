@@ -1,0 +1,30 @@
+DECISION 0065: Ban period, index options and the desk's own rules on the pages
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The page Ban period shows who holds a banned stock, how much is too much, what it is worth and the likely penalty. A banned
+   stock that nobody holds is listed too. Other parts show the stocks near a ban and the desk's own bans.
+2. The page Index options shows every position in index options against the limits, during the day and at its end, and the
+   limits that the desk sets below those of the exchanges.
+3. The desk's own rules are a part of the page Risk control. A rule keeps its alerts when it gets another name.
+4. Whoever may set limits may also change these three: administrators and risk managers. Every change is in the audit log.
+5. Everybody sees both pages, a trader only the own clients. Lines about a broker account as a whole are left out for a
+   trader, as they are in the alerts (K-62). Limits and rules are for those who see all clients.
+6. The desk can only ban a stock that has futures and options at NSE. A rule can only name clients, broker accounts and
+   underlyings that exist.
+7. A new own-bans.csv, index-limits.csv or rules.csv on the server takes the place of what was set on the pages.
+8. The pages ask every two seconds. The live connection does not carry these figures.
+9. Left out: a plan with orders that bring every client back within the ban, as a file for the trading terminal, and the
+   violations of past days as a list of their own. The alerts of past days have them.
+
+OPTIONS CONSIDERED:
+The three lists on the live connection; one page for all limits; a rule for a code that is not known yet; order files.
+
+WHY:
+Few people look at these lists, and only now and then, so everybody's live connection need not carry them. A rule with a slip
+in a code would never warn, and nobody would notice. The system sends no orders and does not prepare any.
+
+REVISIT WHEN:
+The desk asks for the files with orders, or for the violations of a month in one list.

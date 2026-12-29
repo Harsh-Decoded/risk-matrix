@@ -3,6 +3,7 @@
 import type { ComponentProps } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { severityName } from '@/lib/words'
 
 export type Tone = 'success' | 'warning' | 'destructive' | 'info' | 'accent' | 'neutral'
 
@@ -18,6 +19,13 @@ export function StatusBadge({ tone, className, ...props }: { tone: Tone } & Comp
   if (tone === 'destructive') return <Badge variant="destructive" className={className} {...props} />
   if (tone === 'neutral') return <Badge variant="secondary" className={className} {...props} />
   return <Badge variant="outline" className={cn(SOFT[tone], className)} {...props} />
+}
+
+const OF_SEVERITY: Record<string, Tone> = { breach: 'destructive', warning: 'warning' }
+
+/** How bad it is: a breach, a warning, or within what is allowed. */
+export function SeverityBadge({ severity }: { severity: string | null }) {
+  return <StatusBadge tone={OF_SEVERITY[severity ?? ''] ?? 'success'}>{severityName(severity)}</StatusBadge>
 }
 
 /** The small round count over an icon button's top-right corner (alerts, notifications): a solid fill. */

@@ -4,12 +4,12 @@ import { AppWindowIcon, CheckIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { StatusBadge } from '@/components/app/badges'
+import { SeverityBadge, StatusBadge } from '@/components/app/badges'
 import { Wrap } from '@/components/app/text'
 import { useOpener } from '@/hooks/use-opener'
 import { fmtTime } from '@/lib/format'
 import type { DayAlert } from '@/lib/server/types'
-import { duration, SEVERITY, stateOf } from './rules'
+import { duration, stateOf } from './rules'
 
 type Actions = {
   /** missing when the user may not */
@@ -48,7 +48,7 @@ function Details({ alert, onAcknowledge, onOpenClient }: { alert: DayAlert } & A
       <SheetHeader>
         <SheetTitle className="flex flex-wrap items-center gap-2">
           {alert.kind}
-          <StatusBadge tone={SEVERITY[severity].tone}>{SEVERITY[severity].name}</StatusBadge>
+          <SeverityBadge severity={severity} />
           <StatusBadge tone={alert.ended_at === null ? 'accent' : 'neutral'}>{stateOf(alert)}</StatusBadge>
         </SheetTitle>
         <SheetDescription>Alert {alert.number}</SheetDescription>

@@ -1,5 +1,15 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.8
+DONE: The pages Ban period and Index options, the part Rules of Risk control, and the requests behind them. Core tells web both
+  standings when they change. Tried in a browser with the keyboard, also with two people at the same rule.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-6.9, the margin pages.
+BLOCKERS / WAITING ON: P-7.2 for the page Day load.
+DECISIONS MADE: 0065.
+NOTES: Lines that the desk enters have one home on both sides: entered.rs in crates/web, DeskLinesTab and lib/deskLines in ui.
+  made_up_figures has bans and index options too, for looking at the pages.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.7
 DONE: The pages Clients, Contracts and Market calendar, and the requests behind them. Tried in a browser with the keyboard and
   127 000 made-up contracts: a search takes 60 to 440 milliseconds.
