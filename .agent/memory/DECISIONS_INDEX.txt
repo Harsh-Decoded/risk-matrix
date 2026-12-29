@@ -1,5 +1,5 @@
 DECISIONS INDEX
-Updated: 2026-12-28
+Updated: 2026-12-29
 NO. | DATE | TITLE | STATUS
 
 0001 | 2026-12-28 | A separate system | accepted
@@ -33,6 +33,7 @@ NO. | DATE | TITLE | STATUS
 0060 | 2026-12-28 | The choices of phase 6, sign-in and screens | accepted
 0061 | 2026-12-28 | How the screens are built | accepted
 0062 | 2026-12-29 | Alerts and risk control on the pages | accepted
+0063 | 2026-12-29 | Trades and order systems on the pages | accepted
 
 Numbers 0013 to 0019 are not used. Phases 2, 3 and 4 were built at the same time: 0020 to 0029 belong to prices, 0030 to
 0039 to positions, 0040 to 0049 to margin. 0050 to 0059 belong to limits, 0060 to

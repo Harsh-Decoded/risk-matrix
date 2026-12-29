@@ -3,6 +3,7 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 import {
   ActivityIcon,
+  ArrowLeftRightIcon,
   BriefcaseIcon,
   FileClockIcon,
   GaugeIcon,
@@ -55,6 +56,15 @@ export const PAGES: readonly Page[] = [
     rights: ['positions.read.own'],
     keywords: 'net quantity contracts scrip greeks delta mtm',
     component: lazy(() => import('@/pages/positions/PositionsPage').then((m) => ({ default: m.AllPositionsPage }))),
+  },
+  {
+    path: '/trades',
+    label: 'Trades',
+    group: 'positions',
+    icon: ArrowLeftRightIcon,
+    rights: ['positions.read.own'],
+    keywords: 'order systems oms files bought sold left out opening',
+    component: lazy(() => import('@/pages/trades/TradesPage').then((m) => ({ default: m.TradesPage }))),
   },
   {
     path: '/alerts',
@@ -113,4 +123,4 @@ export const pagesByGroup = (pages: readonly Page[]): PageGroup[] =>
   GROUPS.map((g) => ({ ...g, pages: pages.filter((p) => p.group === g.id) })).filter((g) => g.pages.length > 0)
 
 /** The pages with a key of their own: Ctrl 1 to 9 and Alt 1 to 9, by their place here. */
-export const NUMBERED: readonly string[] = ['/portfolio', '/positions', '/alerts', '/risk-control']
+export const NUMBERED: readonly string[] = ['/portfolio', '/positions', '/alerts', '/risk-control', '/trades']
