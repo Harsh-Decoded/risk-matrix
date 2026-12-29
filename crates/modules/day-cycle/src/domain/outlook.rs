@@ -1,5 +1,7 @@
 //! What the status page says about the days: what is loaded, what is missing, and what waits to be closed.
 
+use std::collections::BTreeMap;
+
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 use kernel::{Check, Segment, State, ist};
@@ -7,6 +9,7 @@ use positions::{Closing, Comparison};
 use reference::{Calendar, DayState, in_words};
 
 use crate::domain::report::Report;
+use crate::domain::run::Job;
 
 /// By this time today's files are late: the exchanges open soon.
 const LATE: (i8, i8) = (8, 45);
@@ -93,6 +96,31 @@ pub fn busy(since: Timestamp, now: Timestamp) -> Option<Check> {
     let since = ist::from_utc(since).strftime("%H:%M on %-d %b");
     let detail = format!("somebody else has been changing them since {since}, so nothing is loaded or closed");
     Some(Check::new("Changes of the days", State::Failed, detail))
+}
+
+/// Today waits for a day that was missed, because that one cannot be loaded any more afterwards.
+pub fn comes_first(day: Date, since: Timestamp, now: Timestamp) -> Check {
+    let state = if now.duration_since(since) < BUSY_AT_MOST { State::Waiting } else { State::Warning };
+    let since = ist::from_utc(since).strftime("%H:%M on %-d %b");
+    let detail = format!(
+        "{} was missed and is loaded before today. That has waited since {since}, until no file in its folder changes any \
+         more or its load is tried again",
+        in_words(day)
+    );
+    Check::new("Missed day", state, detail)
+}
+
+/// One line for each job whose last try has failed.
+pub fn faults(problems: &BTreeMap<(Job, Option<Date>), String>) -> Vec<Check> {
+    let mut out: Vec<Check> = Vec::new();
+    for ((job, day), problem) in problems {
+        let detail = day.map_or(problem.clone(), |day| format!("{}: {problem}", in_words(day)));
+        match out.last_mut() {
+            Some(check) if check.name == job.label() => check.detail += &format!("; {detail}"),
+            _ => out.push(Check::new(job.label(), State::Failed, detail)),
+        }
+    }
+    out
 }
 
 /// What became of the days that ended, in the order in which they were looked at. `None` until somebody has looked.
@@ -344,6 +372,23 @@ mod tests {
         assert_eq!((check.state, check.detail.starts_with(text)), (State::Warning, true), "{}", check.detail);
         let one = closings(ist::at(date(2026, 12, 30), 9, 0), Some(&all[..1]));
         assert_eq!(one.detail, "NSE cash of 29 Dec 2026 was never loaded");
+    }
+
+    #[test]
+    fn r4_a_missed_day_that_holds_up_today_for_long_is_a_warning() {
+        let since = ist::at(TUESDAY, 9, 0);
+        let after = |seconds| comes_first(date(2026, 12, 28), since, since + SignedDuration::from_secs(seconds)).state;
+        assert_eq!((after(10), after(119), after(120)), (State::Waiting, State::Waiting, State::Warning));
+    }
+
+    #[test]
+    fn e1_what_failed_has_one_line_for_each_job_with_every_day() {
+        let monday = date(2026, 12, 28);
+        let all = [((Job::Load, Some(TUESDAY)), "b"), ((Job::Load, Some(monday)), "a"), ((Job::CleanUp, None), "c")];
+        let checks = faults(&all.map(|(of, problem)| (of, problem.to_string())).into());
+        let lines: Vec<_> = checks.iter().map(|c| (&c.name[..], c.state, &c.detail[..])).collect();
+        let loads = ("Load of a day", State::Failed, "28 Dec 2026: a; 29 Dec 2026: b");
+        assert_eq!(lines, [loads, ("Clean-up", State::Failed, "c")]);
     }
 
     #[test]

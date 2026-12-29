@@ -1,5 +1,7 @@
 //! The day without a person: looks at the folders again and again, and loads, closes and cleans up when it is time.
 
+mod earlier_days;
+
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,9 +10,10 @@ use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 use kernel::{Check, Segment, State, ist};
 use positions::{Closing, Layout, OpenedBy};
-use reference::Calendar;
+use reference::{Calendar, in_words};
 use sqlx::PgConnection;
 
+use self::earlier_days::EarlierDays;
 use crate::adapters::folder::{Marks, marks};
 use crate::adapters::runs;
 use crate::application::clean_up::clean_up;
@@ -100,11 +103,9 @@ pub struct Automatic {
     settling: Settling<Scene>,
     loaded: Option<Scene>,
     not_before: Option<Timestamp>,
-    /// The files of the days that have ended.
-    ended: Settling<Vec<(Date, DayMarks)>>,
-    ended_not_before: Option<Timestamp>,
-    /// What each day was loaded from the last time.
-    loaded_from: BTreeMap<Date, DayMarks>,
+    earlier: EarlierDays,
+    /// The missed day for which the later ones wait, and since when.
+    comes_first: Option<(Date, Timestamp)>,
     /// The number of a request for a load, with the standing lists and the files of its day.
     asked: Settling<(i64, [Marks; 2], DayMarks)>,
     /// Since when somebody else has been changing the days.
@@ -116,8 +117,8 @@ pub struct Automatic {
     /// What the status page says about the opening of each day, with the number of the opening and the version of the
     /// data. Working it out reads the whole day before.
     openings: BTreeMap<Date, ((i64, i64), Check)>,
-    /// Of the last try of each job, for as long as it has not gone well since.
-    problems: Vec<(Job, String)>,
+    /// Of the last try of each job, for as long as it has not gone well since. Of a load for each day.
+    problems: BTreeMap<(Job, Option<Date>), String>,
 }
 
 impl Automatic {
@@ -127,36 +128,49 @@ impl Automatic {
             settling: Settling::default(),
             loaded: None,
             not_before: None,
-            ended: Settling::default(),
-            ended_not_before: None,
-            loaded_from: BTreeMap::new(),
+            earlier: EarlierDays::default(),
+            comes_first: None,
             asked: Settling::default(),
             busy_since: None,
             closed_at: None,
             closings: None,
             cleaned: None,
             openings: BTreeMap::new(),
-            problems: Vec::new(),
+            problems: BTreeMap::new(),
         }
     }
 
     /// One look at everything, with whatever has to be done now. Gives what the status page says about it.
     pub async fn step(&mut self, db: &mut PgConnection, now: Timestamp) -> Result<Vec<Check>, sqlx::Error> {
-        self.answer(db, now).await?;
         let calendar = reference::calendar(db).await?;
-        let days = days_to_load(&calendar, now);
         let mut checks = Vec::new();
+        let earlier = days_to_look_back(&calendar, now);
+        let (found, problems) = self.look_back(&earlier);
+        let mut problems: Vec<String> =
+            problems.into_iter().map(|(day, e)| format!("those of {}: {e}", in_words(day))).collect();
+        let comes_first = self.load_earlier_days(db, now, found).await?;
+        self.comes_first = comes_first.map(|day| match self.comes_first {
+            Some((before, since)) if before == day => (day, since),
+            _ => (day, now),
+        });
+        checks.extend(self.comes_first.map(|(day, since)| outlook::comes_first(day, since, now)));
+
+        // a load can bring another list of holidays or sessions, and with it another day that comes first
+        let calendar = reference::calendar(db).await?;
+        let is_next = comes_first.is_none() && days_to_look_back(&calendar, now) == earlier;
+        if is_next {
+            self.answer(db, now).await?;
+        }
+        let days = days_to_load(&calendar, now);
+        self.problems.retain(|(_, day), _| day.is_none_or(|day| earlier.contains(&day) || days.contains(&day)));
         let clients = reference::client_count(db).await?;
-        let (is_next, mut problem) = match self.look_back(&days_to_look_back(&calendar, now)) {
-            Ok(ended) => (self.load_ended(db, now, ended).await?, None),
-            Err(e) => (true, Some(e)),
-        };
         match Scene::look(&self.folders, &calendar, &days, clients) {
             Ok(scene) => self.load_when_new(db, now, scene, is_next).await?,
-            Err(e) => problem = Some(e),
+            Err(e) => problems.push(e.to_string()),
         }
-        if let Some(e) = problem {
-            checks.push(Check::new("Files of the days", State::Failed, format!("cannot be looked at: {e}")));
+        if !problems.is_empty() {
+            let detail = format!("cannot be looked at: {}", problems.join("; "));
+            checks.push(Check::new("Files of the days", State::Failed, detail));
         }
         if self.closed_at.is_none_or(|at| now.duration_since(at) >= CLOSE_EVERY) {
             self.close(db, now).await?;
@@ -189,7 +203,7 @@ impl Automatic {
         if let Err(problem) = read_layout(&self.folders.opening) {
             checks.push(Check::new("Settings of the opening file", State::Failed, problem));
         }
-        checks.extend(self.problems.iter().map(|(job, problem)| Check::new(job.label(), State::Failed, problem)));
+        checks.extend(outlook::faults(&self.problems));
         Ok(checks)
     }
 
@@ -275,59 +289,11 @@ impl Automatic {
             return Ok(());
         }
         if self.note(db, Job::Load, days.first().copied(), result.as_ref().err()).await? {
-            self.loaded_from.extend(days.into_iter().zip(scene.of_days.iter().cloned()));
+            self.earlier.loaded_from.extend(days.into_iter().zip(scene.of_days.iter().cloned()));
             (self.loaded, self.not_before) = (Some(scene), None);
             self.closed_at = None;
         }
         Ok(())
-    }
-
-    fn look_back(&self, days: &[Date]) -> io::Result<Vec<(Date, DayMarks)>> {
-        days.iter().map(|day| Ok((*day, self.folders.of_day(*day)?))).collect()
-    }
-
-    /// Loads a day that has ended once more when its files are different, and one that was missed when it has files. When
-    /// only a standing list has changed, every day stays as it is. Gives whether the days after them can be loaded now:
-    /// contracts cannot be loaded for a day before the latest one, so the earlier days come first.
-    async fn load_ended(
-        &mut self,
-        db: &mut PgConnection,
-        now: Timestamp,
-        ended: Vec<(Date, DayMarks)>,
-    ) -> Result<bool, sqlx::Error> {
-        if let Some((first, _)) = ended.first() {
-            self.loaded_from.retain(|day, _| day >= first);
-        }
-        // a day can only have been missed while the program did not run
-        let Some(ended) = self.ended.look(now, ended).cloned() else { return Ok(self.loaded.is_some()) };
-        for (day, files) in ended {
-            if self.loaded_from.get(&day) == Some(&files) || self.ended_not_before.is_some_and(|at| now < at) {
-                continue;
-            }
-            if runs::standing(db, day).await?.is_some() || Self::can_be_made_up_for(db, day, &files).await? {
-                let result = self.load(db, &[day], false, now).await;
-                if self.is_busy(now, &result) {
-                    return Ok(false);
-                }
-                // one that cannot be loaded holds up no later one
-                if !self.note(db, Job::Load, Some(day), result.as_ref().err()).await? {
-                    self.ended_not_before = Some(now + TRY_AGAIN_AFTER);
-                    continue;
-                }
-                self.closed_at = None;
-            }
-            self.loaded_from.insert(day, files);
-        }
-        Ok(true)
-    }
-
-    /// Whether a day that was never loaded has files, and comes after everything that is loaded. Before the first day of
-    /// all, nothing was missed.
-    async fn can_be_made_up_for(db: &mut PgConnection, day: Date, files: &DayMarks) -> Result<bool, sqlx::Error> {
-        if files.iter().all(Vec::is_empty) {
-            return Ok(false);
-        }
-        Ok(reference::newest_day(db, Date::MAX).await?.is_some_and(|newest| newest < day))
     }
 
     async fn close(&mut self, db: &mut PgConnection, now: Timestamp) -> Result<(), sqlx::Error> {
@@ -387,11 +353,11 @@ impl Automatic {
         day: Option<Date>,
         problem: Option<&LoadError>,
     ) -> Result<bool, sqlx::Error> {
-        let before = self.problems.iter().position(|(of, _)| *of == job).map(|at| self.problems.remove(at).1);
+        let before = self.problems.remove(&(job, day));
         let Some(problem) = problem else { return Ok(true) };
         let problem = problem.to_string();
         let is_new = before.as_ref() != Some(&problem);
-        self.problems.push((job, problem.clone()));
+        self.problems.insert((job, day), problem.clone());
         if is_new {
             runs::add_failure(db, job, day, &problem).await?;
         }
