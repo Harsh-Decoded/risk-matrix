@@ -55,6 +55,8 @@ struct Shared {
     heard: Mutex<Vec<String>>,
     /// Files that the file server stops sending in the middle.
     broken: Mutex<Vec<String>>,
+    /// What the file server says to a wrong password instead of the usual. After an empty text it is gone.
+    refusal: Mutex<Option<&'static str>>,
 }
 
 pub struct Exchanges {
@@ -158,6 +160,11 @@ impl Exchanges {
     /// The file server stops in the middle of this file.
     pub fn breaks_off(&self, path: &str) {
         self.shared.broken.lock().unwrap().push(path.into());
+    }
+
+    /// What the file server says to a wrong password from now on. After an empty text it is gone.
+    pub fn refuses_with(&self, refusal: &'static str) {
+        *self.shared.refusal.lock().unwrap() = Some(refusal);
     }
 
     /// What was asked for since the last look.
@@ -305,7 +312,10 @@ async fn serve_files(stream: impl AsyncRead + AsyncWrite + Unpin, tls: &TlsAccep
         say = match command {
             "USER" => "331 password please".into(),
             "PASS" if value == password() => "230 signed in".into(),
-            "PASS" => "530 Login incorrect.".into(),
+            "PASS" => match *shared.refusal.lock().unwrap() {
+                Some("") => return,
+                refusal => refusal.unwrap_or("530 Login incorrect.").into(),
+            },
             "PBSZ" | "PROT" | "TYPE" => "200 ok".into(),
             "EPSV" => {
                 let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -11,10 +11,10 @@ use kernel::{Check, State, ist};
 use reference::{Calendar, files as readers, in_words};
 
 use crate::adapters::download::{Fault, Secured, mcx_members, nse_members, web};
-use crate::adapters::folder;
+use crate::adapters::{folder, refusals};
 use crate::domain::downloads::{Kept, Source, Wanted, files, lists};
 use crate::domain::input::{Input, recognise};
-use crate::domain::logins::{McxLogin, NseLogin, SignIns};
+use crate::domain::logins::{McxLogin, NseLogin, Refusals, SignIns};
 use crate::domain::plan::days_to_load;
 
 const NAME: &str = "Downloads";
@@ -36,11 +36,15 @@ pub struct DownloadPlaces {
 struct Site<L> {
     /// How people call it.
     name: &'static str,
-    /// The login that the count of refused sign-ins is for.
     login: Option<L>,
-    sign_ins: SignIns,
     /// Why there is no login.
     problem: Option<String>,
+    sign_ins: SignIns,
+    /// The login that these are counted for, and since when its file is as it is.
+    counted: Option<(L, Timestamp)>,
+    /// Where they are kept for the next start, and what is kept there.
+    memory: PathBuf,
+    kept: Option<Refusals>,
 }
 
 pub struct Downloads {
@@ -62,12 +66,16 @@ fn key(wanted: &Wanted) -> Key {
 }
 
 impl<L: Clone + PartialEq> Site<L> {
-    fn new(name: &'static str) -> Self {
-        Self { name, login: None, sign_ins: SignIns::default(), problem: None }
+    fn new(name: &'static str, memory: PathBuf) -> Self {
+        let kept = refusals::read(&memory);
+        Self { name, login: None, problem: None, sign_ins: SignIns::default(), counted: None, memory, kept }
     }
 
     /// Looks at the login again, because a person can change it at any time.
     fn read(&mut self, path: &Path, read: impl Fn(&str) -> Result<Option<L>, String>) {
+        // before the text, so that a change in between is one for the next start
+        let since = std::fs::metadata(path).and_then(|about| about.modified()).ok();
+        let since = since.and_then(|time| Timestamp::try_from(time).ok()).unwrap_or_default();
         let text = match std::fs::read_to_string(path) {
             Ok(text) => Ok(text),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
@@ -77,10 +85,30 @@ impl<L: Clone + PartialEq> Site<L> {
             Ok(login) => (login, None),
             Err(problem) => (None, Some(problem)),
         };
-        if self.login != login {
-            self.sign_ins = SignIns::default();
+        // a file that is empty or half written for a moment holds no other login
+        if let Some(login) = &login {
+            self.sign_ins = match (&self.counted, &self.kept) {
+                (Some((counted, _)), _) if counted == login => std::mem::take(&mut self.sign_ins),
+                (None, Some(kept)) if kept.login_since == since => kept.sign_ins.clone(),
+                _ => SignIns::default(),
+            };
+            self.counted = Some((login.clone(), since));
         }
         (self.login, self.problem) = (login, problem);
+    }
+
+    /// Keeps refused sign-ins for the next start.
+    fn remember(&mut self) {
+        let Some((_, since)) = self.counted else { return };
+        let refused = Refusals { login_since: since, sign_ins: self.sign_ins.clone() };
+        let refused = Some(refused).filter(|r| r.sign_ins != SignIns::Fine);
+        if refused == self.kept {
+            return;
+        }
+        if let Err(problem) = refusals::write(&self.memory, refused.as_ref()) {
+            tracing::warn!(event = "download.refusal_not_kept", site = self.name, %problem, "a new start would sign in again");
+        }
+        self.kept = refused;
     }
 
     /// The login, when it may be used now.
@@ -121,11 +149,12 @@ type Results = Vec<(Key, Result<(), Fault>)>;
 
 impl Downloads {
     pub fn new(places: DownloadPlaces, secured: Secured) -> Self {
+        let memory = |of: &str| places.downloads.join(format!(".refused-{of}"));
         Self {
+            nse: Site::new("NSE's site for members", memory("nse")),
+            mcx: Site::new("MCX's file server", memory("mcx")),
             places,
             secured,
-            nse: Site::new("NSE's site for members"),
-            mcx: Site::new("MCX's file server"),
             asked: HashMap::new(),
             logged: BTreeMap::new(),
         }
@@ -151,6 +180,8 @@ impl Downloads {
         if let Some(signed_in) = &mcx.0 {
             self.mcx.note(signed_in, now);
         }
+        self.nse.remember();
+        self.mcx.remember();
         for (key, result) in open.into_iter().chain(nse.1).chain(mcx.1) {
             self.asked.insert(key, (now, result));
         }
@@ -670,6 +701,24 @@ mod tests {
         assert!(check.detail.contains("it is not tried again until the login is changed"), "{check:?}");
         desk.at(MONDAY, 22, 0).await;
         assert_eq!(desk.times(place), 0);
+
+        // a new start changes nothing, and what is remembered for it does not give the login away
+        desk.downloads = Desk::downloads(&desk.exchanges, &desk.folder);
+        let check = desk.at(MONDAY, 22, 5).await;
+        assert_eq!((desk.times(place), check.state), (0, State::Failed));
+        assert!(check.detail.contains("it is not tried again until the login is changed"), "{check:?}");
+        for entry in std::fs::read_dir(desk.folder.0.join("downloads")).unwrap() {
+            let path = entry.unwrap().path();
+            let text = if path.is_file() { std::fs::read_to_string(&path).unwrap() } else { String::new() };
+            assert!(!text.contains("other"), "{path:?}: {text}");
+        }
+        // neither does a file that is empty for a moment
+        desk.write("nse", "");
+        desk.at(MONDAY, 22, 6).await;
+        desk.write("nse", &nse_login_with("other"));
+        desk.at(MONDAY, 22, 7).await;
+        assert_eq!(desk.times(place), 0);
+
         desk.write("nse", &nse_login());
         let check = desk.at(MONDAY, 22, 10).await;
         assert_eq!(desk.times(place), 1);
@@ -678,11 +727,45 @@ mod tests {
 
     #[tokio::test]
     async fn r25_a_refused_sign_in_at_the_file_server_waits_ten_minutes() {
+        // too many sessions, another number, and a server that only goes away
+        for refusal in ["530 Too many sessions for this user.", "421 closing", ""] {
+            let mut desk = Desk::new(Segment::Mcx).await;
+            desk.exchanges.refuses_with(refusal);
+            desk.write("mcx", &mcx_login_with("other"));
+            for (minute, expected) in [(0, 1), (5, 0), (9, 0), (10, 1), (20, 0)] {
+                desk.at(TUESDAY, 7, minute).await;
+                assert_eq!(desk.times("USER desk"), expected, "{refusal} {minute}");
+            }
+            // the wait goes on over a new start
+            desk.downloads = Desk::downloads(&desk.exchanges, &desk.folder);
+            for (minute, expected) in [(25, 0), (30, 1)] {
+                desk.at(TUESDAY, 7, minute).await;
+                assert_eq!(desk.times("USER desk"), expected, "{refusal} {minute}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn r25_a_login_that_the_file_server_calls_wrong_is_tried_once() {
         let mut desk = Desk::new(Segment::Mcx).await;
         desk.write("mcx", &mcx_login_with("other"));
-        for (minute, expected) in [(0, 1), (5, 0), (9, 0), (10, 1), (20, 0), (30, 1)] {
-            desk.at(TUESDAY, 7, minute).await;
+        for (minute, expected) in [(0, 1), (10, 0), (30, 0)] {
+            let check = desk.at(TUESDAY, 7, minute).await;
             assert_eq!(desk.times("USER desk"), expected, "{minute}");
+            assert!(check.detail.contains("it is not tried again until the login is changed"), "{check:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn r25_a_site_that_is_down_has_refused_nobody_and_is_asked_every_ten_minutes() {
+        let mut desk = Desk::new(Segment::NseFo).await;
+        let place = "www.connect2nse.com/extranet-api/login/2.0";
+        desk.exchanges.publish_as(place, 503, "text/html", "<html>");
+        desk.write("nse", &nse_login());
+        for minute in [0, 10, 20, 30] {
+            let check = desk.at(MONDAY, 18, minute).await;
+            assert_eq!(desk.times(place), 1, "{minute}");
+            assert!(!check.detail.contains("refused"), "{check:?}");
         }
     }
 
