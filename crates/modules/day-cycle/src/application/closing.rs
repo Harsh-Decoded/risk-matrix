@@ -13,8 +13,10 @@ use crate::adapters::{lock, runs};
 use crate::application::load::LoadError;
 use crate::domain::run::{Job, Run, RunResult};
 
-/// A correction can reach a day this many trading days later.
+/// A correction reaches a closed day for this many trading days. Looking for one reads all its closing prices.
 const DAYS_BACK: usize = 3;
+/// A day that was never closed is tried and named for a month, because its result is missing in that of the month.
+const OPEN_DAYS_BACK: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SegmentClosing {
@@ -43,14 +45,17 @@ async fn close(db: &mut PgConnection, today: Date) -> Result<Vec<SegmentClosing>
         let before = std::iter::successors(Some(calendar.previous_trading_day(segment, today)), |day| {
             Some(calendar.previous_trading_day(segment, *day))
         });
-        all.extend(last.into_iter().chain(before).take(DAYS_BACK).map(|day| (day, segment)));
+        let days = last.into_iter().chain(before).take(OPEN_DAYS_BACK).enumerate();
+        all.extend(days.map(|(back, day)| (day, segment, back >= DAYS_BACK)));
     }
     // an earlier day first, and the segments of one day together because they share what is read for it
-    all.sort_by_key(|(day, _)| *day);
+    all.sort_by_key(|(day, ..)| *day);
     let mut out = Vec::new();
     let mut snapshot = None;
-    for (day, segment) in all {
-        if !reference::has_contracts(db, segment, day).await? {
+    for (day, segment, is_old) in all {
+        if !reference::has_contracts(db, segment, day).await?
+            || (is_old && positions::closed_segments(db, day).await?.contains(&segment))
+        {
             continue;
         }
         let closing = match positions::is_due(db, day, segment).await? {

@@ -122,6 +122,19 @@ async fn r13_a_share_that_nobody_traded_keeps_its_last_close_also_on_the_next_da
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r14_a_day_that_never_got_its_prices_is_still_named_weeks_later(pool: PgPool) {
+    let files = monday(&pool).await;
+    let weeks_later = date(2027, 1, 20);
+    assert_eq!(of(&close(&pool, weeks_later).await, MONDAY, NseCash), Some(Closing::WaitsForPrices));
+
+    closes(&files, dec!(103));
+    load(&pool, &files, TUESDAY).await;
+    assert!(matches!(of(&close(&pool, weeks_later).await, MONDAY, NseCash), Some(Closing::Done { .. })));
+    assert_eq!(of(&close(&pool, weeks_later).await, MONDAY, NseCash), None, "an old day that is closed is left alone");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn r14_without_an_opening_file_a_day_stays_open(pool: PgPool) {
     let files = Files::new();
     files.whole_day(MONDAY, date(2026, 12, 25));

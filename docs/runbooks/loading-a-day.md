@@ -182,5 +182,7 @@ Files in `shares/day-files` are yours: delete old folders when you like.
 ## Limits
 
 - Days build on each other. Only the latest day can be loaded again, not one before it.
+- A day that is closed is closed again when a file or trade of it changes within three trading days. After that its result
+  stays as it is. A day that was never closed is named and tried for twenty trading days.
 - On the day an option expires, the exchanges put the price of the underlying where its own closing price belongs. The
   closing price stored instead is what the option was worth: how far it was in the money, or zero.

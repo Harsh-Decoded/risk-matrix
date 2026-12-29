@@ -259,7 +259,7 @@ done
 
 step "a list that was replaced has been loaded by itself"
 expect web core "warning +Rules +they name 1 things that nobody knows, first client C2"
-expect web intake "Days to close +.*NSE F&O of 24 Dec 2026"
+expect web intake "Files of .*its contracts are missing"
 
 step "a mistyped setting and a second core are refused"
 refuses "unknown setting APP_FEED_NSCEM" docker run --rm -e APP_FEED_NSCEM=x app:local core
