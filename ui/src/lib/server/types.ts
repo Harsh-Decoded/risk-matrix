@@ -151,6 +151,70 @@ export type DayResult = {
   is_complete: boolean
 }
 
+/** What a client gained on a day in one segment, in rupees. */
+export type ClientResult = {
+  day: string
+  client: string
+  segment: string
+  mtm: string
+  /** of the day's own trades alone */
+  trades_mtm: string
+  /** since the start of the month */
+  month_mtm: string
+  /** otherwise a price, a trade or an opening position is missing */
+  is_complete: boolean
+}
+/** `first` and `last` are nothing while no day is closed. The results are by day, client and segment. */
+export type DayHistory = { first: string | null; last: string | null; days: DayResult[]; results: ClientResult[] }
+/** One contract of a client at the end of a day: the price in the currency of the contract, amounts in rupees. */
+export type HeldPosition = {
+  client: string
+  segment: string
+  contract_id: number
+  contract: string | null
+  underlying: string | null
+  /** from the day before */
+  carried: number
+  bought: number
+  sold: number
+  /** below zero when sold */
+  quantity: number
+  price: string | null
+  mtm: string | null
+  trades_mtm: string | null
+  month_mtm: string | null
+}
+/** `result` is nothing when no segment traded on the day. */
+export type HeldAtClose = { day: string | null; result: DayResult | null; positions: HeldPosition[] }
+
+export type ActionLine = {
+  ex_date: string
+  symbol: string
+  underlying_id: number
+  /** the text of the exchange */
+  purpose: string
+  /** what was understood of it, in words */
+  taken_as: string
+  changes_share: boolean
+  /** only a person can say what it does */
+  is_unclear: boolean
+}
+/** A future or an option that became another over the night before `day`, or got another lot. */
+export type ContractChange = {
+  day: string
+  segment: string | null
+  contract_id: number
+  contract: string | null
+  became_id: number
+  became: string | null
+  lot_before: number
+  lot_after: number
+  /** taken off the strike of an option, or off the price of a future */
+  lowered: string | null
+}
+/** `reach` is the last ex-date that any list names. */
+export type CompanyActions = { first: string; last: string; reach: string | null; actions: ActionLine[]; changes: ContractChange[] }
+
 /** Without the contracts that the present day does not have. */
 export type Quotes = { quotes: QuoteLine[] }
 export type QuoteLine = {

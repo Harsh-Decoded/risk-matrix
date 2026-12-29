@@ -208,8 +208,8 @@ async fn r22_a_split_changes_quantities_and_prices_and_leaves_the_value(pool: Pg
     let close = |segment, token| day.days[&segment].by_token(token).unwrap().closing.as_ref().unwrap().close.unwrap();
     assert_eq!((close(NseCash, 2885), close(NseFo, 20), close(NseFo, 32)), (dec!(55), dec!(56), dec!(4.5)));
 
-    let changes = reference::changed_overnight(&mut db, WEDNESDAY).await.unwrap();
-    let stays_itself: Vec<_> = changes.iter().map(|c| c.contract == c.became).collect();
+    let changes = reference::changed_overnight(&mut db, (WEDNESDAY, WEDNESDAY)).await.unwrap();
+    let stays_itself: Vec<_> = changes.iter().map(|(_, c)| c.contract == c.became).collect();
     assert_eq!(stays_itself, [true, false, false, false], "the future first, then the options");
 
     close_days(&mut db, WEDNESDAY).await.unwrap();

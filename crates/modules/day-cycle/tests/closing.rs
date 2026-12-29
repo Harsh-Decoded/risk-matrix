@@ -28,7 +28,7 @@ fn of(all: &[SegmentClosing], day: Date, segment: Segment) -> Option<Closing> {
 
 /// What a client gained on Monday in one segment.
 async fn gains(pool: &PgPool, client: &str, segment: Segment) -> Option<Gains> {
-    let days = client_days(&mut pool.acquire().await.unwrap(), (MONDAY, MONDAY), Some(client)).await.unwrap();
+    let days = client_days(&mut pool.acquire().await.unwrap(), (MONDAY, MONDAY), Some(&[client.into()])).await.unwrap();
     days.into_iter().find(|d| d.segment == segment).map(|d| d.result.gains)
 }
 

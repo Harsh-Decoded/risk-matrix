@@ -188,7 +188,7 @@ pub async fn read_changed(
 
 /// The changes up to `day` of all contracts that have not expired before it.
 pub async fn contract_changes(db: &mut PgConnection, day: Date) -> Result<ContractChanges, sqlx::Error> {
-    let rows: Vec<(String, i64, i64, i64, i64, Decimal)> = sqlx::query_as(
+    let rows: Vec<ChangeRow> = sqlx::query_as(
         "SELECT x.date::text, x.contract_id, x.became_id, x.lot_before, x.lot_after,
                 -- the price of an option stays when its strike falls
                 CASE c.kind WHEN 'future' THEN x.lowered ELSE 0 END
@@ -198,29 +198,29 @@ pub async fn contract_changes(db: &mut PgConnection, day: Date) -> Result<Contra
     .bind(day.to_string())
     .fetch_all(db)
     .await?;
-    let read = |(date, contract, became, lot_before, lot_after, lowered): (String, _, _, _, _, _)| {
-        Ok((to_date(&date)?, Change { contract, became, lot_before, lot_after, lowered }))
-    };
-    rows.into_iter().map(read).collect()
+    rows.into_iter().map(dated).collect()
 }
 
-/// What became of contracts over the night before `day`, for a person to look at.
-pub async fn changed_overnight(db: &mut PgConnection, day: Date) -> Result<Vec<Change>, sqlx::Error> {
-    let rows: Vec<(i64, i64, i64, i64, Decimal)> = sqlx::query_as(
-        "SELECT x.contract_id, x.became_id, x.lot_before, x.lot_after, x.lowered
+/// What became of contracts over the nights before the days from `first` to `last`, for a person to look at.
+pub async fn changed_overnight(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+) -> Result<Vec<(Date, Change)>, sqlx::Error> {
+    let rows: Vec<ChangeRow> = sqlx::query_as(
+        "SELECT x.date::text, x.contract_id, x.became_id, x.lot_before, x.lot_after, x.lowered
          FROM reference.contract_change x JOIN reference.contract c ON c.id = x.contract_id
-         WHERE x.date = $1::date
-         ORDER BY c.segment, c.symbol, c.expiry, c.strike NULLS FIRST, c.side, c.id",
+         WHERE x.date BETWEEN $1::date AND $2::date
+         ORDER BY x.date, c.segment, c.symbol, c.expiry, c.strike NULLS FIRST, c.side, c.id",
     )
-    .bind(day.to_string())
+    .bind(first.to_string())
+    .bind(last.to_string())
     .fetch_all(db)
     .await?;
-    let read = |(contract, became, lot_before, lot_after, lowered)| Change {
-        contract,
-        became,
-        lot_before,
-        lot_after,
-        lowered,
-    };
-    Ok(rows.into_iter().map(read).collect())
+    rows.into_iter().map(dated).collect()
+}
+
+type ChangeRow = (String, i64, i64, i64, i64, Decimal);
+
+fn dated((date, contract, became, lot_before, lot_after, lowered): ChangeRow) -> Result<(Date, Change), sqlx::Error> {
+    Ok((to_date(&date)?, Change { contract, became, lot_before, lot_after, lowered }))
 }

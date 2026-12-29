@@ -1123,3 +1123,91 @@ async fn x3_the_results_of_the_month_name_every_trading_day_and_count_only_the_c
     let days = last_three(trader.get("/api/results/month").await.json());
     assert_eq!((&days[2]["mtm"], &days[0]["mtm"], &days[0]["is_complete"]), (&json!("-40"), &json!("0"), &json!(true)));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn r2_the_results_of_days_show_a_person_only_the_own_clients(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    let desk = office.with_role(Role::RiskManager).await;
+    let nothing = json!({ "first": null, "last": null, "days": [], "results": [] });
+    assert_eq!(desk.get("/api/results").await.json(), nothing);
+    assert_eq!(
+        desk.get("/api/results/positions").await.json(),
+        json!({ "day": null, "result": null, "positions": [] })
+    );
+    sqlx::raw_sql(
+        "INSERT INTO reference.underlying (id, kind, symbol) VALUES (9, 'index', 'INDEX');
+         INSERT INTO reference.contract (id, segment, kind, underlying_id, symbol, expiry) VALUES
+             (5, 'NSEFO', 'future', 9, 'INDEX', '2999-12-31');
+         INSERT INTO positions.closing (trading_day, segment, made_from) VALUES
+             ('2026-12-01', 'NSEFO', ''), ('2026-12-02', 'NSEFO', ''), ('2026-12-02', 'MCX', '');
+         INSERT INTO positions.client_day (trading_day, segment, client, day_mtm, trades_mtm, month_mtm, is_complete) VALUES
+             ('2026-12-01', 'NSEFO', 'C1', 100.50, 0, 100.50, true), ('2026-12-02', 'NSEFO', 'C1', -40, 5, 60.50, false),
+             ('2026-12-02', 'MCX', 'C2', 7, 7, 7, true);
+         INSERT INTO positions.closing_line (trading_day, segment, client, contract_id, quantity, bought, sold, paid,
+                                             price, day_mtm, trades_mtm, month_mtm) VALUES
+             ('2026-12-02', 'NSEFO', 'C1', 5, 50, 75, 100, 1000, NULL, NULL, NULL, NULL),
+             ('2026-12-02', 'NSEFO', 'C2', 5, -25, 0, 0, 0, 101.50, 7, 0, 7)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let month = desk.get("/api/results").await.json();
+    assert_eq!((&month["first"], &month["last"]), (&json!("2026-12-01"), &json!("2026-12-02")));
+    let mtm = |of: &Value| of["results"].as_array().unwrap().iter().map(|r| r["mtm"].clone()).collect::<Vec<_>>();
+    assert_eq!(mtm(&month), ["100.5", "-40", "7"], "by day, client and segment");
+    assert_eq!((&month["days"][1]["mtm"], &month["days"][1]["is_complete"]), (&json!("-33"), &json!(false)));
+    assert_eq!(month["days"][1]["missing"], json!(["NSECM", "NSECD", "BSECM", "BSEFO"]));
+    let wide = desk.get("/api/results?first=2026-01-01&last=2027-12-31&client=C2").await.json();
+    assert_eq!((mtm(&wide), wide["days"].as_array().unwrap().len()), (vec![json!("7")], 2), "nobody counted before");
+    assert_eq!(desk.get("/api/results?first=2026-12-02&last=2026-12-01").await.code(), "unusable");
+
+    let held = desk.get("/api/results/positions").await.json();
+    let line = json!({ "client": "C1", "segment": "NSEFO", "contract_id": 5, "contract": "INDEX 31 Dec 2999 future",
+        "underlying": "INDEX", "carried": 75, "bought": 75, "sold": 100, "quantity": 50, "price": null, "mtm": null,
+        "trades_mtm": null, "month_mtm": null });
+    assert_eq!((&held["day"], &held["positions"][0]), (&json!("2026-12-02"), &line), "l5: never a zero");
+
+    let trader = office.with_role(Role::Trader).await;
+    office.give_clients("one.trader", &["C2"]).await;
+    let own = trader.get("/api/results").await.json();
+    assert_eq!((mtm(&own), &own["days"][1]["mtm"]), (vec![json!("7")], &json!("7")));
+    assert_eq!(mtm(&trader.get("/api/results?client=C1").await.json()), Vec::<Value>::new());
+    let own = trader.get("/api/results/positions").await.json();
+    assert_eq!((own["positions"].as_array().unwrap().len(), &own["positions"][0]["client"]), (1, &json!("C2")));
+    assert_eq!(trader.get("/api/results/positions?client=C1").await.json()["positions"], json!([]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn company_actions_are_listed_in_words_with_the_contracts_that_changed(db: PgPool) {
+    let office = Office::new(db.clone()).await;
+    let trader = office.with_role(Role::Trader).await;
+    let none = trader.get("/api/company-actions").await.json();
+    assert_eq!((&none["reach"], &none["actions"], &none["changes"]), (&Value::Null, &json!([]), &json!([])));
+    let day = none["last"].as_str().unwrap();
+    let today = kernel::ist::now().date();
+    let known = format!(
+        "INSERT INTO reference.underlying (id, kind, symbol) VALUES (9, 'share', 'ACME');
+         INSERT INTO reference.contract (id, segment, kind, underlying_id, symbol, series) VALUES
+             (4, 'NSECM', 'cash', 9, 'ACME', 'EQ');
+         INSERT INTO reference.contract (id, segment, kind, underlying_id, symbol, expiry) VALUES
+             (5, 'NSEFO', 'future', 9, 'ACME', '2999-12-31');
+         INSERT INTO reference.contract_version (contract_id, segment, first_day, token, lot_size, multiplier, units) VALUES
+             (4, 'NSECM', '{today}', 1, 1, 1, 1);
+         INSERT INTO reference.company_action (ex_date, symbol, purpose) VALUES
+             ('{day}', 'ACME', 'Demerger'), ('{today}', 'ACME', 'Bonus 1:1');
+         INSERT INTO reference.contract_change (date, contract_id, became_id, lot_before, lot_after, lowered) VALUES
+             ('{today}', 5, 5, 50, 100, 0)"
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(known)).execute(&db).await.unwrap();
+    let all = trader.get("/api/company-actions").await.json();
+    let taken: Vec<_> = all["actions"].as_array().unwrap().iter().map(|a| (&a["taken_as"], &a["is_unclear"])).collect();
+    let person = json!("something that only a person can say");
+    assert_eq!(taken, [(&json!("2 shares for 1"), &json!(false)), (&person, &json!(true))]);
+    let name = "ACME 31 Dec 2999 future";
+    let change = json!({ "day": today, "segment": "NSEFO", "contract_id": 5, "contract": name, "became_id": 5,
+        "became": name, "lot_before": 50, "lot_after": 100, "lowered": null });
+    assert_eq!((&all["reach"], &all["changes"]), (&json!(day), &json!([change])));
+}

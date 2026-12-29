@@ -6,8 +6,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use jiff::civil::Date;
 use kernel::Segment;
-use reference::{ActionOf, Change, ContractName, Meaning, contract_names, in_words};
-use rust_decimal::Decimal;
+use reference::{ActionOf, Change, ContractName, contract_names, in_words};
 
 use crate::settings::Installation;
 use crate::show_positions::full_name;
@@ -20,7 +19,8 @@ pub async fn print(site: &Installation, day: Option<Date>) -> Result<ExitCode> {
     let before = reference::calendar(&mut db).await?.previous_trading_day(Segment::NseCash, day);
     let actions = reference::company_actions(&mut db, before, day).await?;
     let reach = reference::company_actions_reach(&mut db).await?;
-    let changes = reference::changed_overnight(&mut db, day).await?;
+    let changes = reference::changed_overnight(&mut db, (day, day)).await?;
+    let changes: Vec<Change> = changes.into_iter().map(|(_, change)| change).collect();
     let ids: Vec<i64> = changes.iter().flat_map(|c| [c.contract, c.became]).collect();
     let names = contract_names(&mut db, &ids).await?;
     print!("{}", text(day, reach, &actions, &changes, &names));
@@ -43,9 +43,8 @@ fn text(
         Some(_) => {}
     }
     if !actions.is_empty() {
-        let rows = actions
-            .iter()
-            .map(|a| [a.action.symbol.clone(), a.action.purpose.clone(), in_plain_words(&a.action.meaning())]);
+        let rows =
+            actions.iter().map(|a| [a.action.symbol.clone(), a.action.purpose.clone(), a.action.meaning().to_string()]);
         out += &format!("\n{}", in_columns(["Share", "In the list", "Taken as"], &[0, 1, 2], rows));
     }
     if changes.is_empty() {
@@ -61,25 +60,6 @@ fn text(
     });
     let titles = ["Segment", "Contract", "Now", "Quantity", "Lower by"];
     out + &format!("\nContracts that changed over the night\n{}", in_columns(titles, &[0, 1, 2, 3], rows))
-}
-
-fn in_plain_words(meaning: &Meaning) -> String {
-    let number = |n: Decimal| n.normalize().to_string();
-    let mut parts = Vec::new();
-    if !meaning.shares.is_one() {
-        parts.push(format!("{} shares for {}", number(meaning.shares.after), number(meaning.shares.before)));
-    }
-    if let Some(rights) = meaning.rights {
-        let (new, held, price) = (number(rights.new), number(rights.held), number(rights.price));
-        parts.push(format!("{new} new for {held} held, to buy at {price}"));
-    }
-    if !meaning.dividend.is_zero() {
-        parts.push(format!("a dividend of {}", number(meaning.dividend)));
-    }
-    if meaning.is_unclear {
-        parts.push("something that only a person can say".into());
-    }
-    parts.join(", ")
 }
 
 #[cfg(test)]
