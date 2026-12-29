@@ -40,6 +40,9 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   position, and the likely penalty. Stocks from 90 % of their market-wide limit are known as near a ban.
 - The exchanges' position limits for index options, during the day and at its end, with the 15 minutes to cure a position,
   and lower ones of the desk from `index-limits.csv`.
+- Rules of the desk from `rules.csv`: a condition on any of 74 figures of a client, a segment, an underlying or a contract.
+- Warnings that need no entry: shares traded for delivery only, options sold below what they are worth when exercised, trades
+  of unknown or closed clients, and trades with the broker's own clients on both sides.
 - The limit on delta open interest is compared with the clearing corporation's files.
 - Sign-in with four roles, sessions that end after an hour without use and at 05:00, and an audit record that nobody can
   change. `infra/add-admin.sh` makes the first administrator.

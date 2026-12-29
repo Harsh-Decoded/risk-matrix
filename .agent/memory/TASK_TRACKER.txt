@@ -54,7 +54,8 @@ P-5.2 | Limits on margin with the live margins | done | agent | 2026-12-28 | 202
 P-5.3 | Ban period and open interest | done | agent | 2026-12-28 | 2026-12-28 | application/bans.rs; migration 0051; decision 0051
 P-5.4 | Position limits for index options | done | agent | 2026-12-28 | 2026-12-29 | domain/index_options; migration 0052;
         decision 0052
-P-5.5 | Rules of the desk and the smaller checks | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-5.5 | Rules of the desk and the smaller checks | done | agent | 2026-12-28 | 2026-12-29 | domain/rule, unusual.rs,
+        both_sides.rs; migration 0053; decision 0053
 P-5.6 | Messages by e-mail | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-50
 P-5.7 | One real day against what the desk saw | blocked | agent | 2026-12-28 | 2026-12-28 | - | needs Q-30 and Q-40
 P-6   | Sign-in and screens | in progress | agent (web app thread) | 2026-12-28 | 2026-12-28 | .agent/briefs/P-6_WEB.txt |

@@ -1,0 +1,39 @@
+DECISION 0053: The desk's own rules and the smaller checks
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+Rules
+1. A rule compares one figure with one condition. The figures are a fixed list in the code. There is no language for
+   formulas.
+2. A figure is of the client as a whole or of one part: a kind of contract, a segment, an underlying or a contract. A rule on
+   a part looks at each of them by itself.
+3. A rule is for the clients and the broker accounts that it names, and with neither for everyone. It looks only at clients
+   who hold something or traded today.
+4. A rule keeps its number, and with it its open alerts, for as long as its name stays.
+5. What limits.csv already limits can be a rule as well. Both then have their alert.
+Smaller checks. They are always on, and all of them are warnings
+6. Shares for delivery only are the series BE, BZ, ST and SZ of NSE.
+7. A sold option is compared with the price of its underlying now, or with that of the evening before while there is none
+   today. For a commodity or a currency that is the price of the future that ends first.
+8. Both sides of a trade are found by the exchange's number of the trade, within one contract. Clients of one broker account
+   are one, because they share its tax number: a trade between them is a trade with oneself.
+9. An alert on such a trade stays for the rest of the day.
+10. An ID that no client has gets one alert for each ID, and not one for each trade.
+
+OPTIONS CONSIDERED:
+Formulas that the desk writes; a switch for each check; a tolerance for the sold options; finding both sides by price and time
+when the number is missing.
+
+WHY:
+With a fixed list a typing error is found when the list is loaded, and a figure means the same in a rule as on a page. A
+switch that somebody turned off is a check that nobody misses. Price and time name trades that never met.
+
+CONSEQUENCES:
+A new figure needs a change of the program. An order system whose file has no trade numbers hides such trades, and the status
+page says how many there are. BSE's groups for delivery only are not known yet (K-54). A commodity option of a later month is
+measured by a future that can stand higher or lower than its own.
+
+REVISIT WHEN:
+The desk asks for a figure that is not in the list, or a warning turns out to be noise on real days.
