@@ -4,10 +4,12 @@ STATUS: accepted, changes rule R4 of phase 7 and adds to 0076 and 0078
 DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
 
 DECISION:
-1. A day that was never loaded is made up for by itself when it is one of the last three trading days, has files in its folder,
-   and nothing after it is loaded. The oldest comes first, and today after them, also when a person asks for today. A day that
-   cannot be loaded is tried a second time after a minute, and then holds up no later one. Later days wait while somebody is
-   still copying files of a missed one, and the status page says so.
+1. A day that was missed is made up for by itself when it is one of the last three trading days and has files in its folder.
+   It was missed when one of its segments has neither its contracts nor those of a later day; a report of the evening before
+   says nothing about that. The oldest comes first, and today after them, also when a person asks for today. A day that cannot
+   be loaded is tried a second time after a minute, and then holds up no later one. Later days wait while somebody is still
+   copying files of a missed one, and the status page says so. Files that come too late for the contracts still give the
+   closing prices of the day before.
 2. A restore that would end before the moment that was asked for changes nothing. This happens when the moment lies between two
    series of the same database, or after a series whose first full copy was not ready. It names the last moment before the gap
    and the first one after it, and gives the command for each. When another database ran at that moment, it lists the databases.

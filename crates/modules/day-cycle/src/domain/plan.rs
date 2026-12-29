@@ -10,6 +10,9 @@ use reference::Calendar;
 /// A file that is still being written keeps changing.
 const SETTLED_AFTER: SignedDuration = SignedDuration::from_secs(10);
 
+/// After a fault, such as a database that is away.
+pub const TRY_AGAIN_AFTER: SignedDuration = SignedDuration::from_secs(60);
+
 /// Old rows are deleted while nobody trades and nobody waits for a load.
 const CLEAN_UP_HOURS: std::ops::Range<i8> = 1..6;
 

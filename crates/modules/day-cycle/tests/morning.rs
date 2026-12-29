@@ -4,7 +4,7 @@
 mod made_up;
 
 use day_cycle::{
-    Automatic, Folders, Job, LoadError, Report, RunResult, Wish, ask, close_days, load_day, load_days, open_from_own,
+    Automatic, Folders, Job, LoadError, Report, RunResult, Wish, ask, close_days, load_day, load_day_at, open_from_own,
     runs,
 };
 use jiff::civil::{Date, date};
@@ -438,7 +438,9 @@ async fn e2_a_list_that_comes_while_two_days_are_loaded_counts_for_both(pool: Pg
     list("ACME,Face Value Split From Rs 10 To Rs 5");
     let (layout, kept) = (Layout::read(OPENING).unwrap(), files.0.join("kept"));
     let places = files.places(&kept, Some(&layout));
-    load_days(&mut db, &places, &[TUESDAY, WEDNESDAY], false, ist::at(TUESDAY, 19, 0)).await.unwrap();
+    for day in [TUESDAY, WEDNESDAY] {
+        load_day_at(&mut db, &places, day, false, ist::at(TUESDAY, 19, 0)).await.unwrap();
+    }
     let stands = day_cycle::standing(&mut db, WEDNESDAY).await.unwrap().unwrap().report;
     let said = notes(&stands, "NSE F&O contracts");
     assert_eq!(said.last().unwrap(), "ACME: a company action changed 4 contracts, 100 are what 50 were", "{stands}");

@@ -6,28 +6,75 @@ mod made_up;
 use day_cycle::{Automatic, Job, RunResult, Wish, ask, requests, runs, standing};
 use jiff::SignedDuration;
 use jiff::civil::{Date, date};
-use kernel::Segment::NseCash;
-use kernel::{State, ist};
+use kernel::Segment::{self, NseCash, NseFo};
+use kernel::{Check, State, ist};
 use made_up::desk::*;
 use made_up::nse;
+use positions::closed_segments;
 use rust_decimal::dec;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
-/// Thursday is loaded, then nothing runs for a while, or the database comes back as it was then. The files of `days` are
-/// there when it all starts again.
-async fn after_a_stop(pool: PgPool, days: &[Date]) -> Desk {
+async fn thursday(pool: PgPool) -> Desk {
     let mut desk = Desk::new(pool);
     desk.publish(THURSDAY, date(2026, 12, 23), dec!(100), Some(dec!(25000)));
     desk.open(THURSDAY, SHARE);
     desk.at(THURSDAY, 7, 30).await;
-    for day in days {
-        let before = if *day == MONDAY { THURSDAY } else { day.yesterday().unwrap() };
-        desk.publish(*day, before, dec!(101), Some(dec!(25010)));
-        desk.open(*day, SHARE);
-    }
-    desk.automatic = Automatic::new(Desk::folders(&desk.files));
     desk
 }
+
+/// Everything that belongs into the folder of a day.
+fn bring(desk: &Desk, day: Date) {
+    let before = if day == MONDAY { THURSDAY } else { day.yesterday().unwrap() };
+    desk.publish(day, before, dec!(101), Some(dec!(25010)));
+    desk.open(day, SHARE);
+}
+
+fn restart(desk: &mut Desk) {
+    desk.automatic = Automatic::new(Desk::folders(&desk.files));
+}
+
+/// Thursday is loaded, then nothing runs for a while, or the database comes back as it was then. The files of `days` are
+/// there when it all starts again.
+async fn after_a_stop(pool: PgPool, days: &[Date]) -> Desk {
+    let mut desk = thursday(pool).await;
+    days.iter().for_each(|day| bring(&desk, *day));
+    restart(&mut desk);
+    desk
+}
+
+/// Somebody copies into the folder of a day for 15 seconds, while everything else is at rest.
+async fn while_copying(desk: &mut Desk, into: Date, now: Date) -> Vec<Check> {
+    let mut checks = Vec::new();
+    for second in [0, 5, 10, 15] {
+        desk.files.put(into, "copied.tmp", &" ".repeat(second as usize + 1));
+        checks = desk.step(now, 7, 30, second).await;
+    }
+    desk.files.remove(into, "copied.tmp");
+    checks
+}
+
+async fn segments_of(db: &mut PgConnection, day: Date) -> usize {
+    reference::days_with_contracts(db, (day, day)).await.unwrap().len()
+}
+
+/// Every load of Monday that wants to store the contracts of one of these segments breaks off, until `repair`.
+async fn break_monday(db: &mut PgConnection, segments: &str) {
+    let fault = format!(
+        "CREATE FUNCTION fault() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN RAISE EXCEPTION 'canceled because of a lock'; END $$;
+         CREATE TRIGGER fault BEFORE INSERT OR UPDATE ON reference.trading_day FOR EACH ROW
+         WHEN (NEW.date = '2026-12-28' AND NEW.segment {segments}) EXECUTE FUNCTION fault()"
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(fault)).execute(db).await.unwrap();
+}
+
+async fn repair(db: &mut PgConnection) {
+    sqlx::raw_sql("DROP TRIGGER fault ON reference.trading_day").execute(db).await.unwrap();
+}
+
+/// NSE's file with the contracts of its shares.
+const SHARES: &str = "FinInstrmId,TckrSymb,SctySrs,FinInstrmNm,ISIN,NewBrdLotQty,BidIntrvl,DelFlg\n\
+                      2885,ACME,EQ,ACME LTD,INE002A01018,1,10,N\n";
 
 /// A file that is listed and cannot be found, which ends the load of its day.
 fn break_folder(desk: &Desk, day: Date) {
@@ -58,11 +105,114 @@ async fn r4_today_waits_for_no_missed_day_without_files(pool: PgPool) {
     let mut db = desk.db().await;
     let checks = desk.at(TUESDAY, 7, 30).await;
     assert!(is_complete(&checks), "{checks:?}");
-    // too late: contracts are kept from day to day
-    desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
+    assert!(closed_segments(&mut db, THURSDAY).await.unwrap().is_empty(), "its prices are in the folder of Monday");
+    // too late for its contracts, which are kept from day to day, and not for the prices of the day before
+    bring(&desk, MONDAY);
     let checks = desk.at(TUESDAY, 8, 0).await;
     assert!(is_complete(&checks), "{checks:?}");
-    assert!(standing(&mut db, MONDAY).await.unwrap().is_none());
+    assert_eq!(segments_of(&mut db, MONDAY).await, 0);
+    let monday = standing(&mut db, MONDAY).await.unwrap().unwrap().report.to_string();
+    assert!(monday.contains("29 Dec 2026 is loaded already"), "{monday}");
+    assert!(closed_segments(&mut db, THURSDAY).await.unwrap().contains(&NseFo));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_a_day_that_was_seen_empty_the_evening_before_was_missed_too(pool: PgPool) {
+    let mut desk = thursday(pool).await;
+    let mut db = desk.db().await;
+    desk.at(THURSDAY, 19, 0).await;
+    assert!(standing(&mut db, MONDAY).await.unwrap().is_some(), "from the first close on the next day is looked at");
+    restart(&mut desk);
+    bring(&desk, TUESDAY);
+    let checks = while_copying(&mut desk, MONDAY, TUESDAY).await;
+    assert!(check(&checks, "Missed day").detail.starts_with("28 Dec 2026 was missed"), "{checks:?}");
+    bring(&desk, MONDAY);
+    desk.at(TUESDAY, 7, 31).await;
+    assert!(loads(&mut db).await.ends_with(&[MONDAY, TUESDAY]), "{:?}", loads(&mut db).await);
+    assert_eq!(segments_of(&mut db, MONDAY).await, Segment::ALL.len());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_a_day_that_one_exchange_has_loaded_the_evening_before_was_missed_too(pool: PgPool) {
+    let mut desk = thursday(pool).await;
+    let mut db = desk.db().await;
+    desk.files.put(MONDAY, &nse("CM_security", MONDAY), SHARES);
+    desk.at(THURSDAY, 19, 0).await;
+    assert_eq!(segments_of(&mut db, MONDAY).await, 1);
+    restart(&mut desk);
+    bring(&desk, TUESDAY);
+    while_copying(&mut desk, MONDAY, TUESDAY).await;
+    bring(&desk, MONDAY);
+    desk.at(TUESDAY, 7, 31).await;
+    assert!(loads(&mut db).await.ends_with(&[MONDAY, TUESDAY]), "{:?}", loads(&mut db).await);
+    assert_eq!(segments_of(&mut db, MONDAY).await, Segment::ALL.len());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_a_load_that_breaks_off_in_the_middle_is_finished_before_the_later_days(pool: PgPool) {
+    let mut desk = after_a_stop(pool, &[MONDAY, TUESDAY]).await;
+    let mut db = desk.db().await;
+    break_monday(&mut db, "<> 'NSECM'").await;
+    desk.step(TUESDAY, 7, 30, 0).await;
+    desk.step(TUESDAY, 7, 30, 10).await;
+    assert_eq!((segments_of(&mut db, MONDAY).await, segments_of(&mut db, TUESDAY).await), (1, 0));
+    repair(&mut db).await;
+    restart(&mut desk);
+    let checks = desk.at(TUESDAY, 7, 31).await;
+    assert!(is_complete(&checks), "{checks:?}");
+    assert_eq!(loads(&mut db).await, [THURSDAY, THURSDAY, MONDAY, TUESDAY]);
+    assert_eq!(segments_of(&mut db, MONDAY).await, Segment::ALL.len());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_a_folder_that_cannot_be_looked_at_for_a_moment_costs_no_day(pool: PgPool) {
+    let mut desk = after_a_stop(pool, &[MONDAY, TUESDAY]).await;
+    let mut db = desk.db().await;
+    desk.step(TUESDAY, 7, 30, 0).await;
+    let link = desk.files.0.join(MONDAY.to_string()).join("a-link-to-itself");
+    std::os::unix::fs::symlink(&link, &link).unwrap();
+    let checks = desk.step(TUESDAY, 7, 30, 10).await;
+    assert_eq!((state(&checks, "Files of the days"), state(&checks, "Missed day")), (State::Failed, State::Waiting));
+    std::fs::remove_file(&link).unwrap();
+    desk.step(TUESDAY, 7, 30, 15).await;
+    desk.step(TUESDAY, 7, 30, 25).await;
+    assert!(loads(&mut db).await.ends_with(&[MONDAY, TUESDAY]), "{:?}", loads(&mut db).await);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_files_that_change_in_another_folder_hold_up_no_missed_day(pool: PgPool) {
+    let mut desk = after_a_stop(pool, &[MONDAY, TUESDAY]).await;
+    let mut db = desk.db().await;
+    while_copying(&mut desk, THURSDAY, TUESDAY).await;
+    assert_eq!(loads(&mut db).await, [THURSDAY, MONDAY, TUESDAY]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r3_the_line_of_a_fault_goes_when_its_day_is_loaded_or_given_up(pool: PgPool) {
+    let mut desk = thursday(pool).await;
+    // in the evening before, together with those of Thursday
+    desk.files.put(MONDAY, "funds.csv", "code,ledger,ad_hoc\n");
+    break_folder(&desk, MONDAY);
+    let checks = desk.at(THURSDAY, 19, 0).await;
+    assert!(check(&checks, "Load of a day").detail.starts_with("28 Dec 2026: the folder "), "{checks:?}");
+    std::fs::remove_file(desk.files.0.join(MONDAY.to_string()).join("x.csv")).unwrap();
+    bring(&desk, MONDAY);
+    let has_line = |checks: &[Check]| checks.iter().any(|c| c.name == "Load of a day");
+    assert!(!has_line(&desk.at(MONDAY, 7, 30).await));
+
+    // nothing runs on Tuesday, and somebody moves its folder away because it cannot be loaded
+    bring(&desk, TUESDAY);
+    break_folder(&desk, TUESDAY);
+    restart(&mut desk);
+    assert!(has_line(&desk.at(WEDNESDAY, 7, 30).await));
+    std::fs::rename(desk.files.0.join(TUESDAY.to_string()), desk.files.0.join("away")).unwrap();
+    assert!(!has_line(&desk.at(WEDNESDAY, 7, 35).await));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -84,18 +234,14 @@ async fn r4_a_folder_that_cannot_be_looked_at_leaves_out_its_own_day_only(pool: 
 async fn r4_a_missed_day_that_fails_once_is_tried_again_before_the_later_ones(pool: PgPool) {
     let mut desk = after_a_stop(pool, &[MONDAY, TUESDAY, WEDNESDAY]).await;
     let mut db = desk.db().await;
-    let fault = "CREATE FUNCTION fault() RETURNS trigger LANGUAGE plpgsql AS
-                 $$ BEGIN RAISE EXCEPTION 'canceled because of a lock'; END $$;
-                 CREATE TRIGGER fault BEFORE INSERT ON reference.trading_day FOR EACH ROW
-                 WHEN (NEW.date = '2026-12-28') EXECUTE FUNCTION fault()";
-    sqlx::raw_sql(fault).execute(&mut *db).await.unwrap();
+    break_monday(&mut db, "IS NOT NULL").await;
     let checks = desk.at(WEDNESDAY, 7, 30).await;
     assert_eq!(loads(&mut db).await, [THURSDAY]);
     let fault = check(&checks, "Load of a day");
     assert_eq!(fault.state, State::Failed);
     assert!(fault.detail.starts_with("28 Dec 2026: the database: "), "{fault:?}");
     assert!(check(&checks, "Missed day").detail.starts_with("28 Dec 2026 was missed"), "{checks:?}");
-    sqlx::raw_sql("DROP TRIGGER fault ON reference.trading_day").execute(&mut *db).await.unwrap();
+    repair(&mut db).await;
     let checks = desk.at(WEDNESDAY, 7, 35).await;
     assert_eq!(loads(&mut db).await, [THURSDAY, MONDAY, TUESDAY, WEDNESDAY]);
     assert!(checks.iter().all(|c| !["Load of a day", "Missed day"].contains(&&c.name[..])), "{checks:?}");
@@ -160,7 +306,7 @@ async fn r4_today_does_not_wait_for_a_day_that_was_loaded(pool: PgPool) {
     let mut desk = after_a_stop(pool, &[MONDAY, TUESDAY]).await;
     let mut db = desk.db().await;
     desk.at(TUESDAY, 7, 30).await;
-    desk.automatic = Automatic::new(Desk::folders(&desk.files));
+    restart(&mut desk);
     desk.files.put(TUESDAY, "funds.csv", "code,ledger,ad_hoc\nC1,1005,0\n");
     for second in [0, 5, 10, 15] {
         // somebody writes there all the time
@@ -190,9 +336,7 @@ async fn r4_a_missed_session_on_a_weekend_is_made_up_for(pool: PgPool) {
     let mut db = desk.db().await;
     let text = "segment,date,open,close,occasion\nNSECM,27-12-2026,18:00,19:00,Diwali\n";
     desk.files.list("special-sessions.csv", text);
-    let contracts = "FinInstrmId,TckrSymb,SctySrs,FinInstrmNm,ISIN,NewBrdLotQty,BidIntrvl,DelFlg\n\
-                     2885,ACME,EQ,ACME LTD,INE002A01018,1,10,N\n";
-    desk.files.put(sunday, &nse("CM_security", sunday), contracts);
+    desk.files.put(sunday, &nse("CM_security", sunday), SHARES);
     let start = ist::at(MONDAY, 7, 30);
     for seconds in [0, 10, 20, 30] {
         desk.automatic.step(&mut db, start + SignedDuration::from_secs(seconds)).await.unwrap();

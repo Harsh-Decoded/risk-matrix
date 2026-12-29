@@ -10,22 +10,21 @@ use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 use kernel::{Check, Segment, State, ist};
 use positions::{Closing, Layout, OpenedBy};
-use reference::{Calendar, in_words};
+use reference::Calendar;
 use sqlx::PgConnection;
 
-use self::earlier_days::EarlierDays;
+use self::earlier_days::Seen;
 use crate::adapters::folder::{Marks, marks};
 use crate::adapters::runs;
 use crate::application::clean_up::clean_up;
 use crate::application::closing::{SegmentClosing, close_days};
-use crate::application::load::{LoadError, Places, load_days};
+use crate::application::load::{LoadError, Places, load_day_at};
 use crate::application::own_opening::{open_from_own, out_of_date};
-use crate::domain::plan::{Settling, days_to_load, days_to_look_back, is_time_to_clean_up};
+use crate::domain::earlier_day::EarlierDay;
+use crate::domain::plan::{Settling, TRY_AGAIN_AFTER, days_to_load, days_to_look_back, is_time_to_clean_up};
 use crate::domain::run::{Job, Request, Wish};
 use crate::domain::{backup, outlook};
 
-/// After a fault, such as a database that is away.
-const TRY_AGAIN_AFTER: SignedDuration = SignedDuration::from_secs(60);
 /// Trades can change after a day has been closed, and nothing tells of it.
 const CLOSE_EVERY: SignedDuration = SignedDuration::from_secs(60);
 
@@ -103,7 +102,8 @@ pub struct Automatic {
     settling: Settling<Scene>,
     loaded: Option<Scene>,
     not_before: Option<Timestamp>,
-    earlier: EarlierDays,
+    /// The days that have ended, with today and the next one as soon as they are loaded.
+    earlier: BTreeMap<Date, EarlierDay<DayMarks>>,
     /// The missed day for which the later ones wait, and since when.
     comes_first: Option<(Date, Timestamp)>,
     /// The number of a request for a load, with the standing lists and the files of its day.
@@ -128,7 +128,7 @@ impl Automatic {
             settling: Settling::default(),
             loaded: None,
             not_before: None,
-            earlier: EarlierDays::default(),
+            earlier: BTreeMap::new(),
             comes_first: None,
             asked: Settling::default(),
             busy_since: None,
@@ -145,10 +145,7 @@ impl Automatic {
         let calendar = reference::calendar(db).await?;
         let mut checks = Vec::new();
         let earlier = days_to_look_back(&calendar, now);
-        let (found, problems) = self.look_back(&earlier);
-        let mut problems: Vec<String> =
-            problems.into_iter().map(|(day, e)| format!("those of {}: {e}", in_words(day))).collect();
-        let comes_first = self.load_earlier_days(db, now, found).await?;
+        let Seen { comes_first, mut problems } = self.load_earlier_days(db, now, &calendar, &earlier).await?;
         self.comes_first = comes_first.map(|day| match self.comes_first {
             Some((before, since)) if before == day => (day, since),
             _ => (day, now),
@@ -216,8 +213,8 @@ impl Automatic {
         }
         runs::start_request(db, request.id).await?;
         let result = match request.wish {
-            Wish::Load => self.load(db, &[request.day], false, now).await,
-            Wish::LoadDoubtful => self.load(db, &[request.day], true, now).await,
+            Wish::Load => self.load(db, request.day, false, now).await,
+            Wish::LoadDoubtful => self.load(db, request.day, true, now).await,
             Wish::OpenFromOwn => open_from_own(db, request.day).await,
         };
         if self.is_busy(now, &result) {
@@ -258,7 +255,7 @@ impl Automatic {
     async fn load(
         &self,
         db: &mut PgConnection,
-        days: &[Date],
+        day: Date,
         accept_doubtful: bool,
         now: Timestamp,
     ) -> Result<String, LoadError> {
@@ -266,8 +263,7 @@ impl Automatic {
         let layout = read_layout(&self.folders.opening).unwrap_or_default();
         let Folders { days: folder, downloads, margin_files, .. } = &self.folders;
         let places = Places { folder, downloads, margin_files, opening: layout.as_ref() };
-        let reports = load_days(db, &places, days, accept_doubtful, now).await?;
-        Ok(reports.iter().map(|r| r.in_one_line()).collect::<Vec<_>>().join("; "))
+        Ok(load_day_at(db, &places, day, accept_doubtful, now).await?.in_one_line())
     }
 
     async fn load_when_new(
@@ -282,17 +278,17 @@ impl Automatic {
         if !is_next || self.loaded.as_ref() == Some(&scene) || self.not_before.is_some_and(|at| now < at) {
             return Ok(());
         }
-        let days: Vec<Date> = scene.days.iter().map(|(day, _)| *day).collect();
-        let result = self.load(db, &days, false, now).await;
         self.not_before = Some(now + TRY_AGAIN_AFTER);
-        if self.is_busy(now, &result) {
-            return Ok(());
+        for ((day, _), files) in scene.days.iter().zip(&scene.of_days) {
+            let result = self.load(db, *day, false, now).await;
+            if self.is_busy(now, &result) || !self.note(db, Job::Load, Some(*day), result.as_ref().err()).await? {
+                // a day builds on the one before it
+                return Ok(());
+            }
+            self.earlier.entry(*day).or_default().loaded(files.clone());
         }
-        if self.note(db, Job::Load, days.first().copied(), result.as_ref().err()).await? {
-            self.earlier.loaded_from.extend(days.into_iter().zip(scene.of_days.iter().cloned()));
-            (self.loaded, self.not_before) = (Some(scene), None);
-            self.closed_at = None;
-        }
+        (self.loaded, self.not_before) = (Some(scene), None);
+        self.closed_at = None;
         Ok(())
     }
 

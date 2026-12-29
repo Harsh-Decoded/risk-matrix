@@ -228,6 +228,19 @@ pub async fn days_with_contracts(
     rows.iter().map(|(segment, day)| Ok((codes::segment(segment)?, to_date(day)?))).collect()
 }
 
+/// The first and the last day of which each segment has the contracts. Without those that have none yet.
+pub async fn loaded_so_far(db: &mut PgConnection) -> Result<HashMap<Segment, (Date, Date)>, sqlx::Error> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT segment::text, min(date)::text, max(date)::text FROM reference.trading_day
+         WHERE state IN ('ready', 'ready_with_gaps') GROUP BY segment",
+    )
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|(segment, first, last)| Ok((codes::segment(segment)?, (to_date(first)?, to_date(last)?))))
+        .collect()
+}
+
 /// The latest day up to `today` that is loaded for any segment.
 pub async fn newest_day(db: &mut PgConnection, today: Date) -> Result<Option<Date>, sqlx::Error> {
     let date: Option<String> = sqlx::query_scalar(

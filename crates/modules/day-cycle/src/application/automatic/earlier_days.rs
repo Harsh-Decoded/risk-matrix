@@ -1,104 +1,85 @@
 //! The trading days that have ended. Their files can still be corrected, and one that was missed is made up for.
 
-use std::collections::BTreeMap;
-use std::io;
-
 use jiff::Timestamp;
 use jiff::civil::Date;
+use kernel::Segment;
+use reference::{Calendar, in_words};
 use sqlx::PgConnection;
 
-use super::{Automatic, DayMarks, TRY_AGAIN_AFTER};
+use super::Automatic;
 use crate::adapters::runs;
-use crate::domain::plan::Settling;
+use crate::domain::earlier_day::Next;
 use crate::domain::run::Job;
 
-/// So often a missed day is tried before the days after it are loaded, which ends its chance.
-const TRIES: u32 = 2;
-
+/// What became of a look at them.
 #[derive(Debug, Default)]
-pub(super) struct EarlierDays {
-    files: Settling<Vec<(Date, DayMarks)>>,
-    /// What each day was loaded from the last time.
-    pub(super) loaded_from: BTreeMap<Date, DayMarks>,
-    /// How often a load has failed since the last good one, and when it did.
-    failed: BTreeMap<Date, (u32, Timestamp)>,
+pub(super) struct Seen {
+    /// The missed day for which the later ones have to wait.
+    pub(super) comes_first: Option<Date>,
+    /// The folders that cannot be looked at.
+    pub(super) problems: Vec<String>,
 }
 
 impl Automatic {
-    /// The files of `days`. A folder that cannot be looked at leaves out its own day only.
-    pub(super) fn look_back(&self, days: &[Date]) -> (Vec<(Date, DayMarks)>, Vec<(Date, io::Error)>) {
-        let (mut found, mut problems) = (Vec::new(), Vec::new());
-        for day in days {
-            match self.folders.of_day(*day) {
-                Ok(files) => found.push((*day, files)),
-                Err(e) => problems.push((*day, e)),
-            }
-        }
-        (found, problems)
-    }
-
-    /// Loads a day once more when its files are different, and one that was missed when it has files. When only a
-    /// standing list has changed, every day stays as it is. Gives the missed day for which the later ones have to wait:
-    /// contracts cannot be loaded for a day before the latest one.
+    /// Loads those of `days` whose files have changed or were never loaded, the earlier first. When only a standing list
+    /// has changed, every day stays as it is.
+    ///
+    /// A day was missed when one of its segments has neither its contracts nor those of a later day. It can still get
+    /// them, and not any more once a later day has its own.
     pub(super) async fn load_earlier_days(
         &mut self,
         db: &mut PgConnection,
         now: Timestamp,
-        found: Vec<(Date, DayMarks)>,
-    ) -> Result<Option<Date>, sqlx::Error> {
-        let missed = missed(db, &found).await?;
-        let is_here = |day: &Date| found.iter().any(|(of, _)| of == day);
-        self.earlier.loaded_from.retain(|day, _| found.first().is_none_or(|(first, _)| day >= first));
-        self.earlier.failed.retain(|day, _| is_here(day));
-        let Some(found) = self.earlier.files.look(now, found).cloned() else { return Ok(missed.first().copied()) };
-        for (day, files) in found {
-            let is_missed = missed.contains(&day);
-            let failed = self.earlier.failed.get(&day).copied();
-            if let Some((times, at)) = failed
-                && now.duration_since(at) < TRY_AGAIN_AFTER
-            {
-                if is_missed && times < TRIES {
-                    return Ok(Some(day));
-                }
-                continue;
-            }
-            if self.earlier.loaded_from.get(&day) == Some(&files) {
-                continue;
-            }
-            if is_missed || runs::standing(db, day).await?.is_some() {
-                let result = self.load(db, &[day], false, now).await;
-                if self.is_busy(now, &result) {
-                    return Ok(missed.into_iter().find(|of| *of >= day));
-                }
-                if !self.note(db, Job::Load, Some(day), result.as_ref().err()).await? {
-                    let times = failed.map_or(0, |(times, _)| times) + 1;
-                    self.earlier.failed.insert(day, (times, now));
-                    if is_missed && times < TRIES {
-                        return Ok(Some(day));
-                    }
-                    continue;
-                }
-                self.closed_at = None;
-            } else {
-                // a later day is loaded by now, so nothing can be done about it
-                self.problems.remove(&(Job::Load, Some(day)));
-            }
-            self.earlier.failed.remove(&day);
-            self.earlier.loaded_from.insert(day, files);
+        calendar: &Calendar,
+        days: &[Date],
+    ) -> Result<Seen, sqlx::Error> {
+        // today and the next day are in it too, for when they are over
+        self.earlier.retain(|day, _| days.first().is_none_or(|first| day >= first));
+        let mut seen = Seen::default();
+        let mut all = Vec::new();
+        for day in days {
+            let files = self.folders.of_day(*day);
+            seen.problems.extend(files.as_ref().err().map(|e| format!("those of {}: {e}", in_words(*day))));
+            let is_empty = files.as_ref().is_ok_and(|files| files.iter().all(Vec::is_empty));
+            // also those that wait for an earlier one, so that they can go on at once
+            all.push((*day, is_empty, self.earlier.entry(*day).or_default().look(now, files.ok())));
         }
-        Ok(None)
-    }
-}
 
-/// Those that were never loaded, have files, and come after everything that is loaded. Before the first day of all,
-/// nothing was missed.
-async fn missed(db: &mut PgConnection, found: &[(Date, DayMarks)]) -> Result<Vec<Date>, sqlx::Error> {
-    let Some(newest) = reference::newest_day(db, Date::MAX).await? else { return Ok(Vec::new()) };
-    let mut out = Vec::new();
-    for (day, files) in found {
-        if *day > newest && files.iter().any(|m| !m.is_empty()) && runs::standing(db, *day).await?.is_none() {
-            out.push(*day);
+        let loaded = reference::loaded_so_far(db).await?;
+        // before the first day of all nothing was missed
+        let Some(first) = loaded.values().map(|(first, _)| *first).min() else { return Ok(seen) };
+        let can_get_contracts = |segment: Segment, day: Date| {
+            calendar.closed(segment, day).is_none() && loaded.get(&segment).is_none_or(|(_, last)| *last < day)
+        };
+        for (day, is_empty, next) in all {
+            if (day < first || is_empty) && runs::standing(db, day).await?.is_none() {
+                self.problems.remove(&(Job::Load, Some(day)));
+                continue;
+            }
+            match next {
+                Next::Nothing => continue,
+                Next::Wait => {}
+                Next::Load(files) => {
+                    let result = self.load(db, day, false, now).await;
+                    let is_busy = self.is_busy(now, &result);
+                    let is_done = !is_busy && self.note(db, Job::Load, Some(day), result.as_ref().err()).await?;
+                    let of_day = self.earlier.entry(day).or_default();
+                    if is_done {
+                        of_day.loaded(files);
+                        self.closed_at = None;
+                        continue;
+                    }
+                    if !is_busy {
+                        of_day.failed(now, Some(files));
+                    }
+                }
+            }
+            let is_missed = !is_empty && Segment::ALL.into_iter().any(|s| can_get_contracts(s, day));
+            if is_missed && self.earlier.get(&day).is_some_and(|of_day| of_day.has_tries_left()) {
+                seen.comes_first = Some(day);
+                return Ok(seen);
+            }
         }
+        Ok(seen)
     }
-    Ok(out)
 }

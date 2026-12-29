@@ -63,27 +63,28 @@ pub async fn load_day(
     day: Date,
     accept_doubtful: bool,
 ) -> Result<Report, LoadError> {
-    let result = load_days(db, places, &[day], accept_doubtful, Timestamp::now()).await;
+    let result = load_day_at(db, places, day, accept_doubtful, Timestamp::now()).await;
     match &result {
         Ok(_) | Err(LoadError::Busy) => {}
         // when the database is away this fails too, and the person hears of the first fault
         Err(problem) => drop(runs::add_failure(db, Job::Load, Some(day), &problem.to_string()).await),
     }
-    Ok(result?.remove(0))
+    result
 }
 
-/// Several days in one go, the earlier first. Whoever calls it enters a load that fails. The record says what each load did, when it did something.
-pub async fn load_days(
+/// The same at a time of its own. Whoever calls it enters a load that fails. The record says what each load did, when it
+/// did something.
+pub async fn load_day_at(
     db: &mut PgConnection,
     places: &Places<'_>,
-    days: &[Date],
+    day: Date,
     accept_doubtful: bool,
     now: Timestamp,
-) -> Result<Vec<Report>, LoadError> {
+) -> Result<Report, LoadError> {
     if !lock::take(db).await? {
         return Err(LoadError::Busy);
     }
-    let result = load_and_record(db, places, days, accept_doubtful, now).await;
+    let result = load_and_record(db, places, day, accept_doubtful, now).await;
     lock::give_back(db).await;
     result
 }
@@ -91,32 +92,28 @@ pub async fn load_days(
 async fn load_and_record(
     db: &mut PgConnection,
     places: &Places<'_>,
-    days: &[Date],
+    day: Date,
     accept_doubtful: bool,
     now: Timestamp,
-) -> Result<Vec<Report>, LoadError> {
-    let mut out = Vec::new();
-    for day in days {
-        let started = Timestamp::now();
-        let goes_on = reference::is_untold(db).await?;
-        let report = load(db, places, *day, (accept_doubtful, now)).await?;
-        let earlier = runs::standing(db, *day).await?.map(|s| s.report);
-        let stands = report.clone().after(earlier.as_ref());
-        // a corrected file can come to the same words
-        if goes_on || report.has_loaded() || earlier.as_ref() != Some(&stands) {
-            let result = if needs_a_look(&stands) { RunResult::Look } else { RunResult::Fine };
-            let broke_off = "a load before this one broke off, and what it has stored counts from now on; ";
-            let summary = [if goes_on { broke_off } else { "" }, &report.in_one_line()].concat();
-            tracing::info!(event = "day.loaded", day = %day, summary, "a day was loaded");
-            let run = Entered { job: Job::Load, day: Some(*day), started, ended: Timestamp::now(), result, summary };
-            let mut tx = db.begin().await?;
-            runs::keep_report(&mut tx, &stands).await?;
-            runs::add(&mut tx, &run).await?;
-            tx.commit().await?;
-        }
-        out.push(report);
+) -> Result<Report, LoadError> {
+    let started = Timestamp::now();
+    let goes_on = reference::is_untold(db).await?;
+    let report = load(db, places, day, (accept_doubtful, now)).await?;
+    let earlier = runs::standing(db, day).await?.map(|s| s.report);
+    let stands = report.clone().after(earlier.as_ref());
+    // a corrected file can come to the same words
+    if goes_on || report.has_loaded() || earlier.as_ref() != Some(&stands) {
+        let result = if needs_a_look(&stands) { RunResult::Look } else { RunResult::Fine };
+        let broke_off = "a load before this one broke off, and what it has stored counts from now on; ";
+        let summary = [if goes_on { broke_off } else { "" }, &report.in_one_line()].concat();
+        tracing::info!(event = "day.loaded", day = %day, summary, "a day was loaded");
+        let run = Entered { job: Job::Load, day: Some(day), started, ended: Timestamp::now(), result, summary };
+        let mut tx = db.begin().await?;
+        runs::keep_report(&mut tx, &stands).await?;
+        runs::add(&mut tx, &run).await?;
+        tx.commit().await?;
     }
-    Ok(out)
+    Ok(report)
 }
 
 async fn load(

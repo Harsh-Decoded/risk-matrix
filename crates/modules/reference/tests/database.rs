@@ -399,6 +399,7 @@ async fn contracts_have_a_name_after_they_have_left_the_file_too(pool: PgPool) {
     assert_eq!(contract_names(&mut db, &[-1]).await.unwrap(), HashMap::new());
     assert_eq!(newest_day(&mut db, MONDAY).await.unwrap(), Some(MONDAY));
     assert_eq!(newest_day(&mut db, date(2026, 12, 27)).await.unwrap(), Some(THURSDAY), "a later day is not here yet");
+    assert_eq!(loaded_so_far(&mut db).await.unwrap(), HashMap::from([(NseFo, (THURSDAY, MONDAY))]));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
