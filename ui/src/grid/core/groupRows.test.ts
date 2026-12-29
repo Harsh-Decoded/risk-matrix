@@ -91,6 +91,17 @@ describe('group rows', () => {
     expect(shared(groupRows(rows, symbol, [], basis))).toEqual(levelRows(rows, symbol, [], sumCols))
   })
 
+  it('shows the largest figure of a column whose figures do not add up, and nothing when none is known', () => {
+    const basis = groupBasis([col('mtm', { kind: 'number', money: true, largest: true }), ...sumCols.slice(1)], entities)
+    expect(groupRows(rows, client, [], basis).map((g) => [g.value, g.sums.mtm, g.sums.margin])).toEqual([
+      ['C1', 100, 1000],
+      ['C2', undefined, 50],
+      ['C3', 0, 70],
+    ])
+    const [cash] = groupRows([{ ...rows[0]!, mtm: -7 }, { ...rows[0]!, mtm: -3 }], client, [], basis)
+    expect(cash?.sums.mtm).toBe(-3)
+  })
+
   it('reads each row’s figures once', () => {
     let reads = 0
     const counted = sumCols.map((c) => ({ ...c, value: (r: P) => (reads++, c.value!(r)) }))

@@ -59,6 +59,8 @@ export type GridColumn<T> = {
   frozen?: boolean
   /** default footer summary (percent columns: 'max' or 'none'); a saved layout overrides it */
   summary?: FooterSummary
+  /** The figures of several rows do not add up: a group shows the largest one, and so does the footer (peak margins of several days). */
+  largest?: boolean
   /**
    * Whole-entity figure: the value belongs to the row's entity (the grid's `entityKey`, e.g. the client) and repeats on
    * each of its rows. A group that holds whole entities adds it once per entity (one entity: text columns show too);

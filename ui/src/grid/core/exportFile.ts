@@ -81,7 +81,7 @@ export function gridExport<T>(opts: {
           cols.map((c, i) => {
             if (i === at) return label
             const sum = g.sums[c.id]
-            if (sum !== undefined && c.adds) return exportValue(c, sum)
+            if (sum !== undefined && (c.adds || c.source.largest)) return exportValue(c, sum)
             return g.texts?.[c.id] ?? null
           }),
         )

@@ -1,19 +1,20 @@
 import { fmtDate } from '@/lib/format'
 // Levels: a grid can stack its rows into levels, each level a column. The top table lists the first column's groups, a
 // group opens a table of the next column's groups inside it, and the last level opens the rows themselves. A group row
-// counts its rows (and its marked rows) and totals every additive column.
+// counts its rows (and its marked rows), totals every additive column, and shows the largest figure of the others that
+// ask for it.
 import type { GridColumn } from './gridColumn'
 
 /**
- * A column whose figures add up over rows: money, Greeks, counts and quantities, and any figure its schema says sums
- * (`summary: 'sum'`); never a percent, a price or an id.
+ * A column with a figure of its own for a group. Figures that add up over rows are totalled: money, Greeks, counts and quantities, and any figure its schema says sums
+ * (`summary: 'sum'`); never a percent, a price or an id. Of a `largest` column the group has the largest one.
  */
-export const addsUp = <R,>(c: GridColumn<R>) =>
+export const hasTotals = <R,>(c: GridColumn<R>) =>
   !!c.value &&
   !c.locked &&
   c.summary !== 'none' &&
   (c.kind === 'number' || c.kind === 'int') &&
-  (!!c.money || c.kind === 'int' || c.summary === 'sum')
+  (!!c.money || !!c.largest || c.kind === 'int' || c.summary === 'sum')
 
 /**
  * The grid's entities (GridColumn.entity, e.g. a client or a PAN in a stock) for level tables: a group that holds whole
@@ -66,7 +67,7 @@ export type LevelRow<T> = {
   count: number
   /** rows with each kind of mark (a shortfall …), when the grid marks rows */
   marks: Record<string, number>
-  /** totals of the additive columns, by column id */
+  /** totals of the additive columns and the largest figures of the `largest` ones, by column id */
   sums: Record<string, number>
   /** entity text columns of a group that holds whole entities, by column id */
   texts?: Record<string, string>

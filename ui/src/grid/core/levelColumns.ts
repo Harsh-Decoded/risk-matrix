@@ -37,7 +37,8 @@ export function levelColumns<T>(
         live: c.live,
         defaultHidden: c.defaultHidden,
         summary: c.summary,
-        hint: c.hint,
+        largest: c.largest,
+        hint: c.largest ? [c.hint, 'Here the largest of the group.'].filter(Boolean).join(' ') : c.hint,
         value: (r) => r.sums[c.id] ?? null,
         // a formula's column keeps its mark in a level's table
         ...((c as { formula?: boolean }).formula ? { formula: true } : {}),
