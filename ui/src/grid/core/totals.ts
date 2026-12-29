@@ -28,15 +28,20 @@ export function totalsText(kind: FooterSummary, v: Value, format: (v: number | s
   return { word: CELL_WORDS[kind], text }
 }
 
-/** A summary of values: non-numbers are left out of everything but Count. */
+/**
+ * A summary of values: non-numbers are left out of everything but Count. The sum of figures that are all unknown is
+ * unknown too, not zero; without any row it is zero.
+ */
 export function aggregate(values: Iterable<unknown>, kind: FooterSummary): number | null {
   if (kind === 'none') return null
+  let all = 0
   let count = 0
   let n = 0
   let sum = 0
   let min = Number.POSITIVE_INFINITY
   let max = Number.NEGATIVE_INFINITY
   for (const v of values) {
+    all += 1
     if (v !== null && v !== undefined && v !== '') count += 1
     if (typeof v !== 'number' || !Number.isFinite(v)) continue
     n += 1
@@ -48,7 +53,7 @@ export function aggregate(values: Iterable<unknown>, kind: FooterSummary): numbe
     case 'count':
       return count
     case 'sum':
-      return sum
+      return n || !all ? sum : null
     case 'avg':
       return n ? sum / n : null
     case 'min':
