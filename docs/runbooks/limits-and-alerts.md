@@ -36,7 +36,7 @@ docker compose exec web app alerts 2026-12-29
 - The list always takes the place of the whole earlier one. One line that cannot be read refuses the list, and the limits
   from before stay in use.
 
-After a change of the list run `load-day` for the day again. It takes a moment and changes nothing else.
+A list that changes is loaded some seconds later, and nothing else changes with it.
 
 Limits can also be set on the page Risk control. They count within a second and stay from day to day. **Whoever uses the page
 leaves `limits.csv` as it is:** a list that has not changed is not loaded again, and a changed one takes the place of

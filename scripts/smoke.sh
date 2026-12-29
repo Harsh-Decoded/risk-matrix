@@ -228,6 +228,9 @@ alerts=$(compose exec -T web app alerts)
 grep -Eq "C2 +breach +Too many futures: .*Call the client" <<<"$alerts" ||
     { echo "no alert of the rule in: $alerts"; exit 1; }
 
+# nobody runs a command for this one, and it is looked for further below because it takes some seconds
+sed -i "s/C2 C9/C2/" "$work/shares/day-files/rules.csv"
+
 step "updating the database again changes nothing, and no log shows a password"
 compose run --rm --no-deps -e APP_LOG_LEVEL=trace migrate > "$work/migrate.log" 2>&1
 for text in "$work/migrate.log" <(compose logs 2>&1); do
@@ -253,6 +256,10 @@ for line in sys.stdin:
 sys.exit(None if count else "no lines")
 ' "$role"
 done
+
+step "a list that was replaced has been loaded by itself"
+expect web core "warning +Rules +they name 1 things that nobody knows, first client C2"
+expect web intake "Days to close +.*NSE F&O of 24 Dec 2026"
 
 step "a mistyped setting and a second core are refused"
 refuses "unknown setting APP_FEED_NSCEM" docker run --rm -e APP_FEED_NSCEM=x app:local core

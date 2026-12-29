@@ -63,6 +63,12 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - A day is closed when its closing prices are there: what everybody held, the price it ended at and the result of the day,
   of its trades and of the month are stored for each segment. A corrected file or a late trade closes it again.
 - `day-results` prints the results of a closed day, and with `--client` what a client held at its end.
+- Days are loaded by themselves some seconds after a file is put into its folder or replaced, and closed when their closing
+  prices are there. The status page says what is loaded, still to come, late or refused.
+- Trading sessions on weekends and holidays, from `special-sessions.csv`.
+- Data that is only needed for a while is deleted at night: lines without a trade after 30 days, records of files and kept
+  margin files after 90.
+- A warning on the status page from 30 days before the certificate of the pages ends.
 
 ### Changed
 - The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in

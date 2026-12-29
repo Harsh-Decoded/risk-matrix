@@ -1,6 +1,6 @@
 # Trades and positions
 
-Positions are made from two things: the broker's opening file, which `load-day` loads once a day, and the trades that the
+Positions are made from two things: the broker's opening file, which is loaded once a day, and the trades that the
 order systems (OMS) write into their files all day long. How your files look is written down once, in two settings files on
 the server. They describe your office, so they belong in `infra/settings`, which git ignores, and never in this repository.
 
@@ -11,20 +11,19 @@ the server. They describe your office, so they belong in `infra/settings`, which
 2. Copy [oms-sources.txt](../templates/oms-sources.txt) to `infra/settings/` and describe each order system in it. The
    file explains every word. Then `docker compose restart intake`.
 3. Copy [opening-file.txt](../templates/opening-file.txt) to `infra/settings/` and describe the broker's file in it.
-   `load-day` reads it every time.
+   It is read with every load.
 4. If the broker or an order system calls an index otherwise than the exchange, list it in
    [other-names.csv](../templates/other-names.csv) and put that into `shares/day-files/`.
 
-A mistake in a settings file is named with its line: for the order systems on the status page, for the opening file by
-`load-day`.
+A mistake in a settings file is named with its line on the status page.
 
 ## Every morning
 
-Put the broker's file into the folder of the day with the files of the exchanges and run
-[`load-day`](loading-a-day.md). Until it is loaded there are no positions, and the status page says so. A corrected file
-goes the same way: replace it, run `load-day` again, and the positions change in one step.
+Put the broker's file into the [folder of the day](loading-a-day.md) with the files of the exchanges. It is loaded some
+seconds later. Until then there are no positions, and the status page says so. A corrected file goes the same way: replace
+it, and the positions change in one step.
 
-`load-day` lists the contracts that it matched by one of two rules, so look at them: a share whose series no longer trades
+The result of the load, which [`load-day`](loading-a-day.md) prints, lists the contracts that it matched by one of two rules, so look at them: a share whose series no longer trades
 is the same share in the only other series that does, and an expiry that a holiday moved by up to three trading days is the
 listed one.
 
@@ -53,7 +52,7 @@ docker compose exec core app left-out 2026-12-29   # of another day
 
 ## A day that is over
 
-A segment's day is closed by itself with the first `load-day` that finds the closing prices of that day. What everybody
+A segment's day is closed by itself as soon as the closing prices of that day are loaded. What everybody
 held is then stored with the price it ended at and with the result, and that record is made again when a corrected file
 or a late trade changes it.
 
@@ -88,7 +87,7 @@ The lines about positions are in core.
 
 | It says | Meaning |
 |---|---|
-| `the opening file of … is not loaded` | Load it with `load-day`. |
+| `the opening file of … is not loaded` | Put it into the folder of the day. |
 | `Missing trades` | The file of an order system cannot be read although its segment has opened. Its trades can be anybody's, so all positions are uncertain. Its own line in intake says why. |
 | `Codes without a client` | Somebody traded under these codes, and the client list does not have them. Their positions count under the code until it does. |
 | `Incomplete clients` | Some of their lines have no contract, so their figures are too small. See `left-out`. |

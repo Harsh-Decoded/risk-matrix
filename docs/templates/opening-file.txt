@@ -1,5 +1,5 @@
 # How the broker's file of opening positions is written. Copy this file to infra/settings/opening-file.txt and write down
-# your own columns. load-day reads it every time. The file below is made up. Lines that begin with # are remarks.
+# your own columns. It is read with every load. The file below is made up. Lines that begin with # are remarks.
 #
 #   file           the name of the file in the folder of the day, with the date of the day it opens: %d%m%Y is 29122026,
 #                  %Y%m%d is 20261229

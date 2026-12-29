@@ -33,7 +33,7 @@ impl SafeListener {
                     return;
                 }
                 tokio::spawn(async move {
-                    match tokio::time::timeout(HANDSHAKE_WITHIN, certificate.0.accept(stream)).await {
+                    match tokio::time::timeout(HANDSHAKE_WITHIN, certificate.acceptor.accept(stream)).await {
                         Ok(Ok(stream)) => {
                             // nobody takes it when the program is stopping
                             let _ = give.send((stream, peer)).await;
@@ -118,7 +118,7 @@ mod tests {
         let _silent = TcpStream::connect(address).await.unwrap();
         let mut trusted = RootCertStore::empty();
         trusted.add(made.cert.der().clone()).unwrap();
-        let provider = certificate.0.config().crypto_provider().clone();
+        let provider = certificate.acceptor.config().crypto_provider().clone();
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()

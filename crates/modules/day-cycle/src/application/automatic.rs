@@ -125,7 +125,9 @@ impl Automatic {
         for day in days {
             standing.push((day, runs::standing(db, day).await?));
         }
-        checks.extend(outlook::files(&calendar, now, &standing));
+        let files = outlook::files(&calendar, now, &standing);
+        let is_new = reference::newest_day(db, today).await?.is_none();
+        checks.extend(if is_new { outlook::before_the_first_day(files) } else { files });
         let closings: Vec<_> = self.closings.iter().map(|c| (c.day, c.segment, c.closing)).collect();
         checks.push(outlook::closings(now, &closings));
         checks.push(outlook::holidays(&calendar, now));

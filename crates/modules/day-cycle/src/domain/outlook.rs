@@ -42,6 +42,14 @@ pub fn files(calendar: &Calendar, now: Timestamp, days: &[(Date, Option<Standing
     out
 }
 
+/// Until a first day is loaded, missing files are not a fault of a program that has only just been set up.
+pub fn before_the_first_day(mut checks: Vec<Check>) -> Vec<Check> {
+    for check in &mut checks {
+        check.state = check.state.min(State::Warning);
+    }
+    checks
+}
+
 fn files_of(name: String, standing: Option<&Standing>, late: bool) -> Check {
     let Some(Standing { report, since }) = standing else {
         let (state, detail) =
@@ -168,6 +176,13 @@ mod tests {
         let old = one(ist::at(TUESDAY, 9, 0), TUESDAY, Some(old));
         assert_eq!(old.state, State::Warning);
         assert!(old.detail.ends_with("; Funds: the same file as on 28 Dec 2026"), "{}", old.detail);
+    }
+
+    #[test]
+    fn a_new_installation_has_not_failed_before_its_first_day() {
+        let late = || files(&Calendar::default(), ist::at(TUESDAY, 9, 0), &[(TUESDAY, None)]);
+        assert_eq!(late()[0].state, State::Failed);
+        assert_eq!(before_the_first_day(late())[0].state, State::Warning);
     }
 
     #[test]

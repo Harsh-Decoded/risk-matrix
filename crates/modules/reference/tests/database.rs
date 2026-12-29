@@ -276,6 +276,32 @@ fn client(code: &str, pan: Option<&str>, account: Option<&str>, ids: &[&str]) ->
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
+async fn a_special_session_is_a_trading_day_until_it_is_removed(pool: PgPool) {
+    const SUNDAY: Date = date(2026, 11, 8);
+    let session = |segment, close: i8| SpecialSession {
+        segment,
+        date: SUNDAY,
+        open: jiff::civil::time(18, 0, 0, 0),
+        close: jiff::civil::time(close, 0, 0, 0),
+        occasion: "Diwali".into(),
+    };
+    let mut db = pool.acquire().await.unwrap();
+    store_special_sessions(&mut db, &[session(NseCash, 19), session(Mcx, 20)]).await.unwrap();
+    save_special_session(&mut db, &session(NseCash, 21)).await.unwrap();
+    let all = special_sessions(&mut db).await.unwrap();
+    assert_eq!(all, [session(Mcx, 20), session(NseCash, 21)], "other hours, and no second session");
+
+    let known = calendar(&mut db).await.unwrap();
+    assert!(known.closed(NseCash, SUNDAY).is_none() && known.closed(NseFo, SUNDAY).is_some());
+    assert!(remove_special_session(&mut db, NseCash, SUNDAY).await.unwrap());
+    assert!(!remove_special_session(&mut db, NseCash, SUNDAY).await.unwrap(), "it is gone already");
+    assert!(calendar(&mut db).await.unwrap().closed(NseCash, SUNDAY).is_some());
+
+    store_special_sessions(&mut db, &[]).await.unwrap();
+    assert_eq!(special_sessions(&mut db).await.unwrap(), [], "a list replaces the one before");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn client_lists_are_stored_together_or_not_at_all(pool: PgPool) {
     let pan = Pan::new("FGHIJ5678K").unwrap();

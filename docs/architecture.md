@@ -122,6 +122,34 @@ flowchart LR
 
 How to compare the prices with another source: [runbooks/checking-prices.md](runbooks/checking-prices.md).
 
+## The day by itself
+
+`day-cycle` runs in intake on a thread of its own, so that reading a large file never holds up the trades.
+
+```mermaid
+flowchart LR
+  folders([Folders of the days]) -- changed and settled --> load[Load]
+  page([Request of a person]) --> load
+  load --> db[(PostgreSQL)]
+  db -- closing prices are there --> close[Close the day]
+  close --> db
+  night([01:00 to 06:00]) --> clean[Clean-up] --> db
+  load & close & clean --> runs[Runs and the report of each day] --> db
+```
+
+- **Files start the work, not the clock.** A load begins when the folders, the settings or the days themselves differ from
+  the last load. So a late or corrected file needs nobody, and no hour can be missed.
+- **Today, and tomorrow once today is over.** From the first close on, the next trading day is loaded too. A segment that
+  still trades keeps its order: its next day waits until today is loaded, because a day cannot be loaded behind a later one.
+- **One at a time.** Loads, closings and the clean-up hold one lock in the database, whether the program or a person
+  started them.
+- **What happened is kept.** `day_cycle.run` has a row for each load that changed something, each closing, each night's
+  clean-up and each new fault. `day_cycle.day_report` has what is known of every file of a day after all its loads.
+- **Late is a state.** What a day misses is waited for until 08:45 and a fault afterwards.
+- **Pages ask, intake does.** A page writes a wish into `day_cycle.request`, and intake answers it in the same row.
+
+What to put where: [runbooks/loading-a-day.md](runbooks/loading-a-day.md).
+
 ## Trades and positions
 
 `trades` runs in intake and turns the lines of the order systems' files into trades. `positions` runs in core and has what
@@ -131,7 +159,7 @@ every client holds, from the opening positions of the day and every trade since.
 flowchart LR
   oms([Files of the order systems]) -- new lines --> follower[A follower for each source]
   follower -- trades, lines left out, place in the file --> db[(PostgreSQL)]
-  broker([Broker's opening file]) -- load-day --> db
+  broker([Broker's opening file]) -- load --> db
   db -- every half second, what changed --> live[(Positions and totals in core)]
   prices[Price table] --> live
   live -- a finished book per client --> readers[Margin and limits]
@@ -177,7 +205,7 @@ How to describe the files and what the status page says about them:
 
 ```mermaid
 flowchart LR
-  files([Margin files of the day]) -- load-day --> kept[(Files volume)]
+  files([Margin files of the day]) -- load --> kept[(Files volume)]
   kept -- at the end of a load --> basis[Files linked to the contracts]
   book[Positions of every client] --> keeper[Keeper: twice a second, what has changed]
   prices[Price table] --> keeper
@@ -210,7 +238,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  lists([limits, rules, funds, bans, open interest, volatilities]) -- load-day --> db[(PostgreSQL)]
+  lists([limits, rules, funds, bans, open interest, volatilities]) -- load --> db[(PostgreSQL)]
   db -- when their version rises --> keeper[Keeper: twice a second]
   positions[Positions and totals] --> keeper
   margins[Margins] --> keeper

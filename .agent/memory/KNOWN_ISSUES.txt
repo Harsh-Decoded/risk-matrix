@@ -1,13 +1,11 @@
 KNOWN ISSUES
-Updated: 2026-12-28
+Updated: 2026-12-29
 ID | WHAT | IMPACT | WORKAROUND | OWNER
 
 K-1 | The Linux server does not exist yet, so no real exchange price has been received | faults that only a real line shows
       are still possible | test packets in scripts/smoke.sh | the owner provides the server
 K-2 | The day snapshot has only been tested with made-up files | a column or value that only a real file has can make it be
       refused, or counted as a bad line | the result of load-day names every line it leaves out | Q-1
-K-3 | A trading session on a weekend cannot be loaded | on such a day the segment counts as closed | none; needs a way to
-      enter special sessions, planned with the calendar page of phase 6 | agent
 K-5 | The weekly bot for library updates (.github/dependabot.yml) has not run yet: GitHub reads its file from the default
       branch only. GitHub's own check of the file passed, but it is not known whether the bot can work with SHA-256 commit
       ids | an old library is noticed only when a fault in it is known and somebody pushes | cargo deny on every push |
@@ -21,8 +19,6 @@ K-30 | Trades and positions have only been tested with made-up files | a file of
 K-31 | A contract that a company action changed (another strike or name) is not matched with the old one in the broker's file |
       the line is listed, and the client's figures are marked as incomplete | correct the line in the opening file and load
       it again | agent, with the company actions of phase 7
-K-32 | An opening file that is replaced after the load is not picked up by itself | the earlier one stays in use | run load-day
-      again | agent, with the automatic day of phase 7
 K-40 | MCX's SPAN file has credits for positions in related commodities. They are not given | the margin of a client with
       such positions is higher than the exchange's | none; the reader and rule can be added once a margin statement of the
       exchange shows how it gives them | agent, needs Q-40
@@ -30,8 +26,6 @@ K-41 | The names of BSE's margin files, and of its indices inside them, have not
       name is not picked up; an index with another name is shown as incomplete | none | Q-40
 K-42 | Cash rates come from NSE's list. A share that only BSE lists has none | the margin of a client who holds one is shown
       as incomplete and names the share | none; needs BSE's list | agent
-K-43 | The kept copies of margin files are never deleted | the files volume grows with every trading day | delete the oldest
-      folders under margin/ by hand | agent, with the clean-up of phase 7
 K-44 | A correction of opening positions while core is not running is not noticed | the peaks of the clients concerned go on
       from the earlier positions | load the corrected positions while core runs | agent, with phase 5
 K-45 | On the last day of a contract the margin gives it no offset in any segment, also not on MCX and for currencies, where
@@ -62,5 +56,3 @@ K-60 | HTTPS uses the library ring, which has no key exchange that is safe again
 K-62 | A trader does not see an alert about a broker account whose clients count as one, nor one about a trade between two
       clients, because both tell about clients of others | the trader may add to a position that the account is not allowed to
       add to | the desk sees the alert and calls | owner decides whether the trader sees them without the other client
-K-61 | Nothing warns before the certificate of the pages ends | browsers then refuse the pages until a new one is made |
-      `openssl x509 -enddate -noout -in infra/https/certificate.pem` | agent, with the health of phase 7
