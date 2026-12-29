@@ -75,6 +75,8 @@ refuses() {
     if text=$("$@" 2>&1); then echo "should have failed: $*: $text"; return 1; fi
     grep -q "$reason" <<<"$text" || { printf 'failed without saying "%s":\n%s\n' "$reason" "$text"; return 1; }
 }
+# turn FILE POSITION, inside a container: one bit gets the other value, and with the same words its old one.
+readonly TURN='turn() { printf "\\x$(printf %x $(($(od -An -tu1 -j $2 -N 1 $1) ^ 1)))" | dd of=$1 bs=1 seek=$2 conv=notrunc status=none; }'
 copies() { in_backups 'ls -d 20*/20* | wc -l'; }
 start() { compose up -d --no-build "$@" >/dev/null 2>&1; }
 
@@ -292,18 +294,10 @@ sql "CREATE TABLE public.last (n int)"
 compose stop >/dev/null 2>&1
 # one is cut off, and in the newest a bit is turned that only its list of contents shows
 in_backups 'cd $(ls -d 20* | tail -1); cp -r 2026-01-11_020000 2026-01-12_020000; truncate -s 100000 2026-01-12_020000/base.tar.zst'
-in_backups "$(cat <<'E2'
-cd $(ls -d 20*/20* | tail -1)
-at=$(($(stat -c %s base.tar.zst) / 2))
-turn() { printf "\\x$(printf %x $(($(od -An -tu1 -j $at -N 1 base.tar.zst) ^ 1)))" | dd of=base.tar.zst bs=1 seek=$at conv=notrunc status=none; }
-turn
-until zstd -tq base.tar.zst 2>/dev/null && ! pg_verifybackup --no-parse-wal . >/dev/null 2>&1; do
-    turn
-    at=$((at + 1000))
-    turn
-done
-E2
-)"
+in_backups "$TURN"'; cd $(ls -d 20*/20* | tail -1); at=$(($(stat -c %s base.tar.zst) / 2)); turn base.tar.zst $at
+    until zstd -tq base.tar.zst 2>/dev/null && ! pg_verifybackup --no-parse-wal . >/dev/null 2>&1; do
+        turn base.tar.zst $at; at=$((at + 1000)); turn base.tar.zst $at
+    done'
 text=$(compose run --rm restore 2>&1) || { echo "$text"; exit 1; }
 [ "$(grep -c "this copy cannot be used" <<<"$text")" -eq 2 ] || { echo "not two damaged copies in: $text"; exit 1; }
 start db
@@ -321,12 +315,14 @@ start db
 until lets_in true >/dev/null 2>&1; do sleep 0.2; done
 expect "before_it,last" "$TABLES"
 
-step "a gap in the changes is not taken for their end"
+step "a gap or a turned bit in the changes is not taken for their end"
 start backup
 expect t "$FOLLOWS"
 for _ in 1 2 3; do sql "CREATE TABLE public.x (n int); DROP TABLE public.x; SELECT pg_switch_wal()" >/dev/null; done
 compose stop >/dev/null 2>&1
-in_backups 'cd $(ls -d 20* | tail -1)/changes; rm $(ls ???????????????????????? | tail -1)'
+in_backups "$TURN"'; cd $(ls -d 20* | tail -1)/changes; turn $(ls ???????????????????????? | tail -2 | head -1) 500'
+refuses "a file with changes is missing or damaged" compose run --rm restore
+in_backups "$TURN"'; cd $(ls -d 20* | tail -1)/changes; turn $(ls ???????????????????????? | tail -2 | head -1) 500; rm $(ls ???????????????????????? | tail -1)'
 refuses "a file with changes is missing or damaged" compose run --rm restore
 start db
 expect "before_it,last" "$TABLES"

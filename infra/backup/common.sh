@@ -75,7 +75,7 @@ in_scratch() { psql -h "${scratch:?}" -U app_owner -d app -AtqX -v ON_ERROR_STOP
 # recover SERIES/COPY FOLDER [TIME]: unpacks a copy into a new folder and replays every change since, or those up to a
 # time. The database then runs in FOLDER/data and can be asked with in_scratch, until stop_recovered.
 recover() {
-    local copy=/backups/$1 until=${3:-}
+    local copy=/backups/$1 changes=/backups/${1%/*}/changes until=${3:-} last
     scratch=$2
     recovered=""
     # nothing else notices every turned bit: a packed copy has no sum of its own
@@ -86,9 +86,25 @@ recover() {
     touch "$scratch/data/recovery.signal"
     # nobody else can enter the folder of the socket
     echo "local all all trust" > "$scratch/hba.conf"
-    replay "${copy%/*}/changes" "$until" && return 0
-    # PostgreSQL says this when nothing was changed after the time. Then all changes together are what was there at the time.
-    [ -n "$until" ] && grep -q "before configured recovery target" "$said" && replay "${copy%/*}/changes" ""
+    # the last whole file with changes. During the weekly test others come after it.
+    last=$(find "$changes" -regextype egrep -regex '.*/[0-9A-F]{24}(\.gz)?' -printf '%f\n' | sort | tail -1)
+    if ! replay "$changes" "$until"; then
+        # PostgreSQL says this when nothing was changed after the time. Then all changes together are what was there at the time.
+        [ -n "$until" ] && grep -q "before configured recovery target" "$said" && replay "$changes" "" || return 1
+    fi
+    reached "$last" > "$said" || { stop_recovered; return 1; }
+}
+
+# reached FILE: whether the changes were taken up to this file, or to a time before. PostgreSQL takes a damaged place in them
+# for their end, and says that only in its log.
+reached() {
+    local high low its
+    ! grep -q "recovery stopping" "$scratch/log" || return 0
+    IFS=/ read -r high low < <(sed -n 's|.*redo done at \([0-9A-F/]*\) .*|\1|p' "$scratch/log")
+    its=$(printf '%08X%08X' "0x$high" $((0x$low >> 24)))
+    [[ ${1:8:16} > $its ]] || return 0
+    echo "could not restore file \"${1:0:8}$its\" to its end, and there are later ones"
+    return 1
 }
 
 # replay CHANGES TIME: starts the unpacked database, which takes the changes that it does not have yet.
