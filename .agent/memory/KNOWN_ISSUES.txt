@@ -53,3 +53,9 @@ K-53 | Index options: the lending rate in the exchanges' formula is a constant (
       than 1 %; a likely breach can be named up to 15 minutes late after a restart; a covered position can have an alert
       that the exchange would not raise | read the alert's own times; change INTEREST when the rate moves by more than a
       point | agent
+K-60 | HTTPS uses the library ring, which has no key exchange that is safe against future quantum computers, and rustls says it
+      will be dropped one day. The other library, aws-lc-rs, has parts under a licence that is not on our list | none today;
+      traffic inside the office could be read by somebody who records it now and has such a computer later | none needed |
+      owner decides on the licence
+K-61 | Nothing warns before the certificate of the pages ends | browsers then refuse the pages until a new one is made |
+      `openssl x509 -enddate -noout -in infra/https/certificate.pem` | agent, with the health of phase 7

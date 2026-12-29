@@ -1,0 +1,122 @@
+FEATURE BRIEF: PHASE 6, SIGN-IN AND SCREENS
+Tracker id: P-6 | Risk level: R3 | Size: large | Written 2026-12-28. The owner said the same day that screens need no
+approval and may be copied, and that work goes on with the recommended choices when no answer comes (decision 0060)
+
+WHAT THE USER GETS
+Everything the other phases calculate, in the browser, behind a sign-in:
+- Live pages: client portfolio, all positions, underlying view, margins, alerts. A figure follows its price within a second
+  or two.
+- Risk control: limits, their use, bans and rules in one place, changed there and in force at once.
+- Pages to look after the system: users, audit log, clients, contracts, market calendar, day load, order systems, health.
+- Every table can be sorted, filtered, grouped, saved as a layout and exported to Excel or CSV.
+Users: the risk desk, the back office, traders (their own clients only), administrators.
+
+HOW IT IS USED
+1. The first administrator is made on the server: app add-admin NAME. Every other user is made on the page Users and roles.
+2. The browser opens the server's address. Until HTTPS is set up it opens on the server itself only.
+3. The user signs in and sees the pages that the role allows.
+4. A limit is changed on Risk control. Core uses it within a second, and an alert follows if the new limit is passed.
+
+CHOICES (decision 0060)
+C1  Roles as they are known: administrator, risk manager, operations, trader. One role for each user, the rights of a role
+    are fixed in the program. A trader sees only the client codes given to that user.
+C2  Administrators set passwords. There is no page to change one's own password, and none to ask for a forgotten one.
+C3  A session ends 60 minutes after its last use, and in any case at 05:00 the next morning. An open page counts as use.
+C4  Sessions are kept in the database, and the browser holds only a random number in a cookie that scripts cannot read. So
+    signing someone out works at once.
+C5  The screens are a copy of screens that the desk knows, as one folder, ui/. Only what this system has is copied.
+C6  All requests for the screens stand in one crate, crates/web, and not in each module. Every request must check rights, and
+    most modules must not know what a right is.
+C7  HTTPS is part of the web program: two files with key and certificate. Without them the page stays on the server itself.
+C8  Tables on pages are grouped and added up in the browser. The server sends each position and what changed.
+C9  Left out: the Excel add-in with live cells (decided by the owner), several calculation programs side by side, sending
+    e-mail to users.
+
+RULES: SIGN-IN
+S1  A user name has 3 to 32 small letters, digits, dots, underlines or hyphens, and starts with a letter. Capitals typed at
+    the sign-in are the same.
+S2  A password has at least 8 characters and three of the four kinds: small letters, capitals, digits, other characters.
+    Only its argon2id hash is stored.
+S3  Five wrong passwords lock the user for 15 minutes. An administrator can unlock.
+S4  A wrong name, a wrong password, a disabled user and a locked user get the same answer, after the same time. Only who
+    types the right password learns that the user is locked or disabled.
+S5  One address may try 20 times a minute.
+S6  The session number is random (256 bits). The database has only its hash. The cookie is HttpOnly and SameSite=Strict, and
+    Secure with HTTPS.
+S7  C3.
+S8  A new role, a new password, disabling a user and "Sign out now" end all sessions of that user at once, live pages too.
+
+RULES: RIGHTS
+R1  Every request needs a session, except sign-in and the files of the screens. Every request says which
+    right it needs; without the right the answer is a refusal.
+R2  A user without the right to see all clients gets nothing about others, in no list, total, search, export or live update.
+R3  A request that changes something must come from our own pages: the browser's Origin must be the address that was opened.
+R4  Administrators cannot take the role from themselves, disable themselves or sign themselves out there. So one always
+    remains.
+
+RULES: AUDIT
+A1  Written down with user, address, time, what it was before and after, and the trace number: signing in and out, failed
+    sign-ins, and every change of users, limits, funds, bans, rules, clients, calendar, sources and shared layouts, starting
+    a day load, and exports.
+A2  An entry is saved in the same step as the change. Without the entry there is no change.
+A3  Entries are never changed or deleted. The database refuses it.
+A4  Passwords and session numbers never appear in it. A PAN shows its last four characters.
+
+RULES: LIVE UPDATES
+L1  One connection per browser window. It starts with the whole picture and goes on with changes, about once a second.
+L2  When the connection was cut, the page says since when its figures stand still, and starts again with the whole picture.
+L3  When core stops, the pages keep the last figures with a warning and the time they are from.
+L4  A slow browser gets fewer updates, never wrong ones, and never slows the others.
+L5  A figure that is not known is an empty cell with its reason, never a zero.
+
+RULES: PAGES
+P1  Every page works with the keyboard alone, and shows what it is doing: loading, empty, failed with a trace number, old.
+P2  Words are plain. No code names, no JSON.
+P3  Money and prices travel as decimal texts, never as binary fractions. Times are UTC and shown in India time.
+P4  A saved layout belongs to its user. Risk managers and administrators can share one and make it the start for everybody.
+P5  A page exists only when it has something to show. Pages of later phases are not in the menu.
+P6  The product's name comes from brand/ and stands nowhere else, in the screens too.
+
+WHEN SOMETHING GOES WRONG
+E1  The database is away: live figures go on for who is signed in, for five minutes at most without a check of the session.
+    Everything else answers "not possible now".
+E2  Two people change the same limit or user: the second one is told and sees the new state, nothing is overwritten.
+E3  A page from an older version is open after an update: it says so and offers to load again.
+E4  Certificate or key is missing or does not fit: the program does not start and names the file.
+E5  An address that no page has: a page that says so, with the way back.
+
+OUT OF SCOPE
+End of day, day history, company actions, settlement and reports (phase 7). Sign-in through another system. Phones get the
+same pages, not their own. Dark mode comes with the copied screens.
+
+TECHNICAL IMPACT
+New module access: users, rights, sessions, audit, saved settings and layouts. New crate web in the frame: requests, live
+updates, HTTPS, files of the screens. New folder ui: React, TanStack, Tailwind, built into the image. Core gets one more
+question that web asks: the live figures as a stream.
+New libraries for the server, all known from the owner's other system: argon2, serde, tokio-rustls, rustls-pki-types,
+tower-http, rust_xlsxwriter, futures; rcgen in tests.
+Open for the owner: the fonts of the screens have the licence OFL-1.1, which the standard does not name. It allows commercial
+use and does not touch our code.
+
+STEPS
+P-6.1  Module access: users, passwords, sessions, rights, audit, saved settings and layouts
+P-6.2  Crate web: sign-in, HTTPS, files, requests for users, audit, layouts, health; app add-admin
+P-6.3  Folder ui: the frame, sign-in, users and roles, audit log, health; checks and image
+P-6.4  Live updates: client portfolio, all positions, one client's window
+P-6.5  Risk control and alerts (needs phase 5)
+P-6.6  Trades and order systems
+P-6.7  Clients, contracts, market calendar, day load
+P-6.8  Ban period and index position limits (needs phase 5)
+P-6.9  Margins, margin report, peak margin, delivery, concentration
+P-6.10 Underlying view, market watch, notifications, dashboard
+
+ACCEPTANCE
+X1  Every page works in a browser with the keyboard alone.
+X2  A changed limit raises the right alert within two seconds.
+X3  A trader sees only the own clients on every page and in every request.
+X4  With 50,000 positions and 20 browsers the updates arrive every second, and core does not notice.
+X5  Each request without a session or right is refused. A test goes through all of them.
+
+TESTS
+A test for every rule, named after it. Requests are tested against a real PostgreSQL. The screens have their own tests, and
+each page is used once in a real browser. Made-up users, clients and prices only.

@@ -1,6 +1,6 @@
 //! One program, started once per container in a different role.
 
-mod brand;
+mod add_admin;
 mod check_recording;
 mod core;
 mod day;
@@ -16,6 +16,7 @@ mod node;
 mod order_systems;
 mod own_trades;
 mod positions;
+mod screens;
 mod settings;
 mod show_alerts;
 mod show_margins;
@@ -23,7 +24,6 @@ mod show_positions;
 mod show_prices;
 mod status;
 mod table;
-mod web;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -104,6 +104,9 @@ enum Command {
         #[arg(long, conflicts_with = "tomorrow")]
         cross: bool,
     },
+    /// Make a user with this name an administrator, or let one in again who forgot the password. The password comes in on
+    /// the standard input: use infra/add-admin.sh
+    AddAdmin { name: String },
     /// Bring the database schema up to date, then end
     Migrate,
     /// Show how the programs are doing, all of them or one
@@ -141,6 +144,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Alerts { day } => show_alerts::print(&site, day).await,
         Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,
         Command::CheckRecording { segment, file } => check_recording::run(&site, segment, &file).await,
+        Command::AddAdmin { name } => add_admin::run(&site, &name).await,
         Command::Status { role } => Ok(status::print(&site, role).await),
         Command::Healthy { role } => Ok(status::healthy(&site, role).await),
     }
@@ -153,7 +157,7 @@ async fn serve(site: &Installation, role: Role) -> anyhow::Result<ExitCode> {
     Ok(ended(match role {
         Role::Core => core::run(site, stop).await,
         Role::Intake => intake::run(site, stop).await,
-        Role::Web => web::run(site, stop).await,
+        Role::Web => screens::run(site, stop).await,
     }))
 }
 

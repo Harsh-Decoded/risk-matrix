@@ -8,13 +8,15 @@ The system is a modulith: ten modules in one program. The program is started onc
 |---|---|
 | `.agent/` | Rules for agents, and the project's memory: tasks, questions, progress, briefs |
 | `AGENTS.md`, `CLAUDE.md` | Pointers to `.agent/`, because each AI tool looks for its own file name |
-| `brand/` | The product's name, and nothing else has it |
+| `brand/` | The product's name and icon, and nothing else has them |
 | `crates/app` | The program that runs: it only wires the parts together |
 | `crates/modules/` | The business modules, one folder each |
 | `crates/kernel` | Words every module shares, such as the segments |
 | `crates/platform` | What a program needs to run in a container: settings, logs, health, database connection |
+| `crates/web` | What the browser asks for: sign-in, the check of rights, one file for each group of requests |
 | `crates/rpc` | How the programs ask each other. `proto/` is the interface |
 | `crates/architecture` | The rules below, as tests |
+| `ui/` | The screens: `src/pages` one folder each, `src/grid` the one table they all use, `src/components` buttons and forms, `src/shell` the frame with the menu |
 | `migrations/` | Changes of the database schema, in order |
 | `infra/` | Compose file, image, example settings, server settings |
 | `scripts/` | The checks, and `hooks/` with the one that runs before a commit |
@@ -22,8 +24,6 @@ The system is a modulith: ten modules in one program. The program is started onc
 | `docs/runbooks/` | How to run the server, load a day, read trades and check prices |
 | `docs/templates/` | Example files that users fill in |
 | `.github/` | The same checks on GitHub |
-
-Approved pictures of screens will be in `docs/design/screens/` from phase 6 on.
 
 ## Containers
 
@@ -66,8 +66,7 @@ A backup container follows with phase 7.
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, limits, notices |
 | reports | Report files, history, clean-up | all but market-data and access |
 
-reference, market-data, trades, positions, margin, limits and day-cycle have code so far. A module gets its crate,
-`crates/modules/<module>`, when its phase starts.
+notices and reports have no code yet. A module gets its crate, `crates/modules/<module>`, when its phase starts.
 
 Inside a module, a folder exists only when it has content:
 
@@ -76,7 +75,7 @@ Inside a module, a folder exists only when it has content:
   needs from outside, as traits, where tests need a stand-in: an exchange line, for example. The database has no trait,
   because its tests run against a real PostgreSQL.
 - `adapters/` holds what talks to the outside: the implementations of the ports, files and the module's own tables.
-- `api/` and `ui/` will hold the requests and screens of the module from phase 6 on.
+- What the browser asks for is not in the module: every request is in `crates/web`, and every screen in `ui/`.
 - `lib.rs` exports the public interface. Other modules see nothing else.
 
 Tests of one file stand at its end. Tests that need a database are in the module's `tests/` folder.
@@ -227,6 +226,28 @@ flowchart LR
 
 What the desk enters and what the status page says: [runbooks/limits-and-alerts.md](runbooks/limits-and-alerts.md).
 
+## Sign-in and requests
+
+```mermaid
+flowchart LR
+  browser([Browser]) -- HTTPS, cookie --> guard[Guard: site, session, right]
+  guard --> request[Request]
+  request --> module[Module]
+  module -- change and its entry together --> db[(PostgreSQL)]
+```
+
+- **Every request says what it needs.** `crates/web/src/router.rs` takes no request without `Needs`: nothing, a session, or
+  one of some rights. The guard checks it before the request is looked at. Which role has which right is one table, in
+  `access`.
+- **The browser holds no secret that a script can read.** The session is a random number in a cookie that scripts cannot
+  read. The database has only its hash, so sessions outlive a restart and end at once when an administrator ends them.
+- **Only our own pages can change something.** A request that changes something must come from the address it goes to.
+- **A change and its audit entry are one transaction.** An entry can never be changed or deleted, also not in SQL.
+- **One form for every refusal**: a code for the program, a sentence for the person, the field it is about, the trace number
+  for the logs.
+- **The browser's types are checked against the server.** The tests of `crates/web` write one example of every answer to
+  `ui/src/lib/server/samples.gen.ts`, and the browser's compiler compares it with its types.
+
 ## Rules the build enforces
 
 `crates/architecture` holds the table above as code, and its tests fail the build when
@@ -245,7 +266,7 @@ A change of these rules is a change of that file, so it shows in review.
 
 - **Settings.** An unknown `APP_` name or a bad value stops the program with the name and the reason.
 - **Health.** Each part posts its checks and says how long they stay true. A part that goes silent turns to failed.
-  `app status` prints them, the web page shows them, and Docker calls a container unhealthy when one has failed.
+  `app status` prints them, the page Health shows them, and Docker calls a container unhealthy when one has failed.
   Another program being down is only a warning.
 - **Database.** Programs start without it and connect again by themselves. A program older than the schema reports a
   failure.

@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
-mkdir -p "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24" "$work/settings/mcx"
+mkdir -p "$work/https" "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24" "$work/settings/mcx"
 printf owner-smoke > "$work/db_owner_password"
 printf app-smoke > "$work/db_app_password"
 echo '<templates><template name="Test" id="1"><uInt32 name="Number"/></template></templates>' \
@@ -42,6 +42,7 @@ cat > "$work/env" <<E
 APP_SECRETS_DIR=$work
 APP_SHARES_DIR=$work/shares
 APP_SETTINGS_DIR=$work/settings
+APP_HTTPS_DIR=$work/https
 APP_FOLDERS=backoffice=local
 APP_WEB_PORT=18080
 APP_FEED_NSECM=233.252.0.1:41001@127.0.0.1
@@ -113,14 +114,23 @@ if ! text=$(compose up -d --wait --wait-timeout 90 --no-build --quiet-pull 2>&1)
 step "core receives all six segments"
 for segment in "NSE cash" "NSE F&O" "NSE currency" "BSE cash" "BSE F&O" "MCX"; do expect core core "$segment prices +receiving"; done
 
-step "every program reaches the others, and the web page shows them"
+step "every program reaches the others"
 for role in core intake web; do
     expect web "$role" "ok +Database +connected, schema version [0-9]"
     for other in core intake web; do
         [ "$role" = "$other" ] || expect "$other" "$role" "ok +Program $other +answers"
     done
 done
-curl -fsS http://127.0.0.1:18080/ | grep -q "NSE F&amp;O prices"
+
+step "nobody sees anything before signing in, and then the pages show every program"
+refuses "at least 8 characters" compose exec -T web app add-admin smoke <<<"short"
+compose exec -T web app add-admin smoke <<<"Smoke-pass-1" | grep -q "smoke can sign in"
+ask() { curl -sS -b "$work/cookies" -c "$work/cookies" -H "Origin: http://127.0.0.1:18080" "$@"; }
+ask http://127.0.0.1:18080/api/health | grep -q '"code":"not_signed_in"'
+ask --json '{"username": "smoke", "password": "Smoke-pass-1"}' http://127.0.0.1:18080/api/session | grep -q '"username":"smoke"'
+ask http://127.0.0.1:18080/api/health | grep -q '"name":"NSE F&O prices"'
+ask http://127.0.0.1:18080/users | grep -q "<title>$(cat brand/name.txt)</title>"
+refuses "without a certificate" compose run --rm --no-deps -e APP_WEB_ADDRESS=192.0.2.10 web
 
 step "a trading day is loaded and reaches core"
 cat > "$work/shares/day-files/2026-12-24/NSE_FO_contract_24122026.csv" <<E
@@ -196,7 +206,7 @@ grep -Eq "C1 +warning +NIFTY is banned by the desk: 35 bought in futures, up to 
 step "updating the database again changes nothing, and no log shows a password"
 compose run --rm --no-deps -e APP_LOG_LEVEL=trace migrate > "$work/migrate.log" 2>&1
 for text in "$work/migrate.log" <(compose logs 2>&1); do
-    if grep -E "owner-smoke|app-smoke" "$text"; then exit 1; fi
+    if grep -E "owner-smoke|app-smoke|Smoke-pass" "$text"; then exit 1; fi
 done
 
 step "the programs' login cannot change the schema, and needs its password"

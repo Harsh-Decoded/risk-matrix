@@ -41,6 +41,12 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - The exchanges' position limits for index options, during the day and at its end, with the 15 minutes to cure a position,
   and lower ones of the desk from `index-limits.csv`.
 - The limit on delta open interest is compared with the clearing corporation's files.
+- Sign-in with four roles, sessions that end after an hour without use and at 05:00, and an audit record that nobody can
+  change. `infra/add-admin.sh` makes the first administrator.
+- The screens: sign-in, users and roles, the audit log and health. Every table can be sorted, filtered, grouped, saved as a
+  layout and exported to Excel or CSV, also with the keyboard alone, and works on a phone.
+- HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only
+  be opened on the server itself.
 - One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.

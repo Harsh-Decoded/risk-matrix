@@ -1,0 +1,296 @@
+//! Requests as a browser sends them, against a real PostgreSQL.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use access::{Access, Right, Role};
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
+use axum::http::{HeaderMap, Method, Request, StatusCode};
+use jiff::Timestamp;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+use crate::Shared;
+use crate::requests;
+use crate::router::Needs;
+
+const PASSWORD: &str = "Abcdefg1";
+
+struct Office {
+    shared: Arc<Shared>,
+    router: Router,
+}
+
+/// A browser window that keeps its cookie.
+struct Browser {
+    router: Router,
+    cookie: String,
+}
+
+struct Reply {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Vec<u8>,
+}
+
+impl Reply {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&self.body)))
+    }
+
+    fn code(&self) -> String {
+        self.json()["code"].as_str().unwrap_or_default().to_string()
+    }
+}
+
+impl Office {
+    async fn new(db: PgPool) -> Self {
+        Self::with_screens(db, "/nowhere".into()).await
+    }
+
+    async fn with_screens(db: PgPool, screens: PathBuf) -> Self {
+        let access = Access::new(db.clone());
+        access.make_admin("boss", PASSWORD.into(), Timestamp::now()).await.unwrap();
+        let shared = Arc::new(Shared { database: db, access, programs: Vec::new(), is_https: false });
+        Self { router: crate::router(shared.clone(), screens), shared }
+    }
+
+    fn browser(&self) -> Browser {
+        Browser { router: self.router.clone(), cookie: String::new() }
+    }
+
+    async fn signed_in(&self, name: &str) -> Browser {
+        let mut browser = self.browser();
+        let reply = browser.sign_in(name, PASSWORD).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+        browser
+    }
+
+    async fn with_role(&self, role: Role) -> Browser {
+        let name = format!("one.{}", role.code().replace('_', "-"));
+        let new = json!({ "username": name, "display_name": "One", "role": role.code(), "password": PASSWORD });
+        let reply = self.signed_in("boss").await.ask(Method::POST, "/api/users", Some(new)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+        self.signed_in(&name).await
+    }
+}
+
+impl Browser {
+    fn request(&self, method: Method, path: &str, body: Option<Value>) -> Request<Body> {
+        let builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(HOST, "risk.test")
+            .header(ORIGIN, "http://risk.test")
+            .header(COOKIE, &self.cookie);
+        match body {
+            Some(json) => builder.header(CONTENT_TYPE, "application/json").body(Body::from(json.to_string())).unwrap(),
+            None => builder.body(Body::empty()).unwrap(),
+        }
+    }
+
+    async fn send(&self, request: Request<Body>) -> Reply {
+        let (head, body) = self.router.clone().oneshot(request).await.unwrap().into_parts();
+        Reply { status: head.status, headers: head.headers, body: to_bytes(body, usize::MAX).await.unwrap().to_vec() }
+    }
+
+    async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Reply {
+        self.send(self.request(method, path, body)).await
+    }
+
+    async fn get(&self, path: &str) -> Reply {
+        self.ask(Method::GET, path, None).await
+    }
+
+    async fn sign_in(&mut self, name: &str, password: &str) -> Reply {
+        let typed = json!({ "username": name, "password": password });
+        let reply = self.ask(Method::POST, "/api/session", Some(typed)).await;
+        if let Some(cookie) = reply.headers.get(SET_COOKIE) {
+            self.cookie = cookie.to_str().unwrap().split(';').next().unwrap().to_string();
+        }
+        reply
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn s6_a_browser_signs_in_and_out(db: PgPool) {
+    let office = Office::new(db).await;
+    let mut browser = office.browser();
+    let wrong = browser.sign_in("boss", "Wrong-one-1").await;
+    assert_eq!((wrong.status, wrong.code().as_str()), (StatusCode::UNAUTHORIZED, "wrong_password"));
+    assert_eq!(wrong.json()["trace"].as_str().unwrap().len(), 32);
+    assert_eq!(browser.get("/api/session").await.code(), "not_signed_in");
+
+    let reply = browser.sign_in("Boss", PASSWORD).await;
+    assert_eq!(reply.json()["role_name"], "Administrator");
+    assert!(reply.headers[SET_COOKIE].to_str().unwrap().contains("HttpOnly"));
+    assert!(!String::from_utf8_lossy(&reply.body).contains(browser.cookie.split_once('=').unwrap().1));
+    assert_eq!(browser.get("/api/session").await.json()["username"], "boss");
+
+    let other_window = Browser { router: office.router.clone(), cookie: browser.cookie.clone() };
+    let out = browser.ask(Method::DELETE, "/api/session", None).await;
+    assert!(out.headers[SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
+    assert_eq!(other_window.get("/api/session").await.status, StatusCode::UNAUTHORIZED, "the number is worthless");
+}
+
+/// A path that fits the pattern of a request.
+fn some_address(pattern: &str) -> String {
+    pattern.replace("{id}", "1").replace("{key}", "grid.density")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn r1_x5_every_request_checks_the_session_and_the_right(db: PgPool) {
+    let office = Office::new(db).await;
+    let list = requests::all(office.shared.clone()).list;
+    assert!(list.len() > 15);
+    let nobody = office.browser();
+    let mut people = Vec::new();
+    for role in Role::ALL {
+        people.push((role, office.with_role(role).await));
+    }
+    for (method, pattern, needs) in list {
+        let path = some_address(pattern);
+        let reply = nobody.ask(method.clone(), &path, Some(json!({}))).await;
+        if needs == Needs::Nothing {
+            assert_eq!((method.clone(), pattern), (Method::POST, "/api/session"), "only signing in is open");
+            continue;
+        }
+        assert_eq!(reply.code(), "not_signed_in", "{method} {path}");
+        let Needs::One(rights) = needs else { continue };
+        for (role, browser) in &people {
+            if !rights.iter().any(|right: &Right| role.may(*right)) {
+                let reply = browser.ask(method.clone(), &path, Some(json!({}))).await;
+                assert_eq!(reply.code(), "not_allowed", "{role} {method} {path}");
+            }
+        }
+    }
+    let unknown = people[0].1.get("/api/nothing").await;
+    assert_eq!(unknown.code(), "not_there");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn r3_a_page_of_another_site_cannot_change_anything(db: PgPool) {
+    let office = Office::new(db).await;
+    let browser = office.signed_in("boss").await;
+    for origin in [Some("http://other.test"), None] {
+        let new = json!({ "value": "compact" });
+        let mut request = browser.request(Method::PUT, "/api/preferences/grid.density", Some(new));
+        match origin {
+            Some(origin) => request.headers_mut().insert(ORIGIN, origin.parse().unwrap()),
+            None => request.headers_mut().remove(ORIGIN),
+        };
+        assert_eq!(browser.send(request).await.code(), "other_site");
+    }
+    assert_eq!(browser.get("/api/preferences").await.json(), json!({ "preferences": {} }));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn an_administrator_adds_and_changes_a_user(db: PgPool) {
+    let office = Office::new(db).await;
+    let boss = office.signed_in("boss").await;
+    let new = |name: &str, password: &str| json!({ "username": name, "display_name": "A Trader", "role": "trader", "password": password });
+    let weak = boss.ask(Method::POST, "/api/users", Some(new("trader", "weak"))).await;
+    assert_eq!((weak.status, weak.json()["field"].as_str()), (StatusCode::BAD_REQUEST, Some("password")));
+    let id = boss.ask(Method::POST, "/api/users", Some(new("trader", PASSWORD))).await.json()["id"].clone();
+    let path = format!("/api/users/{id}");
+    let trader = office.signed_in("trader").await;
+
+    let clients = json!({ "version": 1, "change": { "clients": ["c001"] } });
+    let reply = boss.ask(Method::PUT, &path, Some(clients.clone())).await;
+    assert_eq!(reply.json(), json!({ "version": 2 }));
+    let again = boss.ask(Method::PUT, &path, Some(clients)).await;
+    assert_eq!((again.status, again.code().as_str()), (StatusCode::CONFLICT, "changed_meanwhile"));
+    let given = boss.get(&format!("{path}/clients")).await.json();
+    assert_eq!(given, json!({ "clients": [{ "code": "C001", "name": null }] }));
+
+    let disable = json!({ "version": 2, "change": "disable" });
+    assert_eq!(boss.ask(Method::PUT, &path, Some(disable)).await.status, StatusCode::OK);
+    assert_eq!(trader.get("/api/session").await.status, StatusCode::UNAUTHORIZED, "s8: out at once");
+    let users = boss.get("/api/users").await.json();
+    assert_eq!(users["users"][1]["is_disabled"], true);
+
+    let own = json!({ "version": 1, "change": "disable" });
+    let own = boss.ask(Method::PUT, "/api/users/1", Some(own)).await;
+    assert_eq!((own.status, own.code().as_str()), (StatusCode::FORBIDDEN, "not_allowed"));
+    let wrong = boss.ask(Method::PUT, &path, Some(json!({ "version": 3, "change": { "role": "root" } }))).await;
+    assert_eq!(wrong.code(), "unusable");
+    let damaged = boss.ask(Method::PUT, &path, Some(json!({}))).await;
+    assert_eq!(damaged.code(), "unusable");
+    assert!(!damaged.json()["message"].as_str().unwrap().contains("change"), "no code names reach a user");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn a1_the_audit_log_can_be_read_by_action_and_time(db: PgPool) {
+    let office = Office::new(db).await;
+    let boss = office.signed_in("boss").await;
+    let all = boss.get("/api/audit").await.json();
+    assert_eq!(all["entries"].as_array().unwrap().len(), 2);
+    assert_eq!((&all["entries"][0]["action_name"], &all["has_more"]), (&json!("Signed in"), &json!(false)));
+    assert_eq!(all["entries"][0]["trace"].as_str().unwrap().len(), 32);
+    let users = boss.get("/api/audit?action=user.").await.json();
+    assert_eq!(users["entries"][0]["action"], "user.added");
+    let later = boss.get("/api/audit?from=2999-01-01T00:00:00Z").await.json();
+    assert_eq!(later["entries"], json!([]));
+    assert_eq!(boss.get("/api/audit?from=yesterday").await.status, StatusCode::BAD_REQUEST);
+    let choices = boss.get("/api/audit/choices").await.json();
+    assert_eq!(choices["users"], json!(["boss"]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn an_export_is_a_file_and_is_written_down(db: PgPool) {
+    let office = Office::new(db).await;
+    let boss = office.signed_in("boss").await;
+    let table = json!({
+        "format": "csv", "filename": "positions", "rows": [["C001", "1.5"]],
+        "columns": [{ "caption": "Client", "type": "text" }, { "caption": "MTM", "type": "number", "decimals": 2 }],
+    });
+    let file = boss.ask(Method::POST, "/api/export", Some(table)).await;
+    assert_eq!(String::from_utf8(file.body).unwrap(), "\u{feff}Client,MTM\r\nC001,1.50\r\n");
+    assert_eq!(file.headers["content-disposition"], "attachment; filename=\"positions.csv\"");
+    let entry = &boss.get("/api/audit?action=table.exported").await.json()["entries"][0];
+    assert_eq!((&entry["subject"], &entry["after"]["rows"]), (&json!("positions.csv"), &json!(1)));
+    let uneven = json!({ "format": "csv", "filename": "x", "columns": [], "rows": [[1]] });
+    assert_eq!(boss.ask(Method::POST, "/api/export", Some(uneven)).await.code(), "unusable");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn the_screens_come_for_every_address_and_only_their_parts_are_kept(db: PgPool) {
+    let folder = std::env::temp_dir().join(format!("screens-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    std::fs::write(folder.join("index.html"), "<html>page</html>").unwrap();
+    std::fs::write(folder.join("assets/app-1.js"), "run()").unwrap();
+    let office = Office::with_screens(db.clone(), folder.clone()).await;
+    let browser = office.browser();
+    for path in ["/", "/users", "/assets/app-0.js"] {
+        let page = browser.get(path).await;
+        assert_eq!((page.status, page.body.as_slice()), (StatusCode::OK, &b"<html>page</html>"[..]), "{path}");
+        assert_eq!(page.headers[CACHE_CONTROL], "no-cache");
+        assert!(page.headers[CONTENT_SECURITY_POLICY].to_str().unwrap().contains("script-src 'self'"));
+    }
+    let part = browser.get("/assets/app-1.js").await;
+    assert_eq!(part.body, b"run()");
+    assert!(part.headers[CACHE_CONTROL].to_str().unwrap().contains("immutable"));
+    assert_eq!(browser.get("/api/session").await.headers[CACHE_CONTROL], "no-store");
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(Office::with_screens(db, folder).await.browser().get("/").await.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e1_without_the_database_the_reason_is_plain(db: PgPool) {
+    let office = Office::new(db).await;
+    let boss = office.signed_in("boss").await;
+    office.shared.database.close().await;
+    let reply = boss.get("/api/audit").await;
+    assert_eq!((reply.status, reply.code().as_str()), (StatusCode::SERVICE_UNAVAILABLE, "no_database"));
+}

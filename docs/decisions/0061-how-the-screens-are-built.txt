@@ -1,0 +1,28 @@
+DECISION 0061: How the screens are built
+DATE: 2026-12-28
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. Every page uses the one table in ui/src/grid. There is no second, simpler one.
+2. The menu lists only the pages that exist. A page is added to it in the change that builds the page.
+3. Node 26 builds and checks the screens. Its version stands in ui/.node-version and in infra/Dockerfile.
+4. The parts of shadcn/ui are files of this repository, also its style sheet. Its command line tool is no package of the
+   screens: `npx shadcn` fetches it when a new part is needed.
+5. Packages of the screens may have the licences of deny.toml. The fonts have OFL-1.1, and packages that only build the
+   screens may have MPL-2.0.
+
+OPTIONS CONSIDERED:
+Two tables, an older one for simple pages; a menu that shows planned pages in grey; Node 24; the tool of shadcn/ui as a
+package.
+
+WHY:
+Two tables have to be learned, tested and changed twice, and a layout saved in one does not fit the other.
+A page without content raises questions that nobody can answer yet.
+Node 24 has less than 18 months of support left.
+The tool of shadcn/ui brought 214 packages, among them the only ones with known faults and with licences to be asked about.
+OFL-1.1 allows using and delivering a font with a program. MPL-2.0 asks for the source of its own files when they are
+delivered, and nothing of these packages is.
+
+REVISIT WHEN:
+A page has a table so small that sorting, filters and layouts are in its way.
