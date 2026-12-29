@@ -8,16 +8,21 @@ pub enum Job {
     Load,
     Close,
     CleanUp,
+    /// A full copy of the database, made by the container backup.
+    Backup,
+    RestoreTest,
 }
 
 impl Job {
-    pub const ALL: [Self; 3] = [Self::Load, Self::Close, Self::CleanUp];
+    pub const ALL: [Self; 5] = [Self::Load, Self::Close, Self::CleanUp, Self::Backup, Self::RestoreTest];
 
     pub fn code(self) -> &'static str {
         match self {
             Self::Load => "load",
             Self::Close => "close",
             Self::CleanUp => "clean_up",
+            Self::Backup => "backup",
+            Self::RestoreTest => "restore_test",
         }
     }
 
@@ -26,6 +31,8 @@ impl Job {
             Self::Load => "Load of a day",
             Self::Close => "Closing of a day",
             Self::CleanUp => "Clean-up",
+            Self::Backup => "Copy of the database",
+            Self::RestoreTest => "Test of a copy",
         }
     }
 }

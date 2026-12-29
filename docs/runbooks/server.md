@@ -48,7 +48,8 @@ with test packets.
    `docker compose up -d` in `infra/`. Install `infra/https/certificate.pem` as a trusted certificate on every computer
    that opens the pages. If the office has its own certificate authority, use its files instead, as the script explains.
    The certificate that the script makes ends after 825 days, and browsers then warn. Move the old files away, run the
-   script again and `docker compose restart web`.
+   script again and `docker compose restart web`. The status page warns 30 days before.
+10. Give the backup a share of another machine: [backup.md](backup.md).
 
 ## Nobody can sign in
 
@@ -93,8 +94,10 @@ for example, and restart only that one. `APP_LOG_LEVEL` is for all of them. Core
 ## Updating
 
 ```sh
-git pull && cd infra && docker compose up -d --build
+git pull && infra/setup.sh && cd infra && docker compose up -d --build
 ```
+
+`setup.sh` adds what a new version needs, such as another password file, and replaces nothing.
 
 Update core only outside trading hours: prices, margins and limits stand still while it restarts.
 
@@ -102,26 +105,8 @@ Update core only outside trading hours: prices, margins and limits stand still w
 
 The database schema moves forward only. If the update brought no new file in `migrations/`, check out the version before
 and start it as above. If it did, the older program reports a failure until the database is as it was before the update.
-That needs a backup, and automatic backups come with phase 7. Until then, take one before every update, in `infra/`:
-
-```sh
-docker compose exec -T db sh -c \
-  'PGPASSWORD=$(cat /run/secrets/db_owner_password) pg_dump -U app_owner -Fc app' > before-update.dump
-```
-
-To put it back, stop the programs, set the present database aside and fill a new one:
-
-```sh
-docker compose stop core intake web
-docker compose exec db sh -c '
-  export PGPASSWORD=$(cat /run/secrets/db_owner_password)
-  psql -U app_owner -d postgres -c "ALTER DATABASE app RENAME TO app_set_aside" -c "CREATE DATABASE app"'
-docker compose exec -T db sh -c \
-  'PGPASSWORD=$(cat /run/secrets/db_owner_password) pg_restore -U app_owner -d app --exit-on-error' < before-update.dump
-```
-
-Then check out the version before and start it as above. When all is well, delete the database `app_set_aside`, because it
-is in the way the next time. The backup contains client data: keep it on the server.
+Note the time before every update. To go back, restore the database to that moment as [backup.md](backup.md) describes, then
+check out the version before and start it as above.
 
 ## Stopping and starting
 
@@ -130,15 +115,13 @@ docker compose stop             # ends every program within seconds; all data st
 docker compose up -d            # starts again where it stopped
 ```
 
-`docker compose down` keeps the data too. `docker compose down -v` deletes the database.
+`docker compose down` keeps the data too. `docker compose down -v` deletes the database, but not the copies.
 
 ## Recovery
 
 - **A program crashes**: Docker starts it again by itself. `docker compose ps` shows how long each has been running.
 - **The server restarts**: all containers start again with Docker.
-- **The database is lost**: run `docker compose up -d` for an empty one. Then put a backup back with the steps under
-  "Going back to the version before", from stopping the programs on, or load the latest day again, see
-  [loading a day](loading-a-day.md).
+- **The database is lost, or the whole server**: [backup.md](backup.md#getting-the-database-back).
 
 Who to call when a line, a share or the server itself fails is to be filled in by the owner on the server. Names and phone
 numbers do not belong in this public repository.

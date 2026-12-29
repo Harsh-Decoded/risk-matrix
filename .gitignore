@@ -11,6 +11,7 @@ infra/https/
 *.pem
 infra/settings/
 infra/shares/
+infra/backups/
 
 # Client data, recordings of the exchange lines and files of an exchange, wherever they are put.
 *.dump

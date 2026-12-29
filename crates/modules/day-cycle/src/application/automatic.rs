@@ -15,9 +15,9 @@ use crate::adapters::runs;
 use crate::application::clean_up::clean_up;
 use crate::application::closing::{SegmentClosing, close_days};
 use crate::application::load::{LoadError, Places, load_days};
-use crate::domain::outlook;
 use crate::domain::plan::{Settling, days_to_load, is_time_to_clean_up};
 use crate::domain::run::{Job, Run, RunResult, Wish};
+use crate::domain::{backup, outlook};
 
 /// After a fault, such as a database that is away.
 const TRY_AGAIN_AFTER: SignedDuration = SignedDuration::from_secs(60);
@@ -131,6 +131,9 @@ impl Automatic {
         let closings: Vec<_> = self.closings.iter().map(|c| (c.day, c.segment, c.closing)).collect();
         checks.push(outlook::closings(now, &closings));
         checks.push(outlook::holidays(&calendar, now));
+        let copies = runs::newest(db, Job::Backup).await?;
+        checks.push(backup::copies(now, &copies, runs::changes_follow(db).await?));
+        checks.push(backup::restore_test(now, &runs::newest(db, Job::RestoreTest).await?));
         if let Err(problem) = read_layout(&self.folders.opening) {
             checks.push(Check::new("Settings of the opening file", State::Failed, problem));
         }

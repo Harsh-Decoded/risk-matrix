@@ -11,6 +11,17 @@ DECISIONS MADE: 0067.
 NOTES: The folder for the files is shares/day-files. A wish of the page is answered by intake within seconds. A run that found
   nothing new is not listed.
 
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.3
+DONE: The container backup copies every change and takes a full copy at 02:00, keeps seven, and restores the newest one once a
+  week to read it completely. The container restore brings the database back, also to a moment. scripts/smoke.sh loses the
+  database and gets it back with every position and alert; scripts/smoke-backup.sh tries what takes weeks otherwise.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-7.4, expiry, settlement and the comparison with the broker's file.
+BLOCKERS / WAITING ON: a share of another machine for the copies, on the server (P-7.8).
+DECISIONS MADE: 0071.
+NOTES: The image of the database leaves /var/lib/postgresql/18 to root, so the restore gives that folder to the database's
+  user first. An installation from before needs infra/setup.sh once more, for the password file of the backup.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.9
 DONE: The page Margins with the parts Clients, Underlyings, Peaks, Delivery and Broker accounts, every step of a margin as a
   text, and the margin of one lot in the page Contracts. Tried in a browser with the keyboard, as a trader, on a phone and with
