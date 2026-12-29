@@ -82,6 +82,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Data that is only needed for a while is deleted at night: lines without a trade after 30 days, records of files and kept
   margin files after 90.
 - A warning on the status page from 30 days before the certificate of the pages ends.
+- The container `backup` copies every change of the database as it happens and everything once a night, and tries the newest
+  copy once a week. `docker compose run --rm restore` brings the database back, also as it was at a chosen moment.
 
 ### Changed
 - The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in

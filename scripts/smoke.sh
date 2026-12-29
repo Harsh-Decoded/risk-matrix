@@ -6,8 +6,10 @@ cd "$(dirname "$0")/.."
 
 work=$(mktemp -d)
 mkdir -p "$work/https" "$work/shares/backoffice" "$work/shares/oms-1" "$work/shares/day-files/2026-12-24" "$work/settings/mcx"
-printf owner-smoke > "$work/db_owner_password"
-printf app-smoke > "$work/db_app_password"
+for name in db_owner db_app db_backup sign_in; do
+    printf 'Smoke-%s' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')" > "$work/${name}_password"
+done
+mkdir -m 1777 "$work/backups"
 echo '<templates><template name="Test" id="1"><uInt32 name="Number"/></template></templates>' \
     > "$work/settings/mcx/MDIFastTemplates-1.1.xml"
 cat > "$work/settings/opening-file.txt" <<E
@@ -43,6 +45,7 @@ APP_SECRETS_DIR=$work
 APP_SHARES_DIR=$work/shares
 APP_SETTINGS_DIR=$work/settings
 APP_HTTPS_DIR=$work/https
+APP_BACKUP_DIR=$work/backups
 APP_FOLDERS=backoffice=local
 APP_WEB_PORT=18080
 APP_FEED_NSECM=233.252.0.1:41001@127.0.0.1
@@ -65,7 +68,9 @@ finish() {
         compose logs --tail 15 || true
     fi
     kill "${sender:-}" 2>/dev/null || true
-    compose down -v --timeout 20 >/dev/null 2>&1 || true
+    compose --profile restore down -v --timeout 20 >/dev/null 2>&1 || true
+    # the copies belong to the user of the database
+    docker run --rm -v "$work/backups:/backups" --entrypoint find postgres:18.7-trixie /backups -mindepth 1 -delete || true
     rm -r -- "$work"
     exit "$code"
 }
@@ -124,10 +129,11 @@ done
 
 step "nobody sees anything before signing in, and then the pages show every program"
 refuses "at least 8 characters" compose exec -T web app add-admin smoke <<<"short"
-compose exec -T web app add-admin smoke <<<"Smoke-pass-1" | grep -q "smoke can sign in"
+compose exec -T web app add-admin smoke <"$work/sign_in_password" | grep -q "smoke can sign in"
+credentials=$(printf '{"username": "smoke", "password": "%s"}' "$(cat "$work/sign_in_password")")
 ask() { curl -sS -b "$work/cookies" -c "$work/cookies" -H "Origin: http://127.0.0.1:18080" "$@"; }
 ask http://127.0.0.1:18080/api/health | grep -q '"code":"not_signed_in"'
-ask --json '{"username": "smoke", "password": "Smoke-pass-1"}' http://127.0.0.1:18080/api/session | grep -q '"username":"smoke"'
+ask --json "$credentials" http://127.0.0.1:18080/api/session | grep -q '"username":"smoke"'
 ask http://127.0.0.1:18080/api/health | grep -q '"name":"NSE F&O prices"'
 ask http://127.0.0.1:18080/users | grep -q "<title>$(cat brand/name.txt)</title>"
 refuses "without a certificate" compose run --rm --no-deps -e APP_WEB_ADDRESS=192.0.2.10 web
@@ -234,16 +240,16 @@ sed -i "s/C2 C9/C2/" "$work/shares/day-files/rules.csv"
 step "updating the database again changes nothing, and no log shows a password"
 compose run --rm --no-deps -e APP_LOG_LEVEL=trace migrate > "$work/migrate.log" 2>&1
 for text in "$work/migrate.log" <(compose logs 2>&1); do
-    if grep -E "owner-smoke|app-smoke|Smoke-pass" "$text"; then exit 1; fi
+    if grep -E "Smoke-[0-9a-f]{16}" "$text"; then exit 1; fi
 done
 
 step "the programs' login cannot change the schema, and needs its password"
 sql() { compose exec -T -e PGPASSWORD="$1" db psql -U app -d app -c "CREATE TABLE trades.x (a int)"; }
-refuses "permission denied for schema trades" sql app-smoke
+refuses "permission denied for schema trades" sql "$(cat "$work/db_app_password")"
 refuses "password authentication failed" sql wrong
 
 step "every line of the logs has its fields"
-for role in migrate core intake web; do
+for role in migrate core intake web backup; do
     compose logs --no-log-prefix "$role" | python3 -c '
 import json, sys
 count = 0
@@ -260,6 +266,10 @@ done
 step "a list that was replaced has been loaded by itself"
 expect web core "warning +Rules +they name 1 things that nobody knows, first client C2"
 expect web intake "Files of .*its contracts are missing"
+
+step "the database is copied, and a copy has been restored to try it"
+expect web intake "warning +Backup +copied at .*they are on this server"
+expect web intake "ok +Test of the backup +at .*lines were read"
 
 step "a mistyped setting and a second core are refused"
 refuses "unknown setting APP_FEED_NSCEM" docker run --rm -e APP_FEED_NSCEM=x app:local core
@@ -297,5 +307,16 @@ for role in core intake web; do
     code=$(docker inspect -f '{{.State.ExitCode}}' "smoke-$role-1")
     [ "$code" -eq 0 ] || { echo "$role ended with $code"; exit 1; }
 done
+
+step "the database is lost and comes back from the copies, with everything up to the end"
+refuses "the database is running" compose run --rm restore
+compose down --timeout 20 >/dev/null 2>&1
+docker volume rm smoke_db-data >/dev/null
+text=$(compose run --rm restore 2>&1) || { echo "$text"; exit 1; }
+# without waiting for good health: the files of today are missing, which counts as a failure once a day was loaded
+compose up -d --no-build >/dev/null 2>&1
+expect web core "ok +Positions +24 Dec 2026: positions 2, clients 2, trades 2"
+expect web core "ok +Alerts +5 breaches and 3 warnings are open"
+ask --json "$credentials" http://127.0.0.1:18080/api/session | grep -q '"username":"smoke"'
 
 step "done"

@@ -10,7 +10,8 @@ PHASE     1 (day snapshot), 2 (prices, Greeks), 3 (trades, positions) and 4 (mar
 STACK     Rust (one program, several roles), PostgreSQL, Docker Compose on one Linux server. The screens are in ui/.
 SHAPE     docs/architecture.md: every folder, containers, ten modules, the rules the build enforces.
 RUN       README.md. Server: docs/runbooks/server.md.
-TEST      scripts/check.sh (format, lints, tests, module rules) and scripts/smoke.sh (containers and faults).
+TEST      scripts/check.sh (format, lints, tests, module rules) and scripts/smoke.sh (containers and faults),
+          scripts/smoke-backup.sh (rules of the backup).
 RULES     .agent/instructions/. Decisions: docs/decisions/, listed in DECISIONS_INDEX.txt.
 SETTINGS  infra/.env.example explains every one.
 GIT       main is the base of every pull request. Commit ids are SHA-256 (64 characters), so GitHub Actions need

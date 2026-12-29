@@ -1,0 +1,32 @@
+DECISION 0071: How the database is copied and restored
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. PostgreSQL's own tools make the copies: pg_basebackup once a night at 02:00, pg_receivewal for every change in between.
+   Scripts in infra/backup call them, in the image of the database.
+2. Seven full copies are kept, with the changes since the oldest of them.
+3. When changes may be missing, a new series begins with a full copy. Series are never joined.
+4. The newest copy is restored and read completely once a week. It must also hold a row that was written after it was made.
+5. A restore sets the present database aside and does not delete it. It runs only while the database is stopped, and only when
+   a person starts it.
+6. What the backup did are rows of day_cycle.run, shown by intake on the status page.
+7. The login of the backup may copy the database and add to that table, and nothing else.
+8. The database keeps at most 4 GB of changes for a backup that stands still.
+
+OPTIONS CONSIDERED:
+pgBackRest or Barman; pg_dump once a night; copying through archive_command; a database that follows on a second server.
+
+WHY:
+The tools that come with the database always fit its version and add no library. pg_dump alone would lose a whole day of
+trades and changes. archive_command writes only whole files of 16 MB and lets the database's disk fill up when the target is
+away. A second server is a cost that nobody asked for, and it repeats a mistake at once instead of helping against it.
+
+CONSEQUENCES:
+Without a share of another machine the copies are lost with the server, so the status page warns until there is one. Copies
+hold all client data and are not encrypted by the backup: the share must be a safe place. Settings, passwords and the
+certificate are not in the copies.
+
+REVISIT WHEN:
+A nightly copy takes so long that it reaches into the morning, or the copies must leave the office.
