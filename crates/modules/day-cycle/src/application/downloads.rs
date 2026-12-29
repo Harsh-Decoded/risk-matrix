@@ -5,7 +5,7 @@ mod site;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use tokio::time::{Instant, timeout_at};
 use self::fetch::{Fetched, Fetcher, Login};
 use self::site::Site;
 use crate::adapters::download::{Fault, Secured};
-use crate::adapters::folder;
+use crate::adapters::folder::{self, FoundFile};
 use crate::domain::downloads::{Kept, MCX_MEMBERS, Missing, NSE_MEMBERS, Said, Source, Verdict, Wanted, files, lists};
 use crate::domain::input::{Input, recognise};
 use crate::domain::logins::{McxLogin, NseLogin};
@@ -135,8 +135,7 @@ impl Downloads {
     /// What can be out by now and is still of the day, and is not there or not good enough.
     fn missing(&self, calendar: &Calendar, verdicts: &[Verdict], now: Timestamp) -> io::Result<Vec<Missing>> {
         let today = ist::from_utc(now).date();
-        let lists = lists(today).into_iter().filter(|w| !self.has_come(w, today));
-        let mut out: Vec<Missing> = lists.map(|wanted| Missing { wanted, kept: vec![] }).collect();
+        let mut out = self.missing_lists(verdicts, today)?;
         for day in days_to_load(calendar, now) {
             let all = self.kept(day, verdicts)?;
             for wanted in files(calendar, day) {
@@ -151,6 +150,17 @@ impl Downloads {
         Ok(out)
     }
 
+    /// A list that the load has refused is asked for again too.
+    fn missing_lists(&self, verdicts: &[Verdict], today: Date) -> io::Result<Vec<Missing>> {
+        let mut refused = files_in(&self.places.downloads, false, &verdicts.iter().collect::<Vec<_>>())?;
+        refused.retain(|(_, kept)| kept.said == Some(Said::Refused));
+        let all = lists(today).into_iter().map(|wanted| {
+            let mine = refused.iter().filter(|(_, kept)| kept.name == wanted.name);
+            Missing { kept: mine.map(|(_, kept)| kept.clone()).collect(), wanted }
+        });
+        Ok(all.filter(|m| !m.kept.is_empty() || !self.has_come(&m.wanted, today)).collect())
+    }
+
     /// What came of it when the file was asked for last.
     fn last(&self, wanted: &Wanted) -> Option<&Result<(), Fault>> {
         self.asked.get(&key(wanted)).map(|(_, result)| result)
@@ -163,19 +173,9 @@ impl Downloads {
 
     /// The files of a day that are there, whoever has put them there.
     fn kept(&self, day: Date, verdicts: &[Verdict]) -> io::Result<Vec<(Input, Kept)>> {
-        let mut out = Vec::new();
-        for (root, by_hand) in [(&self.places.by_hand, true), (&self.places.downloads, false)] {
-            for found in folder::list(&root.join(day.to_string()), &recognise)? {
-                let Some((input, date)) = found.input else { continue };
-                let is_about = |v: &&Verdict| {
-                    v.day == day
-                        && v.file_name == found.name
-                        && Timestamp::try_from(found.modified).is_ok_and(|written| written <= v.at)
-                };
-                let said = verdicts.iter().find(is_about).map(|v| v.said);
-                out.push((input, Kept { name: found.name, date, by_hand, said }));
-            }
-        }
+        let of_day: Vec<&Verdict> = verdicts.iter().filter(|v| v.day == day).collect();
+        let mut out = files_in(&self.places.by_hand.join(day.to_string()), true, &of_day)?;
+        out.extend(files_in(&self.places.downloads.join(day.to_string()), false, &of_day)?);
         Ok(out)
     }
 
@@ -294,6 +294,28 @@ impl Downloads {
             },
         }
     }
+}
+
+/// The files of a folder that we know, and what the load has said about each.
+fn files_in(folder: &Path, by_hand: bool, verdicts: &[&Verdict]) -> io::Result<Vec<(Input, Kept)>> {
+    let known = folder::list(folder, &recognise)?.into_iter().filter_map(|found| {
+        let (input, date) = found.input?;
+        let said = said_about(&found, verdicts);
+        Some((input, Kept { name: found.name, date, by_hand, said }))
+    });
+    Ok(known.collect())
+}
+
+/// The last word of the load about this very file. Another one of its name can lie in the other folder, or can have.
+fn said_about(found: &FoundFile, verdicts: &[&Verdict]) -> Option<Said> {
+    let written = Timestamp::try_from(found.modified).ok()?;
+    let mut about: Vec<_> = verdicts.iter().filter(|v| v.file_name == found.name && written <= v.at).collect();
+    // to read a file takes time, so this is done only when the name does not tell which one is meant
+    if about.iter().any(|v| v.hash != about[0].hash) {
+        let hash = folder::hash(&found.read().ok()?);
+        about.retain(|v| v.hash == hash);
+    }
+    about.into_iter().max_by_key(|v| v.at).map(|v| v.said)
 }
 
 fn named(files: &[(&Missing, &str)]) -> String {

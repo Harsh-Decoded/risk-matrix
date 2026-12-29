@@ -53,12 +53,16 @@ impl Desk {
         self.downloads.step(&self.calendar, &self.verdicts, ist::at(day, hour, minute)).await.unwrap()
     }
 
-    /// The load has looked at a file of Tuesday, as it is now.
+    /// The load has looked at the newest file of this name, which is one of Tuesday or a list.
     fn says(&mut self, name: &str, said: Said) {
         // some clocks of files go a little slow
         std::thread::sleep(Duration::from_millis(20));
-        self.verdicts.retain(|v| v.file_name != name);
-        self.verdicts.push(Verdict { day: TUESDAY, file_name: name.into(), said, at: Timestamp::now() });
+        let folders = ["by-hand/2026-12-29", "downloads/2026-12-29", "downloads"].map(|f| self.folder.0.join(f));
+        let found = folders.iter().flat_map(|folder| folder::list(folder, &recognise).unwrap());
+        let newest = found.filter(|f| f.name == name).max_by_key(|f| f.modified).unwrap();
+        let hash = folder::hash(&newest.read().unwrap());
+        self.verdicts.retain(|v| v.file_name != name || v.hash != hash);
+        self.verdicts.push(Verdict { day: TUESDAY, file_name: name.into(), hash, said, at: Timestamp::now() });
         std::thread::sleep(Duration::from_millis(20));
     }
 
@@ -71,9 +75,13 @@ impl Desk {
     }
 
     fn write(&self, name: &str, text: &str) {
+        self.place(name, text.as_bytes());
+    }
+
+    fn place(&self, name: &str, content: &[u8]) {
         let path = self.folder.0.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
+        std::fs::write(path, content).unwrap();
     }
 }
 
@@ -254,6 +262,54 @@ async fn r24_contracts_of_mcx_are_asked_for_until_they_are_not_those_of_the_day_
     let check = desk.at(TUESDAY, 9, 0).await;
     assert_eq!(retrieved(&desk), 0);
     assert!(!check.detail.contains("MCXScrips"), "{check:?}");
+}
+
+#[tokio::test]
+async fn r24_a_good_file_does_not_count_as_refused_because_of_another_one_of_its_name() {
+    let mut desk = Desk::new(Segment::NseFo).await;
+    let name = "NSE_FO_contract_28122026.csv.gz";
+    let by_hand = format!("by-hand/2026-12-29/{name}");
+    desk.exchanges.publish(CONTRACTS, packed("x"));
+    desk.at(MONDAY, 17, 0).await;
+    desk.says(name, Said::New);
+    desk.place(&by_hand, &packed("<html>"));
+    desk.says(name, Said::Refused);
+    desk.exchanges.heard();
+    for is_there in [true, false] {
+        if !is_there {
+            std::fs::remove_file(desk.folder.0.join(&by_hand)).unwrap();
+        }
+        let check = desk.at(MONDAY, 17, 10).await;
+        assert_eq!(desk.times(CONTRACTS), 0, "{is_there}");
+        assert!(!check.detail.contains("refused"), "{is_there} {check:?}");
+    }
+}
+
+#[tokio::test]
+async fn r24_a_list_that_the_load_has_refused_is_asked_for_again_and_named() {
+    let mut desk = Desk::new(Segment::NseFo).await;
+    let place = "www.nseindia.com/api/holiday-master?type=trading";
+    let list = |days: &[&str]| {
+        let days: Vec<_> = days.iter().map(|d| format!(r#"{{"tradingDate":"{d}-2026","description":"x"}}"#)).collect();
+        let one = days.join(",");
+        format!(r#"{{"CM":[{one}],"FO":[{one}],"CD":[{one}],"COM":[{one}]}}"#)
+    };
+    desk.exchanges.publish_as(place, 200, "application/json", list(&["25-Dec"]));
+    desk.at(TUESDAY, 6, 0).await;
+    desk.says("holidays-downloaded.json", Said::Refused);
+    for minute in [10, 20] {
+        desk.exchanges.heard();
+        let check = desk.at(TUESDAY, 6, minute).await;
+        assert_eq!((desk.times(place), check.state), (1, State::Warning), "{minute}");
+        let named = "refused by the load, and asked for again: Holidays (holidays-downloaded.json)";
+        assert!(check.detail.contains(named), "{check:?}");
+    }
+    desk.exchanges.publish_as(place, 200, "application/json", list(&["01-May", "25-Dec"]));
+    let check = desk.at(TUESDAY, 6, 30).await;
+    assert!(!check.detail.contains("refused"), "{check:?}");
+    desk.exchanges.heard();
+    desk.at(TUESDAY, 6, 40).await;
+    assert_eq!(desk.times(place), 0);
 }
 
 #[tokio::test]

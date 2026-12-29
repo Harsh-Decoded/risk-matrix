@@ -76,6 +76,8 @@ pub enum Said {
 pub struct Verdict {
     pub day: Date,
     pub file_name: String,
+    /// Of what is in it. Of two files with one name, each has its own verdict.
+    pub hash: String,
     pub said: Said,
     /// What was written after it is another file.
     pub at: Timestamp,

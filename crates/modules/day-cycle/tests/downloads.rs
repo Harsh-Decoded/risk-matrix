@@ -3,6 +3,7 @@
 use day_cycle::{Said, Verdict, load_day, verdicts};
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 mod made_up;
@@ -42,9 +43,21 @@ async fn r24_the_load_says_which_files_are_refused_and_which_are_those_of_an_ear
     files.put(TUESDAY, OF_MCX, &mcx("8"));
     files.nse_fo(TUESDAY, 3, 65);
     load(&pool, &files, TUESDAY).await;
-    for name in [OF_MCX, &nse("FO_contract", TUESDAY)] {
-        let said: Vec<Said> = about(&pool, &[TUESDAY], name).await.iter().map(|v| v.said).collect();
-        assert_eq!(said, [Said::New], "{name}");
+    for (name, before) in [(OF_MCX, Said::Old), (&nse("FO_contract", TUESDAY), Said::Refused)] {
+        let mut all = about(&pool, &[TUESDAY], name).await;
+        all.sort_by_key(|v| v.at);
+        assert_eq!(all.iter().map(|v| v.said).collect::<Vec<_>>(), [before, Said::New], "each content of {name}");
     }
     assert!(about(&pool, &[], OF_MCX).await.is_empty());
+
+    // a bad one of the same name says nothing about the good one, also when it is gone again
+    let (name, day) = (nse("FO_contract", TUESDAY), files.0.join(TUESDAY.to_string()));
+    let good = std::fs::read(day.join(&name)).unwrap();
+    files.put(TUESDAY, &name, "a,b\n");
+    load(&pool, &files, TUESDAY).await;
+    std::fs::write(day.join(&name), &good).unwrap();
+    load(&pool, &files, TUESDAY).await;
+    let hash = Sha256::digest(&good).iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let of_good = about(&pool, &[TUESDAY], &name).await.into_iter().find(|v| v.hash == hash);
+    assert_eq!(of_good.map(|v| v.said), Some(Said::New));
 }
