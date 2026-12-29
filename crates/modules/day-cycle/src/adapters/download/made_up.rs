@@ -150,6 +150,11 @@ impl Exchanges {
         self.shared.shelf.lock().unwrap().insert(address.into(), (status, kind, content.into()));
     }
 
+    /// What lies under a web address.
+    pub fn published(&self, address: &str) -> Vec<u8> {
+        self.shared.shelf.lock().unwrap()[address].2.clone()
+    }
+
     /// The file server stops in the middle of this file.
     pub fn breaks_off(&self, path: &str) {
         self.shared.broken.lock().unwrap().push(path.into());
@@ -158,6 +163,11 @@ impl Exchanges {
     /// What was asked for since the last look.
     pub fn heard(&self) -> Vec<String> {
         std::mem::take(&mut *self.shared.heard.lock().unwrap())
+    }
+
+    /// The certificate that everything of these servers leads to, as a file.
+    pub fn root(&self) -> String {
+        format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n", STANDARD.encode(&self.root))
     }
 
     /// Connections of a program that believes the root of these servers.

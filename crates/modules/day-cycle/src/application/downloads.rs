@@ -343,6 +343,10 @@ impl Downloads {
         if parts.is_empty() {
             parts.push("everything that can be out has come".into());
         }
+        for problem in self.secured.problems() {
+            state = State::Failed;
+            parts.push(format!("{problem}, so it is not used"));
+        }
         for (bad, detail) in [self.nse.describe(), self.mcx.describe()].into_iter().flatten() {
             state = state.max(bad);
             parts.push(detail);
@@ -636,6 +640,24 @@ mod tests {
         let check = desk.at(MONDAY, 18, 2).await;
         assert_eq!(check.state, State::Failed);
         assert!(check.detail.contains("cannot be used: not filled in: login, password, key"), "{check:?}");
+    }
+
+    #[tokio::test]
+    async fn a_certificate_of_the_desk_that_cannot_be_used_is_named() {
+        let mut desk = Desk::new(Segment::Mcx).await;
+        desk.write("own/page.crt", "<html>");
+        let of = |name: &str| desk.folder.0.join(name);
+        desk.write("roots", &desk.exchanges.root());
+        desk.downloads.secured = Secured::new(&of("roots"), &of("own"), &of("kept")).unwrap();
+        // nothing trades, so nobody is asked
+        let sunday = Calendar::new(Segment::ALL.map(|segment| {
+            let (closure, occasion) = (Closure::Full, "x".into());
+            Holiday { segment, date: MONDAY, closure, occasion }
+        }));
+        let check = desk.downloads.step(&sunday, ist::at(MONDAY, 5, 0)).await.unwrap();
+        assert_eq!(check.state, State::Failed);
+        let named = "certificate page.crt: there is no certificate in it, so it is not used";
+        assert!(check.detail.contains(named), "{check:?}");
     }
 
     #[tokio::test]

@@ -1,5 +1,6 @@
 //! Fetches files from the exchanges.
 
+mod certificates;
 mod ftps;
 mod http;
 #[cfg(test)]

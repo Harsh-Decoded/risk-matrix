@@ -30,7 +30,16 @@ pub fn start(site: &Installation, board: Arc<Board>) -> Result<()> {
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
     let downloads = site.paths.downloads();
     let (own, kept) = (site.paths.settings().join("certificates"), downloads.join("certificates"));
-    let secured = Secured::new(Path::new(ROOTS), &own, &kept).map_err(anyhow::Error::msg).context("the downloads")?;
+    let secured = match Secured::new(Path::new(ROOTS), &own, &kept) {
+        Ok(secured) => secured,
+        // trades are read and days are loaded without the downloads too
+        Err(problem) => {
+            tracing::error!(event = "download.not_started", problem, "nothing is fetched");
+            let detail = format!("nothing is fetched, so every file is placed by hand: {problem}");
+            board.post(PART, Duration::MAX, vec![Check::new(PART, State::Failed, detail)]);
+            return Ok(());
+        }
+    };
     let places = DownloadPlaces {
         by_hand: site.paths.share("day-files"),
         downloads,
@@ -58,4 +67,37 @@ async fn keep_going(mut downloads: Downloads, login: Login, board: Arc<Board>) {
 async fn step(downloads: &mut Downloads, pool: &PgPool) -> Result<Check> {
     let calendar = reference::calendar(&mut *pool.acquire().await?).await?;
     Ok(downloads.step(&calendar, Timestamp::now()).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use platform::folders::FolderList;
+    use platform::logging::Logging;
+    use platform::paths::Paths;
+
+    use super::*;
+
+    #[test]
+    fn a_file_that_is_no_certificate_does_not_stop_intake() {
+        let root = std::env::temp_dir().join(format!("downloads-test-{}", std::process::id()));
+        let paths = Paths::new(&root);
+        std::fs::create_dir_all(paths.settings().join("certificates")).unwrap();
+        std::fs::create_dir_all(root.join("run/secrets")).unwrap();
+        std::fs::write(paths.secret("db_app_password"), root.to_string_lossy().as_bytes()).unwrap();
+        std::fs::write(paths.settings().join("certificates/page.crt"), "<html>").unwrap();
+        let site = Installation {
+            paths,
+            // a folder without a socket in it, so nobody is asked for anything
+            database_host: root.to_string_lossy().into_owned(),
+            logging: Logging::default(),
+            feeds: vec![],
+            folders: FolderList::default(),
+            web_address: std::net::Ipv4Addr::LOCALHOST.into(),
+            web_port: 0,
+            downloads: true,
+        };
+        let started = start(&site, Arc::default());
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(started.is_ok(), "{started:?}");
+    }
 }
