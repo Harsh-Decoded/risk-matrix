@@ -44,7 +44,8 @@ docker build -f infra/Dockerfile -t app:local . && scripts/smoke.sh && scripts/s
 `smoke.sh` starts every container with test packets in place of the exchange lines, then stops the database, crashes
 core, mistypes a setting and so on, and checks what happens. At the end it loses the database and restores it.
 `smoke-backup.sh` tries what the backup does over weeks: old copies go, a copy is tested again, changes are missing, a copy
-is damaged, and the database goes back to a chosen moment.
+is damaged, the folder cannot be written, somebody starts everything before the restore, and the database goes back to a
+chosen moment.
 
 To change screens, start `web` as above, then `npm ci && npm run dev` in `ui/` and open <http://localhost:5174>.
 Without exchange files, `cargo run -p rpc --example made_up_figures -- $APP_ROOT/run/app/core.sock` in place of `core` sends

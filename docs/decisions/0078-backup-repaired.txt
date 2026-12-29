@@ -1,0 +1,41 @@
+DECISION 0078: What the backup keeps, and when a restore stops
+DATE: 2026-12-29
+STATUS: accepted, adds to 0071
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The seven full copies are counted for the database that runs now. Copies of another database, which PostgreSQL's own number
+   tells, are deleted by a person only, and the status page names them until then.
+2. A kept file that intake deleted or replaced goes into the folder files-before of the copies and stays there as long as the
+   oldest copy. One that is gone on the server although its day is less than 90 days ago was lost: it stays in the copies, and
+   the status page says so.
+3. A new series also begins when the database cannot go on after the last change in the folder, and when the newest series is of
+   another database.
+4. Without a time, a restore stops when the present database has only copies of another one before it, and gives the command for
+   each. With a time it takes the newest copy from before it.
+5. A restore goes on only when nobody answers at the database's socket, and looks again before it changes anything.
+6. When a copy is damaged, the one before it in the same series is taken. An older series is only named, because it ends earlier.
+7. A file with changes that is damaged, or missing before a later one, ends a restore with a fault. A time after the last change
+   means all changes.
+8. The kept files can be put back alone with "restore files", also while everything runs. A file that is there is never written
+   over.
+9. The weekly test is not begun when less than a twentieth of the disk would stay free. A test that failed is repeated after
+   the next nightly copy or a restart of the container.
+
+OPTIONS CONSIDERED:
+Never deleting a kept file from the copies; asking a person before every restore; restoring into the newest series only; a test
+that is repeated every ten minutes; a disk of its own for the test.
+
+WHY:
+What is gone on the server is either no longer needed or lost, and a backup that cannot tell the two apart deletes the last
+copy just when somebody needs it. After a loss people hurry and start everything first, so this order must do no harm. Never
+deleting would fill the share with margin files. A repeated test loads the server for as long as a restore takes, and the
+cause of a failure seldom goes away by itself.
+
+CONSEQUENCES:
+After a new beginning on purpose somebody has to delete the old copies. If intake is to keep files for another time than 90
+days, DAYS_OF_KEPT_FILES in infra/backup/backup.sh changes with it. After going back to an earlier day, the days between have
+no trades, which the runbook says.
+
+REVISIT WHEN:
+The copies of kept files take too much room, or two installations are to share one folder.

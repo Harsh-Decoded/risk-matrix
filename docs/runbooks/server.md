@@ -96,18 +96,19 @@ for example, and restart only that one. `APP_LOG_LEVEL` is for all of them. Core
 ## Updating
 
 ```sh
-git pull && infra/setup.sh && cd infra && docker compose up -d --build
+git pull && infra/setup.sh && cd infra && docker compose up -d --build && docker compose restart backup
 ```
 
-`setup.sh` adds what a new version needs, such as another password file, and replaces nothing.
+`setup.sh` adds what a new version needs, such as another password file, and replaces nothing. The backup is restarted because
+its scripts stand in the folder `infra/backup` and not in the image, so Docker does not notice that they are new.
 
 Update core only outside trading hours: prices, margins and limits stand still while it restarts.
 
 ## Going back to the version before
 
 The database schema moves forward only. If the update brought no new file in `migrations/`, check out the version before
-and start it as above. If it did, the older program reports a failure until the database is as it was before the update.
-Note the time before every update. To go back, restore the database to that moment as [backup.md](backup.md) describes, then
+and start it as above, with the restart of the backup. If it did, the older program reports a failure until the database is
+as it was before the update. Note the time before every update. To go back, restore the database to that moment as [backup.md](backup.md) describes, then
 check out the version before and start it as above.
 
 ## Stopping and starting
@@ -117,7 +118,8 @@ docker compose stop             # ends every program within seconds; all data st
 docker compose up -d            # starts again where it stopped
 ```
 
-`docker compose down` keeps the data too. `docker compose down -v` deletes the database, but not the copies.
+`docker compose down` keeps the data too. `docker compose down -v` deletes the database and the kept files, but not the copies.
+To get them back, restore before the next start: [backup.md](backup.md#getting-the-database-back).
 
 ## Recovery
 

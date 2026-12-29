@@ -129,3 +129,12 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - A sum in a table is empty when every figure in it is unknown. It was zero.
 - Day history names a trading day that nobody closed as soon as a later day is loaded. It was silent about it until a later
   day was closed.
+
+### Fixed
+- The copies outlive a start before the restore. Kept files that are gone on the server and copies of another database stay in
+  the folder of the copies, and the status page names them.
+- `restore` stops while the database is still starting, and when the copies are of two databases. It leaves out a damaged copy,
+  takes a time after the last change and one without quotation marks, says it when a file with changes is missing, and gives the
+  time of the last job in India time. `restore files` puts only the kept files back.
+- The status page shows a good copy also when something after it failed, and a folder of the copies that cannot be written.
+- The weekly test of the backup is not begun when the disk of the server would get full from it.
