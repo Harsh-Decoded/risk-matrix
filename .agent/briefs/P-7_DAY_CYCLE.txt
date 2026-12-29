@@ -21,7 +21,8 @@ R1  Today is loaded whenever a file for it is new or changed. So is the next tra
     segment on. Nobody has to run anything.
 R2  A file that is still being written is left alone until it has not changed for ten seconds.
 R3  A run that finds nothing new leaves no entry. Every other run is recorded with its start, its end and its result.
-R4  After a stop, nothing is made up for: the days that are still of use are loaded, and an earlier day stays as it is.
+R4  After a stop, a day that was never loaded is not made up for: only the days that are still of use are loaded. A day that
+    was loaded takes corrected and late files for three trading days, also those that came during the stop (decision 0076).
     A segment's next day waits as long as that segment still trades on a day that is not loaded.
 R5  At 08:45 on a trading day the status page says what today still misses. Before that it only says that it waits.
 R6  From 15 December on it says when the holiday list of the next year is missing.
@@ -34,10 +35,11 @@ R9  A day is made only from what is stored: opening positions, trades, closing p
 R10 The end price of a day is the price from which the next day's MTM starts: the settlement price of a future or an option,
     the closing price of a share. So the results of the days of a month add up.
 R11 On its last day an option ends at what it is worth when exercised.
-R12 When a trade, the opening file or a closing price of the day changes in the three trading days after it, the
-    segment is closed again.
+R12 When anything that a day is made from changes in the three trading days after it, the segment is closed again: a
+    trade, the opening, a closing price of the day or of the one before, a contract, or the owner of a trade ID.
 R13 A position without an end price has no result, and its client is marked as incomplete. It never counts as zero.
-R14 Until its closing prices are there, a segment stays open and the status page says so from the next morning on.
+R14 Until its closing prices are there, a segment stays open and the status page says so from the next morning on. So does a
+    segment in use that was never loaded for a day.
 
 RULES: THE NEXT MORNING
 R15 Our own expectation of the opening is what was held at the close, less what expired, plus the shares that were
@@ -46,7 +48,7 @@ R16 It is compared with the broker's file. A quantity must be the same. A cost m
     value at the closing price, because the broker starts a new month that way.
 R17 The broker's file always opens the day. A difference is shown and changes nothing.
 R18 Without the broker's file a person can open the day from our own expectation. The status page then says so all day, and
-    the broker's file takes its place when it comes.
+    the broker's file takes its place when it comes. When our expectation changes afterwards, the status page says that too.
 
 RULES: EXPIRY
 R19 A future of an index, a commodity or a currency and an option of an index or a currency pair is settled in cash.
@@ -67,8 +69,9 @@ R27 A file placed by hand counts as soon as it is newer than the downloaded one.
 
 RULES: CLEAN-UP
 R28 After 30 days: lines of order files that did not become a trade.
-    After 90 days: the record of files, lines of the opening file without a contract, index closes, the clearing
-    corporation's open interest, downloads, and margin files except the last SPAN file of each day.
+    After 90 days: the record of files, the report of each day and answered requests, lines of the opening file without a
+    contract, index closes, the clearing corporation's open interest, downloads, and margin files except the last SPAN file
+    of each day.
 R29 Nothing with a possible legal duty is deleted until the owner has named the period (Q-2): trades, positions, prices,
     contracts, margins, funds, alerts, runs, the audit record. The original contract files of BSE and MCX stay too, because
     they cannot be downloaded a second time.
@@ -127,6 +130,6 @@ P-7.8 Five trading days in a row without a hand on the server. Needs the server 
 ACCEPTANCE
 A1  Each rule and each fault above has a test with its name.
 A2  The day results of a month add up to the month's result, to the paisa.
-A3  50,000 positions are closed in less than ten seconds.
+A3  50,000 positions are closed in less than ten seconds. The checks run without optimisation and allow thirty.
 A4  Five made-up trading days with a holiday, an expiry and a late file run without a person.
 A5  A backup made by the container starts, and has the rows of the original.

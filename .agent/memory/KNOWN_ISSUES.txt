@@ -72,3 +72,10 @@ K-75 | The downloads were tried against made-up servers only, because the agent'
       sure: the address of BSE's SPAN file, the folder of CDSael on NSE's site for members, and whether NSE's website gives
       its two lists, holidays and company actions, to a program every day | such a file is named as late | place it by hand,
       see docs/runbooks/loading-a-day.md | agent, on the first day on the server
+K-76 | The days of a currency pair that is not quoted in rupees, such as EURUSD, do not add up to its month to the paisa: each
+      day is turned into rupees with its own rate, the month with the last one | the month is right, and the sum of its days
+      differs by the change of the rate | none needed | agent, if the desk trades such pairs
+K-77 | An option that ended in the money and was delivered is booked at its worth when the broker's file still has it. When the
+      file also has the shares at the strike, that worth counts twice in the month's MTM. Our own count has it once | a
+      client's month looks better by the worth of the option | compare the month's MTM after the first real expiry | agent,
+      once a real file after an expiry was seen (Q-30)

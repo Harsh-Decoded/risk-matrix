@@ -81,7 +81,7 @@ async fn a3_50_000_positions_are_closed_within_ten_seconds(pool: PgPool) {
     assert_eq!(closing, Closing::Done { positions: 50_000, clients: 500, incomplete: 0 });
     let first = &client_days(&mut db, (DAY, DAY), Some(&["C000".into()])).await.unwrap()[0].result.gains;
     assert_eq!((first.day, first.month), (dec!(7875), dec!(100) * (dec!(7578.75) - dec!(7123.45))));
-    if !cfg!(debug_assertions) {
-        assert!(took < Duration::from_secs(10), "{took:?}");
-    }
+    // the program as it is shipped is several times faster than that of the tests
+    let limit = Duration::from_secs(if cfg!(debug_assertions) { 30 } else { 10 });
+    assert!(took < limit, "{took:?}");
 }

@@ -47,6 +47,7 @@ NO. | DATE | TITLE | STATUS
 0073 | 2026-12-29 | How bonus, split, rights and dividends change prices, contracts and positions | accepted
 0074 | 2026-12-29 | How the files of the exchanges are fetched | accepted
 0075 | 2026-12-29 | What the reports are | accepted
+0076 | 2026-12-29 | What a closed day and a loaded day follow, after a review of the day cycle | accepted
 0080 | 2026-12-29 | Long messages with live figures go to the browser packed | accepted
 0081 | 2026-12-29 | What the pages Day history and Company actions show | accepted
 0082 | 2026-12-29 | Scenario analysis: what positions gain when prices and volatilities move | accepted

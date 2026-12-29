@@ -53,8 +53,8 @@ docker compose exec core app left-out 2026-12-29   # of another day
 ## A day that is over
 
 A segment's day is closed by itself as soon as the closing prices of that day are loaded. What everybody
-held is then stored with the price it ended at and with the result, and that record is made again when a corrected file
-or a late trade changes it.
+held is then stored with the price it ended at and with the result. For three trading days that record is made again when
+a corrected file, a late trade or a change of the client list gives another result.
 
 ```sh
 docker compose exec core app day-results                         # the newest closed day, one line per client and segment
@@ -82,7 +82,7 @@ docker compose exec core app history --from 2026-12-01 --to 2026-12-31 --client 
 | Highest margin | The highest one of the day, whenever it was |
 | Short by | What the funds did not cover at one of the day's random moments or at the close. `not known`: nobody entered funds, or the program missed one of these moments. |
 | Days in a row, Days in month | How many trading days were short, up to this one. The exchanges punish them harder when there are more than three in a row or more than five in a month. |
-| `*` | Something is missing, so the amount or the count can be wrong. The first lines name the segments that are not closed. |
+| `*` | Something is missing, so the amount or the count can be wrong: a segment that is not closed, a year whose first days were never closed, or funds of an earlier list because the day's own never came. The first lines name the segments that are not closed. |
 
 ### Contracts that ended
 
@@ -99,8 +99,8 @@ docker compose exec core app settlement 2026-12-29
 | Commodity option in the money | The next future of the commodity, at the strike |
 | Any other option | Nothing |
 
-`not known` says what is missing. The command then ends with an error, so that a script notices it. The page Day load shows
-the same in its part "Contracts that ended".
+`not known` says what is missing, and a line below names every segment that is not closed yet. The command then ends with an
+error, so that a script notices it. The page Day load shows the same in its part "Contracts that ended".
 
 ### The broker's file against our own count
 
@@ -136,8 +136,10 @@ When the file does not come in time, the day can start with our own count:
 docker compose exec core app open-from-own 2026-12-30
 ```
 
-It needs the day before to be closed in every segment. The status page warns all day that the broker's file is missing. Put the
-file into the folder as soon as it comes: it takes the place of our own count, and a closed day is worked out again.
+It needs the day before to be closed in every segment. What was left out the day before is left out here too. The status
+page warns all day that the broker's file is missing, and it says when something of the day before has changed since: then
+open the day again. Put the file into the folder as soon as it comes: it takes the place of our own count, and a closed day
+is worked out again.
 
 ## What the status page says
 

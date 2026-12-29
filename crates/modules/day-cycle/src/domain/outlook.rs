@@ -127,8 +127,14 @@ pub fn closings(now: Timestamp, all: Option<&[(Date, Segment, Closing)]>) -> Che
         };
         format!("{} of {} {why}", segments.join(", "), in_words(day))
     };
+    let is_late_file = |(_, closing, _): &(Date, Closing, Vec<&str>)| *closing == Closing::WaitsForPrices;
+    let place = if worst == State::Warning && waiting.iter().any(is_late_file) {
+        ". Closing prices belong into the folder of the trading day after"
+    } else {
+        ""
+    };
     let waiting: Vec<String> = waiting.into_iter().map(one).collect();
-    Check::new(NAME, worst, short(&waiting, "; "))
+    Check::new(NAME, worst, short(&waiting, "; ") + place)
 }
 
 /// What a line about the opening of `day` is called.
@@ -322,7 +328,9 @@ mod tests {
         assert_eq!(closings(ist::at(TUESDAY, 1, 0), Some(&all)).state, State::Waiting);
         let late = closings(ist::at(TUESDAY, 9, 0), Some(&all));
         assert_eq!(late.state, State::Warning);
-        assert_eq!(late.detail, "MCX of 28 Dec 2026 waits for its closing prices");
+        let text = "MCX of 28 Dec 2026 waits for its closing prices. Closing prices belong into the folder of the trading \
+                    day after";
+        assert_eq!(late.detail, text);
         assert_eq!(closings(ist::at(TUESDAY, 9, 0), Some(&all[..1])).state, State::Ok);
     }
 
@@ -332,8 +340,8 @@ mod tests {
         let all = [never(Segment::NseCash), never(Segment::NseFo), (TUESDAY, Segment::Mcx, Closing::WaitsForPrices)];
         let check = closings(ist::at(date(2026, 12, 30), 9, 0), Some(&all));
         let text =
-            "NSE cash, NSE F&O of 29 Dec 2026 were never loaded; MCX of 29 Dec 2026 waits for its closing prices";
-        assert_eq!((check.state, &check.detail[..]), (State::Warning, text));
+            "NSE cash, NSE F&O of 29 Dec 2026 were never loaded; MCX of 29 Dec 2026 waits for its closing prices.";
+        assert_eq!((check.state, check.detail.starts_with(text)), (State::Warning, true), "{}", check.detail);
         let one = closings(ist::at(date(2026, 12, 30), 9, 0), Some(&all[..1]));
         assert_eq!(one.detail, "NSE cash of 29 Dec 2026 was never loaded");
     }
