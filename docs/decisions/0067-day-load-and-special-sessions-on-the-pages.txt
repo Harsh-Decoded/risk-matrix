@@ -1,0 +1,27 @@
+DECISION 0067: The load of a day and the special trading sessions on the pages
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The page Day load shows for a day how every segment stands, what is missing, and every file with its lines in use, lines
+   left out and what is worth knowing. A second part lists the runs: loads, closings and clean-ups that did something.
+2. The page takes no files. They are put into the folder on the server, and are loaded without anybody asking.
+3. "Load now" is there for today and the next trading day only. "Take refused files" names the files and asks first.
+4. A new right, to load days, belongs to administrators, risk managers and operations. Every wish is in the audit log.
+5. Who sees all clients sees how a day stands. A trader does not see this page.
+6. Special trading sessions are a part of the page Market calendar. Everybody sees them, and whoever may load days changes
+   them. One line stands for all segments with the same day, hours and occasion.
+7. A session of a day that is over cannot be entered, changed or removed.
+8. A new list on the server takes the place of the sessions set on the page, as with the other lists.
+
+OPTIONS CONSIDERED:
+Sending files through the browser; loading any past day from the page; a line for each segment of a session.
+
+WHY:
+Files sent through the browser would be a second way in, with large files and rights of its own, for something that the
+downloads of phase 7 are to do. An older day changes results that people have used already, so that stays a command on the
+server. The exchanges announce one session for several segments together, so that is how a person enters it.
+
+REVISIT WHEN:
+The desk has no access to the folder of the server, or the downloads leave files to be fetched by hand.

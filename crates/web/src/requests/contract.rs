@@ -4,12 +4,13 @@
 use std::path::Path;
 
 use access::{Layout, Recorded, Role, User};
+use day_cycle::{FileReport, Job, Outcome, Report, Request, Run, RunResult, SegmentReport, Standing, Wish};
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
 use kernel::{Check, NodeStatus, Segment, State};
 use limits::{About, Acknowledgement, Counted, Figure, INDEX_FIGURES, Limited, Part, Reason, Severity, Subject, Unit};
 use margin::{KeptMargin, PeakOf, Sample, SampleKind, SampledMargin};
-use reference::{ContractName, Identity};
+use reference::{ContractName, DayState, Identity};
 use rpc::live::{
     self, Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, MarginFile,
     MarginFiles, Mark, Money, Parts, Peak, Position, SegmentMargin, Underlying, UnderlyingMargin, Update, Usage,
@@ -20,8 +21,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::{
-    alerts, audit, bans, calendar, client_list, clients, contracts, funds, health, holders, index_options, margins,
-    order_systems, saved, session, trades, underlyings, users,
+    alerts, audit, bans, calendar, client_list, clients, contracts, day_load, funds, health, holders, index_options,
+    margins, order_systems, saved, session, trades, underlyings, users,
 };
 use crate::live::Message;
 use crate::problem::ProblemBody;
@@ -128,6 +129,7 @@ fn samples() -> String {
     };
     exchange_samples(&mut out);
     margin_samples(&mut out);
+    day_samples(&mut out);
     out.add("AuditEntries", audit::Entries { entries: vec![entry.into()], has_more: false });
     let action = audit::ActionChoice { code: "user.added".into(), name: "User added".into() };
     out.add("AuditChoices", audit::AuditChoices { users: vec!["first.user".into()], actions: vec![action] });
@@ -557,6 +559,39 @@ fn exchange_samples(out: &mut Samples) {
     out.add("Contracts", contracts::Contracts { found: 2, contracts: vec![share, call] });
     let holiday = |closure| calendar::Holiday { date: DAY, segment: "MCX", occasion: "A holiday".into(), closure };
     out.add("Calendar", calendar::Calendar { holidays: ["full", "morning", "evening"].map(holiday).into() });
+}
+
+fn day_samples(out: &mut Samples) {
+    let notes = || vec!["its contracts are missing".to_string()];
+    let segment = |state| SegmentReport { segment: Segment::NseFo, state, notes: notes() };
+    let states = [DayState::Closed, DayState::NotReady, DayState::ReadyWithGaps, DayState::Ready];
+    let file = |outcome| FileReport { what: "Funds".into(), file_name: None, outcome, notes: vec![] };
+    let outcomes = [Outcome::Unchanged, Outcome::Refused, Outcome::Missing, Outcome::Waiting];
+    let loaded = FileReport { file_name: Some("one.csv".into()), ..file(Outcome::Loaded { lines: 5, loaded: 4 }) };
+    let report = Report {
+        day: DAY,
+        segments: states.map(segment).into(),
+        files: [loaded].into_iter().chain(outcomes.map(file)).collect(),
+        unused: vec!["two.csv".into()],
+        warnings: vec!["A warning".into()],
+    };
+    let request =
+        Request { id: 1, day: DAY, wish: Wish::Load, asked: AT, started: Some(AT), ended: None, answer: None };
+    out.add(
+        "DayLoad",
+        day_load::DayLoad {
+            days: vec![DAY],
+            day: DAY,
+            can_load: true,
+            standing: Some(Standing { report, since: AT }.into()),
+            request: Some(request.into()),
+        },
+    );
+    let run = |result| {
+        let day = (result == RunResult::Fine).then_some(DAY);
+        Run { job: Job::Load, day, started: AT, ended: AT, result, summary: "loaded: Funds".into() }.into()
+    };
+    out.add("Runs", day_load::Runs { runs: RunResult::ALL.map(run).into() });
 }
 
 fn margin_samples(out: &mut Samples) {

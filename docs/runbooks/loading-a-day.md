@@ -21,7 +21,10 @@ order, and a corrected file replaces what the wrong one gave. What is still miss
 | `Settings of the opening file` | Only when there is a mistake in them. |
 | `Load of a day`, `Closing of a day`, `Clean-up` | Only while the last try failed, and why. |
 
-To see what became of every file, or to load any other day, run the load yourself. It ends with an error when a segment has
+The page Day load shows what became of every file of a day. For today and the next trading day it has two buttons: `Load now`
+does not wait for the next look at the folders, and `Take refused files` takes files that look wrong but are right after all.
+
+To load any other day, run the load yourself. It ends with an error when a segment has
 no contracts or a file was refused, and files that have not changed are skipped:
 
 ```sh
@@ -51,6 +54,9 @@ An exchange can hold a session on a weekend or a holiday, such as Diwali's or th
 `docs/templates/special-sessions.csv` shows how to list them, with the hours in India time. The day then counts as a trading
 day of these segments, needs its files like any other, and has a result. The list replaces the one before, so leave earlier
 sessions in it.
+
+Sessions can also be entered on the page Market calendar. A list that somebody changes on the server **takes the place of
+all sessions of the page**.
 
 ## Clients
 
@@ -157,7 +163,7 @@ at the closing price of the day before.
 | `not ready` | The segment has no contracts for this day. The day before stays in use. |
 | `closed` | A weekend or a holiday. |
 | `REFUSED … it is for …` | The file belongs to another date. |
-| `REFUSED … fewer than half`, `REFUSED … cannot be read` | The file looks incomplete or damaged. Download it again. If it is right after all: `load-day 2026-12-29 --accept-doubtful`. |
+| `REFUSED … fewer than half`, `REFUSED … cannot be read` | The file looks incomplete or damaged. Download it again. If it is right after all: `Take refused files` on the page Day load, or `load-day 2026-12-29 --accept-doubtful`. |
 | `it is the same file as on …` | This contract file was loaded for an earlier day already, so it may be an old one that nobody replaced. |
 | `no holiday list for … is loaded` | Every weekday counts as open until the list is there, which asks for the wrong closing prices after a holiday. |
 

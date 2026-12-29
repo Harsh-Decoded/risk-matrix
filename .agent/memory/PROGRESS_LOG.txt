@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.7
+DONE: The page Day load with the files of a day and the runs, and special trading sessions in the page Market calendar. Tried
+  in a browser against a running intake: a refused file, a file taken all the same, two people at the same session, a trader,
+  and a phone.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-6.10.
+BLOCKERS / WAITING ON: nothing.
+DECISIONS MADE: 0067.
+NOTES: The folder for the files is shares/day-files. A wish of the page is answered by intake within seconds. A run that found
+  nothing new is not listed.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.3
 DONE: The container backup copies every change and takes a full copy at 02:00, keeps seven, and restores the newest one once a
   week to read it completely. The container restore brings the database back, also to a moment. scripts/smoke.sh loses the

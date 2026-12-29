@@ -67,6 +67,9 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   concentrated, the peak of any day with the margins at the random moments and what the funds did not cover, the shares that
   are to be delivered with their margin, and the broker accounts. It names the margin file of each segment and says when one
   is old or missing. Every step of a margin can be opened and copied.
+- The page Day load: how each segment of a day stands, what is missing, every file with its lines in use and left out, and
+  the runs that loaded, closed and cleaned up. A day can be loaded at once, also with files that were refused.
+- Special trading sessions are entered on the page Market calendar.
 - The page Contracts shows what one lot needs, bought and sold.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only
   be opened on the server itself.

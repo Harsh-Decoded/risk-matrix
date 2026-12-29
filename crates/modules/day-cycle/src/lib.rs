@@ -5,10 +5,11 @@ mod adapters;
 mod application;
 mod domain;
 
-pub use adapters::runs::{ask, requests, runs, standing};
+pub use adapters::runs::{ask, reported_days, requests, runs, standing};
 pub use application::automatic::{Automatic, Folders, read_layout};
 pub use application::closing::{SegmentClosing, close_days};
 pub use application::load::{LoadError, Places, load_day};
 pub use domain::outlook::Standing;
+pub use domain::plan::days_to_load;
 pub use domain::report::{FileReport, Outcome, Report, SegmentReport};
 pub use domain::run::{Job, Request, Run, RunResult, Wish};

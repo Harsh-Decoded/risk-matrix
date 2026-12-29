@@ -1,4 +1,5 @@
 // Form helpers that the grid and the pages share, on stock shadcn components (Field, Base UI Select, Combobox).
+import { CheckIcon } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import {
   Combobox,
@@ -242,6 +243,25 @@ export function TileField<T extends string>({ label, hint, value, options, onCha
         ))}
       </ToggleGroup>
       {hint && <FieldDescription>{hint}</FieldDescription>}
+    </FieldSet>
+  )
+}
+
+/** Any number out of a few, as tiles that are on or off. Arrows move between them, Space or Enter turns one on or off. */
+export function SeveralField({ id, label, fault, values, options, onChange }: { id: string; label: string; fault?: string | null; values: readonly string[]; options: readonly ComboOption[]; onChange: (values: string[]) => void }) {
+  return (
+    <FieldSet data-invalid={Boolean(fault) || undefined}>
+      <FieldLegend variant="label">{label}</FieldLegend>
+      <ToggleGroup multiple variant="outline" spacing={1} aria-label={label} value={values} onValueChange={(now) => onChange(now.map(String))} className="flex-wrap">
+        {options.map((o, i) => (
+          // a refusal puts the focus on the first tile
+          <ToggleGroupItem key={o.value} value={o.value} id={i === 0 ? id : undefined} className="aria-pressed:border-primary/60 aria-pressed:bg-primary/15 aria-pressed:text-primary">
+            {values.includes(o.value) && <CheckIcon data-icon="inline-start" />}
+            {o.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {fault && <FieldError>{fault}</FieldError>}
     </FieldSet>
   )
 }

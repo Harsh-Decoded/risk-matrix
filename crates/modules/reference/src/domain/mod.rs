@@ -6,6 +6,7 @@ pub mod changes;
 pub mod client;
 pub mod closing;
 pub mod contract;
+pub mod entered_sessions;
 pub mod finder;
 pub mod funds;
 pub mod hours;
