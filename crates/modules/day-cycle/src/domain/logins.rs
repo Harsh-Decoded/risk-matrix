@@ -3,6 +3,7 @@
 use std::fmt;
 
 use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
 
 /// For NSE's site for its members.
 #[derive(Clone, PartialEq, Eq)]
@@ -53,6 +54,24 @@ impl fmt::Debug for McxLogin {
     }
 }
 
+/// What the other side says, with a sign in the place of each part of a login. Large and small letters are the same.
+pub fn without(text: &str, parts: &[String]) -> String {
+    let mut out = text.to_string();
+    for part in parts.iter().filter(|p| !p.is_empty()) {
+        let (small, part) = (out.to_ascii_lowercase(), part.to_ascii_lowercase());
+        let mut from = 0;
+        let mut kept = String::new();
+        for (at, _) in small.match_indices(&part) {
+            kept.push_str(&out[from..at]);
+            kept.push('…');
+            from = at + part.len();
+        }
+        kept.push_str(&out[from..]);
+        out = kept;
+    }
+    out
+}
+
 /// Lines of the form `name = value`. Messages name a line by its number, because it can hold a password.
 fn fields<const N: usize>(text: &str, names: [&str; N]) -> Result<Option<[String; N]>, String> {
     let mut out = [const { String::new() }; N];
@@ -82,7 +101,7 @@ const FIRST_WAIT: SignedDuration = SignedDuration::from_mins(10);
 const LONGEST_WAIT: SignedDuration = SignedDuration::from_hours(6);
 
 /// Keeps count of refused sign-ins. An exchange locks a login after a few of them, and only a person can open it again.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SignIns {
     #[default]
     Fine,
@@ -92,6 +111,14 @@ pub enum SignIns {
         /// `None`: not before somebody has changed the login.
         not_before: Option<Timestamp>,
     },
+}
+
+/// Refused sign-ins, kept so that a new start of the program does not try a wrong login once more. Anybody can read this,
+/// so the time of its file stands for the login, from which nobody can guess a password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusals {
+    pub login_since: Timestamp,
+    pub sign_ins: SignIns,
 }
 
 impl SignIns {
@@ -148,6 +175,14 @@ mod tests {
             sign_ins.refused("busy".into(), false, after(30));
         }
         assert!(sign_ins.may_try(after(30 + 6 * 60)));
+    }
+
+    #[test]
+    fn what_a_server_says_is_told_without_the_login() {
+        let login = ["Desk".to_string(), "p.1".to_string(), String::new()];
+        assert_eq!(without("User DESK (desk) with P.1 is unknown", &login), "User … (…) with … is unknown");
+        assert_eq!(without("Zugriff für ßdesk", &login), "Zugriff für ß…");
+        assert_eq!(without("", &login), "");
     }
 
     #[test]

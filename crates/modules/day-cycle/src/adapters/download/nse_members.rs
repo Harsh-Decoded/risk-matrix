@@ -1,6 +1,7 @@
 //! NSE's site for its members: sign in, fetch, sign out. Only one session at a time is allowed for a login.
 
 use std::path::Path;
+use std::time::Duration;
 
 use aes::Aes256;
 use aes::cipher::{Array, BlockCipherEncrypt, KeyInit};
@@ -15,9 +16,12 @@ use crate::domain::logins::NseLogin;
 
 const SITE: &str = "https://www.connect2nse.com/extranet-api";
 const LONGEST_ANSWER: u64 = 1 << 20;
+/// It can take minutes before the site begins to send a file.
+const ANSWER_WITHIN: Duration = Duration::from_secs(300);
 
 /// Wrong login, login closed, member not entitled, too many tries.
 const WRONG_LOGIN: [i64; 5] = [701, 702, 703, 704, 956];
+const OUT_OF_ORDER: [i64; 2] = [605, 925];
 const NOT_FOUND: [i64; 5] = [709, 712, 713, 714, 715];
 
 pub struct Session<'a> {
@@ -32,7 +36,7 @@ impl<'a> Session<'a> {
             encrypted(&login.password, &login.key).map_err(|why| Fault::Refused { why: why.into(), is_wrong: true })?;
         let body = json!({ "memberCode": login.member, "loginId": login.login, "password": password });
         let url = format!("{SITE}/login/2.0");
-        let request = Request { url: &url, token: None, json: Some(body.to_string()) };
+        let request = Request { url: &url, token: None, json: Some(body.to_string()), answer_within: ANSWER_WITHIN };
         let answer = http::ask(secured, request).await?;
         let status = answer.status();
         let said = said(http::read(answer, LONGEST_ANSWER).await?);
@@ -40,17 +44,14 @@ impl<'a> Session<'a> {
             Some(token) if status == StatusCode::OK && !token.is_empty() => {
                 Ok(Self { secured, login, token: token.to_string() })
             }
-            _ => {
-                let is_wrong = codes(&said).iter().any(|c| WRONG_LOGIN.contains(c));
-                Err(Fault::Refused { why: describe(status, &said), is_wrong })
-            }
+            _ => Err(refusal(status, &said)),
         }
     }
 
     pub async fn fetch(&self, segment: &str, folder: &str, file: &str, to: &Path) -> Result<(), Fault> {
         let [segment, folder, file] = [segment, folder, file].map(in_address);
         let url = format!("{SITE}/common/file/download/2.0?segment={segment}&folderPath={folder}&filename={file}");
-        let request = Request { url: &url, token: Some(&self.token), json: None };
+        let request = Request { url: &url, token: Some(&self.token), json: None, answer_within: ANSWER_WITHIN };
         let answer = http::ask(self.secured, request).await?;
         let status = answer.status();
         let kind = answer.headers().get(hyper::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();
@@ -68,7 +69,8 @@ impl<'a> Session<'a> {
     pub async fn sign_out(self) {
         let body = json!({ "memberCode": self.login.member, "loginId": self.login.login });
         let url = format!("{SITE}/logout/2.0");
-        let request = Request { url: &url, token: Some(&self.token), json: Some(body.to_string()) };
+        let (token, json) = (Some(&self.token[..]), Some(body.to_string()));
+        let request = Request { url: &url, token, json, answer_within: ANSWER_WITHIN };
         if let Err(problem) = http::ask(self.secured, request).await {
             tracing::warn!(event = "download.not_signed_out", %problem, "the session at NSE stays open until it ends");
         }
@@ -87,6 +89,27 @@ fn codes(said: &Value) -> Vec<i64> {
         Some(one) => number(one).into_iter().collect(),
         None => Vec::new(),
     }
+}
+
+/// Why there is no token. A site that is out of order has looked at no login, so it has refused none, and neither has what
+/// stands before the site and answers with a page. A number that nobody knows counts as a refusal, because a few wrong
+/// passwords lock the login.
+fn refusal(status: StatusCode, said: &Value) -> Fault {
+    let codes = codes(said);
+    let is_one_of = |numbers: &[i64]| codes.iter().any(|c| numbers.contains(c));
+    let why = describe(status, said);
+    if is_one_of(&WRONG_LOGIN) {
+        return Fault::Refused { why, is_wrong: true };
+    }
+    if status == StatusCode::OK && said.is_null() {
+        return Fault::Broken("the site sends a page instead of an answer".into());
+    }
+    // the one status that is about the login
+    let is_page = said.is_null() && status != StatusCode::UNAUTHORIZED;
+    if is_page || is_one_of(&OUT_OF_ORDER) || codes.is_empty() && status.is_server_error() {
+        return Fault::Broken(why);
+    }
+    Fault::Refused { why, is_wrong: false }
 }
 
 fn describe(status: StatusCode, said: &Value) -> String {
@@ -197,9 +220,23 @@ mod tests {
         let why = "member code, login or password is wrong (701)".to_string();
         assert_eq!(problem, Fault::Refused { why, is_wrong: true });
 
-        exchanges.publish_as("www.connect2nse.com/extranet-api/login/2.0", 200, "", r#"{"responseCode":[925]}"#);
-        let problem = Session::sign_in(&secured, &read(&nse_login())).await.err().unwrap();
-        assert_eq!(problem, Fault::Refused { why: "the site has a problem (925)".into(), is_wrong: false });
+        // a number that nobody knows can be about the login, and too many tries would lock it
+        let refused = |why: &str| Fault::Refused { why: why.into(), is_wrong: false };
+        for (status, answer, expected) in [
+            (200, r#"{"responseCode":[925]}"#, Fault::Broken("the site has a problem (925)".into())),
+            (503, "", Fault::Broken("the site says 503".into())),
+            (200, "<html>back soon</html>", Fault::Broken("the site sends a page instead of an answer".into())),
+            (200, r#"{"responseCode":[607]}"#, refused("somebody else is signed in with this login (607)")),
+            (200, r#"{"responseCode":[999]}"#, refused("the site says 200 with code 999")),
+            (403, "<html>no programs</html>", Fault::Broken("the site says 403".into())),
+            (429, "", Fault::Broken("the site says 429".into())),
+            (401, "", refused("the site says 401")),
+            (403, r#"{"responseCode":[999]}"#, refused("the site says 403 with code 999")),
+        ] {
+            exchanges.publish_as("www.connect2nse.com/extranet-api/login/2.0", status, "", answer);
+            let problem = Session::sign_in(&secured, &read(&nse_login())).await.err().unwrap();
+            assert_eq!(problem, expected, "{status} {answer}");
+        }
     }
 
     #[test]

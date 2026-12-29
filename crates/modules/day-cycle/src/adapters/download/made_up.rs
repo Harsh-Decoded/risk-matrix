@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use aes::Aes256;
 use aes::cipher::{Array, BlockCipherDecrypt, KeyInit};
@@ -55,6 +56,14 @@ struct Shared {
     heard: Mutex<Vec<String>>,
     /// Files that the file server stops sending in the middle.
     broken: Mutex<Vec<String>>,
+    /// What the file server says to a wrong password instead of the usual. After an empty text it is gone.
+    refusal: Mutex<Option<&'static str>>,
+    /// What the file server says to any user, before a password comes.
+    closed: Mutex<Option<&'static str>>,
+    /// Web servers that take a request and never answer.
+    silent: Mutex<Vec<String>>,
+    /// Web servers that send one byte after the other.
+    slow: Mutex<Vec<String>>,
 }
 
 pub struct Exchanges {
@@ -150,14 +159,44 @@ impl Exchanges {
         self.shared.shelf.lock().unwrap().insert(address.into(), (status, kind, content.into()));
     }
 
+    /// What lies under a web address.
+    pub fn published(&self, address: &str) -> Vec<u8> {
+        self.shared.shelf.lock().unwrap()[address].2.clone()
+    }
+
     /// The file server stops in the middle of this file.
     pub fn breaks_off(&self, path: &str) {
         self.shared.broken.lock().unwrap().push(path.into());
     }
 
+    /// What the file server says to a wrong password from now on. After an empty text it is gone.
+    pub fn refuses_with(&self, refusal: &'static str) {
+        *self.shared.refusal.lock().unwrap() = Some(refusal);
+    }
+
+    /// What the file server says to any user from now on, before a password comes.
+    pub fn is_closed_with(&self, words: Option<&'static str>) {
+        *self.shared.closed.lock().unwrap() = words;
+    }
+
+    /// This web server takes a request and never answers.
+    pub fn never_answers(&self, host: &str) {
+        self.shared.silent.lock().unwrap().push(host.into());
+    }
+
+    /// This web server sends ten bytes in a second.
+    pub fn is_slow(&self, host: &str) {
+        self.shared.slow.lock().unwrap().push(host.into());
+    }
+
     /// What was asked for since the last look.
     pub fn heard(&self) -> Vec<String> {
         std::mem::take(&mut *self.shared.heard.lock().unwrap())
+    }
+
+    /// The certificate that everything of these servers leads to, as a file.
+    pub fn root(&self) -> String {
+        format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n", STANDARD.encode(&self.root))
     }
 
     /// Connections of a program that believes the root of these servers.
@@ -247,6 +286,10 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, shared: &Shared) {
     let address = format!("{host}{path}");
     shared.heard.lock().unwrap().push(address.clone());
 
+    if shared.silent.lock().unwrap().contains(&host) {
+        std::future::pending::<()>().await;
+    }
+
     let json = |text: &str| (200, "application/json", text.as_bytes().to_vec());
     let found = shared.shelf.lock().unwrap().get(&address).cloned();
     let is_sign_in = path.starts_with("/extranet-api/login");
@@ -271,6 +314,14 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, shared: &Shared) {
     // a header over two lines, as NSE's site for members sends one
     head += "Content-Security-Policy: default-src 'self';\r\n\tobject-src 'self'\r\nConnection: close\r\n\r\n";
     let _ = stream.write_all(head.as_bytes()).await;
+    if shared.slow.lock().unwrap().contains(&host) {
+        for byte in &content {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if stream.write_all(&[*byte]).await.is_err() || stream.flush().await.is_err() {
+                return;
+            }
+        }
+    }
     let _ = stream.write_all(&content).await;
     let _ = stream.shutdown().await;
 }
@@ -293,9 +344,12 @@ async fn serve_files(stream: impl AsyncRead + AsyncWrite + Unpin, tls: &TlsAccep
             shared.heard.lock().unwrap().push(line.trim_end().to_string());
         }
         say = match command {
-            "USER" => "331 password please".into(),
+            "USER" => shared.closed.lock().unwrap().unwrap_or("331 password please").into(),
             "PASS" if value == password() => "230 signed in".into(),
-            "PASS" => "530 Login incorrect.".into(),
+            "PASS" => match *shared.refusal.lock().unwrap() {
+                Some("") => return,
+                refusal => refusal.unwrap_or("530 Login incorrect.").into(),
+            },
             "PBSZ" | "PROT" | "TYPE" => "200 ok".into(),
             "EPSV" => {
                 let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
