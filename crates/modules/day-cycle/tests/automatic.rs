@@ -117,6 +117,12 @@ async fn gains(db: &mut PgConnection, day: Date, client: &str, segment: Segment)
     (mine.result.gains.day, mine.result.gains.month)
 }
 
+/// The days that were loaded, each as often as it was, the first load first.
+async fn loads(db: &mut PgConnection) -> Vec<Date> {
+    let runs = runs(db, 1000).await.unwrap();
+    runs.into_iter().rev().filter(|r| r.job == Job::Load).filter_map(|r| r.day).collect()
+}
+
 const SHARE: &str = "C1,ACME,EQ,,,,10,1000,,\n";
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -232,14 +238,15 @@ async fn r3_a_run_that_finds_nothing_new_leaves_no_entry(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
-async fn r4_after_a_stop_a_day_that_was_never_loaded_stays_away_and_the_others_get_their_corrections(pool: PgPool) {
+async fn r4_after_a_stop_the_days_that_were_missed_are_loaded_before_today_when_their_files_are_there(pool: PgPool) {
     let mut desk = Desk::new(pool);
     desk.publish(THURSDAY, date(2026, 12, 23), dec!(100), Some(dec!(25000)));
     desk.open(THURSDAY, SHARE);
     desk.at(THURSDAY, 7, 30).await;
     let mut db = desk.db().await;
 
-    // the program stood still from Thursday noon to Tuesday, and files came in between
+    // the program stood still from Thursday noon to Tuesday, or the database came back as it was then, and there are files
+    // of the days between
     desk.open(THURSDAY, "C1,ACME,EQ,,,,20,1960,,\n");
     desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
     desk.open(MONDAY, SHARE);
@@ -248,12 +255,59 @@ async fn r4_after_a_stop_a_day_that_was_never_loaded_stays_away_and_the_others_g
     desk.automatic = Automatic::new(Desk::folders(&desk.files));
     let checks = desk.at(TUESDAY, 7, 30).await;
     assert!(is_complete(&checks), "{checks:?}");
-    let days: Vec<_> = runs(&mut db, 1000).await.unwrap().into_iter().map(|r| (r.job, r.day)).collect();
-    let load = |day| (Job::Load, Some(day));
-    assert_eq!(days, [load(THURSDAY), load(TUESDAY), load(THURSDAY)]);
-    assert!(standing(&mut db, MONDAY).await.unwrap().is_none(), "nobody needs Monday any more");
+    assert_eq!(loads(&mut db).await, [THURSDAY, THURSDAY, MONDAY, TUESDAY], "a day cannot be loaded after a later one");
     let opened = positions::read_opening(&mut db, THURSDAY).await.unwrap().unwrap();
     assert_eq!(opened.lines[0].quantity, 20);
+    assert_eq!(gains(&mut db, MONDAY, "C1", NseCash).await, (dec!(10), dec!(20)), "Monday is closed too");
+    let entries = runs(&mut db, 1000).await.unwrap().len();
+    desk.at(TUESDAY, 7, 40).await;
+    assert_eq!(runs(&mut db, 1000).await.unwrap().len(), entries);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_today_waits_for_nothing_when_a_missed_day_has_no_files_or_cannot_be_loaded(pool: PgPool) {
+    let mut desk = Desk::new(pool);
+    desk.publish(THURSDAY, date(2026, 12, 23), dec!(100), Some(dec!(25000)));
+    desk.open(THURSDAY, SHARE);
+    desk.at(THURSDAY, 7, 30).await;
+    let mut db = desk.db().await;
+
+    desk.publish(TUESDAY, MONDAY, dec!(102), Some(dec!(25020)));
+    desk.open(TUESDAY, SHARE);
+    // where nothing can be looked for
+    std::fs::write(desk.files.0.join(FRIDAY.to_string()), "").unwrap();
+    desk.automatic = Automatic::new(Desk::folders(&desk.files));
+    let checks = desk.at(TUESDAY, 7, 30).await;
+    assert!(is_complete(&checks), "{checks:?}");
+    assert_eq!(state(&checks, "Files of the days"), State::Failed);
+    assert_eq!(loads(&mut db).await, [THURSDAY, TUESDAY]);
+
+    std::fs::remove_file(desk.files.0.join(FRIDAY.to_string())).unwrap();
+    // too late: contracts are kept from day to day
+    desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
+    let checks = desk.at(TUESDAY, 8, 0).await;
+    assert!(is_complete(&checks), "{checks:?}");
+    assert!(standing(&mut db, MONDAY).await.unwrap().is_none());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_after_a_start_today_waits_while_somebody_copies_files_of_the_days_before(pool: PgPool) {
+    let mut desk = Desk::new(pool);
+    desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
+    desk.at(MONDAY, 7, 30).await;
+    let mut db = desk.db().await;
+    desk.publish(TUESDAY, MONDAY, dec!(102), Some(dec!(25020)));
+    desk.publish(WEDNESDAY, TUESDAY, dec!(103), Some(dec!(25030)));
+    desk.automatic = Automatic::new(Desk::folders(&desk.files));
+    for second in [0, 8, 16] {
+        desk.open(TUESDAY, &format!("C{second},ACME,EQ,,,,10,1000,,\n"));
+        desk.step(WEDNESDAY, 7, 0, second).await;
+    }
+    assert_eq!(loads(&mut db).await, [MONDAY]);
+    desk.step(WEDNESDAY, 7, 0, 26).await;
+    assert_eq!(loads(&mut db).await, [MONDAY, TUESDAY, WEDNESDAY]);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
