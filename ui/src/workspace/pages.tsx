@@ -25,6 +25,7 @@ import {
   ShieldAlertIcon,
   SlidersHorizontalIcon,
   SplitIcon,
+  TrendingDownIcon,
   UserCogIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -133,6 +134,15 @@ export const PAGES: readonly Page[] = [
     rights: ['positions.read.own'],
     keywords: 'span exposure peak delivery shortfall funds concentration netting cross margin file sample steps',
     component: lazy(() => import('@/pages/margins/MarginsPage').then((m) => ({ default: m.MarginsPage }))),
+  },
+  {
+    path: '/scenarios',
+    label: 'Scenario analysis',
+    group: 'risk',
+    icon: TrendingDownIcon,
+    rights: ['positions.read.own'],
+    keywords: 'stress test shock what if crash worst case move volatility',
+    component: lazy(() => import('@/pages/scenarios/ScenariosPage').then((m) => ({ default: m.ScenariosPage }))),
   },
   {
     path: '/bans',

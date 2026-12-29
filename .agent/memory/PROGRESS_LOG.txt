@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.14
+DONE: Scenario analysis: core calculates what each held contract would gain in the desk's scenarios, and the page adds it up by
+  client and underlying with the worst case. Tried in a browser with the keyboard, as an administrator and as a trader, with
+  made-up figures.
+IN PROGRESS: nothing half done.
+NEXT STEP: a page for the history of the clients (P-7.7).
+BLOCKERS / WAITING ON: recorded exchange lines (Q-20) for a look at real volatilities.
+DECISIONS MADE: 0082.
+NOTES: A figure that belongs to a client and an underlying and adds up needs entity and entityPart in the grid. With unitOf it
+  is counted once for each row.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.13
 DONE: Day history shows the results of every client for any closed days and the positions at the end of each. Company actions
   shows NSE's list as it was understood, and the contracts that changed. Tried in a browser with the keyboard, as an

@@ -53,6 +53,9 @@ K-60 | HTTPS uses the library ring, which has no key exchange that is safe again
 K-62 | A trader does not see an alert about a broker account whose clients count as one, nor one about a trade between two
       clients, because both tell about clients of others | the trader may add to a position that the account is not allowed to
       add to | the desk sees the alert and calls | owner decides whether the trader sees them without the other client
+K-80 | No limit and no alert looks at the worst case of a scenario, and options without a known volatility are in no scenario |
+      a client whose positions lose a lot in a fall has no alert before it comes | look at the page Scenario analysis, which
+      counts what it does not know | owner decides whether a limit on it is wanted
 K-70 | No real expiry day was seen yet: delivery of shares, options of MCX and currency are tried with made-up files only | a
       rule of the broker can differ, which compare-opening would show | compare the first real expiry line by line | agent
 K-71 | A position whose final price or price of the day before is missing has no result, so its gain is not in our own count |
