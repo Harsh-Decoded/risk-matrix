@@ -83,6 +83,26 @@ async fn r8_a_segment_is_closed_as_soon_as_its_prices_are_there_and_does_not_wai
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r9_a_closed_day_that_is_lost_comes_out_the_same_again(pool: PgPool) {
+    let files = monday(&pool).await;
+    files.whole_day(TUESDAY, MONDAY);
+    closes(&files, dec!(102));
+    load(&pool, &files, TUESDAY).await;
+    let mut db = pool.acquire().await.unwrap();
+    let mut closed = Vec::new();
+    for _ in 0..2 {
+        close(&pool, TUESDAY).await;
+        let lines = closed_positions(&mut db, MONDAY, None).await.unwrap();
+        let clients = client_days(&mut db, (MONDAY, MONDAY), None).await.unwrap();
+        assert_eq!((lines.len(), clients.len()), (2, 2));
+        closed.push(format!("{lines:?} {clients:?}"));
+        sqlx::query("DELETE FROM positions.closing").execute(&mut *db).await.unwrap();
+    }
+    assert_eq!(closed[0], closed[1]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn r12_a_day_is_closed_again_only_when_something_of_it_has_changed(pool: PgPool) {
     let files = monday(&pool).await;
     files.whole_day(TUESDAY, MONDAY);

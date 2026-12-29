@@ -34,6 +34,7 @@ reference = { path = "crates/modules/reference" }
 margin = { path = "crates/modules/margin" }
 limits = { path = "crates/modules/limits" }
 day-cycle = { path = "crates/modules/day-cycle" }
+reports = { path = "crates/modules/reports" }
 access = { path = "crates/modules/access" }
 
 aes = { version = "0.9.4", default-features = false }

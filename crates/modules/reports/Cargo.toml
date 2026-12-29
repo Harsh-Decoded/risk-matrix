@@ -1,0 +1,19 @@
+[package]
+name = "reports"
+description = "Reports module: what the days brought, put together from what the other modules keep"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kernel.workspace = true
+margin.workspace = true
+positions.workspace = true
+reference.workspace = true
+jiff.workspace = true
+rust_decimal.workspace = true
+sqlx.workspace = true

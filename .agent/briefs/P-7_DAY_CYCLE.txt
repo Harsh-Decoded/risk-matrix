@@ -81,6 +81,14 @@ R32 The status page warns when the newest copy is older than 26 hours, when the 
     on the same machine as the database.
 R33 The certificate of the pages has a warning from 30 days before its end.
 
+RULES: REPORTS (added with P-7.7, decision 0075)
+R34 The history has a line for each client and trading day: the result, the sums since the start of the month and of the
+    financial year, the highest margin and the funds, in all segments together.
+R35 A sum with a day in it that is not closed, or of which something is missing, is marked.
+R36 A day is short by what the funds did not cover of the highest margin at the day's moments. When the margin or the funds
+    are not known, neither is this. A moment that was missed leaves the day open unless another one was short already.
+R37 Short days are counted in a row, also over the end of a month, and in the month.
+
 WHEN SOMETHING GOES WRONG
 E1  The database is down: the run ends, is tried again, and leaves no half day behind.
 E2  A file is refused: what was loaded before it stays in use, and the status page names the file and the reason.

@@ -46,6 +46,7 @@ NO. | DATE | TITLE | STATUS
 0072 | 2026-12-29 | What becomes of contracts that end, and how the broker's opening file is compared | accepted
 0073 | 2026-12-29 | How bonus, split, rights and dividends change prices, contracts and positions | accepted
 0074 | 2026-12-29 | How the files of the exchanges are fetched | accepted
+0075 | 2026-12-29 | What the reports are | accepted
 0080 | 2026-12-29 | Long messages with live figures go to the browser packed | accepted
 
 Numbers 0013 to 0019 are not used. Phases 2, 3 and 4 were built at the same time: 0020 to 0029 belong to prices, 0030 to

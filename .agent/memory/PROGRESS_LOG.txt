@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.7
+DONE: The module reports with the history of the clients (app history): results with the sums of the month and of the financial
+  year, highest margin, funds, short days. Measured with 1000 clients in three segments: 3 seconds for 40 days, 8 for a year,
+  under half a second for one client over a year.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-7.8, five trading days on the server.
+BLOCKERS / WAITING ON: the server, the logins of the desk, and real files (Q-1, Q-20, Q-30).
+DECISIONS MADE: 0075.
+NOTES: For a page: reports::history(db, (first, last), clients), which takes the codes that a trader may see. web may use the
+  module already.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.6
 DONE: Intake fetches the files of the exchanges from their websites, NSE's site for members and MCX's file server, with the
   certificate of the other side checked every time. They go into files/downloads, and the load reads both folders. NSE's

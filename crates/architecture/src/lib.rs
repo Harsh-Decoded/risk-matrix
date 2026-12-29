@@ -54,6 +54,7 @@ pub const FRAME: [(&str, Option<&[&str]>); 6] = [
             "margin",
             "positions",
             "reference",
+            "reports",
             "trades",
         ]),
     ),
