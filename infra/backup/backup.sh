@@ -90,10 +90,15 @@ follow() {
     receiver=$!
 }
 
+# The newest copy in the series that goes on. The older series do not count here, so one that cannot be read holds nothing up.
+newest_copy() {
+    local current
+    current=$(series | tail -1)
+    [ -z "$current" ] || copies_of "$current" | tail -1
+}
+
 is_copy_due() {
-    local all newest due
-    all=$(copies 2>/dev/null) || return 1
-    newest=$(grep "^$(series | tail -1)/" <<< "$all" | tail -1)
+    local newest=$1 due
     [ -n "$newest" ] || return 0
     due=$(date -d "today $HOUR" +%s)
     [ "$(date +%s)" -ge "$due" ] || due=$((due - 86400))
@@ -268,9 +273,8 @@ read_restored() {
 }
 
 test_restore() {
-    local started newest result=0
+    local newest=$1 started result=0
     started=$(date -Iseconds)
-    newest=$(copies | tail -1)
     recovered=""
     rm -rf -- /var/lib/postgresql/test
     entry=$(ask -c "SELECT max(id) FROM day_cycle.run" 2> "$said")
@@ -310,8 +314,14 @@ look_after() {
     fi
     # while the database is away, this fails and is tried again at once
     follow || return 0
-    if is_copy_due; then copy || return 1; fi
-    newest=$(copies 2>/dev/null | tail -1)
+    if ! newest=$(newest_copy 2> "$said"); then
+        failed backup "$(date -Iseconds)" backup.failed "the folder of the copies cannot be read"
+        return 1
+    fi
+    if is_copy_due "$newest"; then
+        copy || return 1
+        newest=$(newest_copy 2>/dev/null)
+    fi
     if [ "$settled" != "$newest" ]; then
         if ! quietly put_in_order; then
             failed backup "$(date -Iseconds)" backup.failed "the folder of the copies is not in order"
@@ -322,7 +332,7 @@ look_after() {
     fi
     # a test that failed is repeated with the next copy, or when somebody restarts this
     if [ "$tried" != "$newest" ]; then
-        if is_test_due; then test_restore; fi
+        if is_test_due; then test_restore "$newest"; fi
         tried=$newest
     fi
     return $problem

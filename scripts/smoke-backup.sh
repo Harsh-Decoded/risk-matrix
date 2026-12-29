@@ -42,7 +42,7 @@ finish() {
     chmod 1777 "$work/backups"
     docker rm -f smoke-backup-starting >/dev/null 2>&1 || true
     compose --profile restore down -v --timeout 20 >/dev/null 2>&1 || true
-    in_backups 'find . -mindepth 1 -delete' || true
+    in_backups 'chmod -Rf u+rwX ./*; find . -mindepth 1 -delete' || true
     rm -r -- "${work:?}"
     exit "$code"
 }
@@ -151,11 +151,20 @@ docker volume rm smoke-backup_restore-test >/dev/null
 start backup
 expect "t|t" "$(newest restore_test "lines were read")"
 
+step "r30 a folder that cannot be read holds up no copy, and has a fault with its name"
+compose stop backup >/dev/null 2>&1
+in_backups 'cd 20*; mv $(ls -d 20* | tail -1) 2026-01-11_020000; mkdir -m 0 ../2025-12-01_020000'
+start backup
+expect 5 "$(runs backup)"
+expect "f|t" "$(newest backup "2025-12-01_020000%Permission denied")"
+in_backups 'rmdir 2025-12-01_020000'
+expect "t|t" "$(newest backup "7 copies are kept")"
+
 step "changes that nobody copied begin a new series with a full copy"
 compose stop backup >/dev/null 2>&1
 sql "SELECT pg_drop_replication_slot('backup')" >/dev/null
 start backup
-expect 5 "$(runs backup)"
+expect 7 "$(runs backup)"
 [ "$(in_backups 'ls -d 20* | wc -l')" -eq 2 ] || { echo "no second series"; exit 1; }
 
 step "changes that cannot be added to those in the folder begin a new series too"
@@ -163,7 +172,7 @@ step "changes that cannot be added to those in the folder begin a new series too
 compose stop backup >/dev/null 2>&1
 in_backups 'mkdir away; mv 20* away'
 start backup
-expect 6 "$(runs backup)"
+expect 8 "$(runs backup)"
 sql "SELECT pg_switch_wal()" >/dev/null
 sql "CREATE TABLE public.x (n int); SELECT pg_switch_wal()" >/dev/null
 sql "DROP TABLE public.x; SELECT pg_switch_wal()" >/dev/null
@@ -172,14 +181,14 @@ compose stop backup >/dev/null 2>&1
 in_backups 'rm -r 20*; mv away/* .; rmdir away'
 sql "CHECKPOINT"
 start backup
-expect 7 "$(runs backup)"
+expect 9 "$(runs backup)"
 expect t "$FOLLOWS"
 [ "$(in_backups 'ls -d 20* | wc -l')" -eq 3 ] || { echo "no third series"; exit 1; }
 # the same with the copies of another database, and a slot in this one
 compose stop backup >/dev/null 2>&1
 in_backups 'cd $(ls -d 20* | tail -1); sed -i "s/\(System-Identifier\": \)[0-9]*/\15/" 20*/backup_manifest'
 start backup
-expect 8 "$(runs backup)"
+expect 10 "$(runs backup)"
 [ "$(in_backups 'ls -d 20* | wc -l')" -eq 4 ] || { echo "the copies of two databases are in one series"; exit 1; }
 in_backups 'rm -r $(ls -d 20* | tail -2 | head -1)'
 

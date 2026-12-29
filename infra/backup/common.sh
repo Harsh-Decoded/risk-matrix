@@ -32,14 +32,15 @@ name_now() { date +%Y-%m-%d_%H%M%S; }
 time_of() { local n=${1##*/}; echo "${n:0:10} ${n:11:2}:${n:13:2}:${n:15:2}"; }
 
 series() { find /backups -mindepth 1 -maxdepth 1 -type d -name "$NAMED_AFTER_A_TIME" -printf '%P\n' 2>/dev/null | sort; }
-# The finished copies as SERIES/COPY, the oldest first. Fails when one of the folders cannot be read, because a copy that is
-# only not seen must not count as gone.
+# The finished copies of one series as SERIES/COPY, the oldest first.
+copies_of() {
+    find "/backups/$1" -mindepth 1 -maxdepth 1 -type d -name "$NAMED_AFTER_A_TIME" -printf "$1/%P\n" | sort
+}
+# All of them. Fails when one of the folders cannot be read, because a copy that is only not seen must not count as gone.
 copies() {
     local all one
     all=$(series) || return 1
-    for one in $all; do
-        find "/backups/$one" -mindepth 1 -maxdepth 1 -type d -name "$NAMED_AFTER_A_TIME" -printf "$one/%P\n" || return 1
-    done | sort
+    for one in $all; do copies_of "$one" || return 1; done
 }
 
 # The number that a database has from its first start on, for one series. A restored database keeps it, a new one has another.
