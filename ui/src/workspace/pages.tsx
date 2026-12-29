@@ -4,6 +4,7 @@ import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 import {
   ActivityIcon,
   ArrowLeftRightIcon,
+  BanIcon,
   BriefcaseIcon,
   CalendarDaysIcon,
   ContactRoundIcon,
@@ -16,6 +17,7 @@ import {
   Settings2Icon,
   ShieldAlertIcon,
   SlidersHorizontalIcon,
+  SplitIcon,
   UserCogIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -86,8 +88,26 @@ export const PAGES: readonly Page[] = [
     group: 'risk',
     icon: SlidersHorizontalIcon,
     rights: ['positions.read.all'],
-    keywords: 'limits funds ad hoc loss exposure margin used',
+    keywords: 'limits funds ad hoc loss exposure margin used rules warnings',
     component: lazy(() => import('@/pages/risk/RiskControlPage').then((m) => ({ default: m.RiskControlPage }))),
+  },
+  {
+    path: '/bans',
+    label: 'Ban period',
+    group: 'risk',
+    icon: BanIcon,
+    rights: ['positions.read.own'],
+    keywords: 'banned stocks penalty violation market-wide position limit open interest near',
+    component: lazy(() => import('@/pages/bans/BansPage').then((m) => ({ default: m.BansPage }))),
+  },
+  {
+    path: '/index-options',
+    label: 'Index options',
+    group: 'risk',
+    icon: SplitIcon,
+    rights: ['positions.read.own'],
+    keywords: 'position limits net gross long short crore delta end of the day',
+    component: lazy(() => import('@/pages/index-options/IndexOptionsPage').then((m) => ({ default: m.IndexOptionsPage }))),
   },
   {
     path: '/contracts',

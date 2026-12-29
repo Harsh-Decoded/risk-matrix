@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
-import { StatusBadge } from '@/components/app/badges'
+import { SeverityBadge } from '@/components/app/badges'
 import { ErrorState } from '@/components/app/states'
 import { FilterTile, FilterTiles, ToolbarChoice, ToolbarChoiceItem } from '@/components/app/toolbar'
 import { DataGrid } from '@/grid/DataGrid'
@@ -20,7 +20,7 @@ import { PageToolbar } from '@/workspace/PageToolbar'
 import { AcknowledgeDialog } from './AcknowledgeDialog'
 import { AlertSheet } from './AlertSheet'
 import { useDayAlerts } from './data'
-import { inAlerts, inClients, isIn, kindsOf, SEVERITY, unseenOf, VIEWS, type Kind, type View } from './rules'
+import { inAlerts, inClients, isIn, kindsOf, unseenOf, VIEWS, type Kind, type View } from './rules'
 import { alertsLook, alertsSchema } from './schema'
 
 const NONE: DayAlert[] = []
@@ -137,7 +137,7 @@ function KindTiles({ kinds, picked, onPick }: { kinds: readonly Kind[]; picked: 
         <FilterTile key={name} value={name}>
           <span className="flex items-center gap-2">
             {name}
-            <StatusBadge tone={SEVERITY[severity].tone}>{SEVERITY[severity].name}</StatusBadge>
+            <SeverityBadge severity={severity} />
           </span>
           <span className="font-mono text-base">{fmtInt(count)}</span>
           <span className="text-muted-foreground">{inClients(clients)}</span>

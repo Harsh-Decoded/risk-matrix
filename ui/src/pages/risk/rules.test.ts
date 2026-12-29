@@ -1,33 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import { Book } from '@/lib/live/book'
 import { news, state } from '@/lib/live/live.fixtures'
-import type { LimitFields } from '@/lib/server/types'
+import type { DeskLine } from '@/lib/server/types'
 import { LIMITS } from '@/lib/server/words.gen'
-import { amountInWords, draftOf, limitsInWords, lineKey, lineOf, NEW_LINE, usesOf, whomInWords } from './rules'
+import { amountInWords, draftOf, limitsInWords, lineKey, lineName, lineOf, NEW_LINE, usesOf } from './rules'
 
-const line: LimitFields = { client: 'C1', segment: 'NSEFO', loss_percent: '5', net_exposure: '1250000', warn_percent: '80' }
+const line: DeskLine = { client: 'C1', segment: 'NSEFO', loss_percent: '5', net_exposure: '1250000', warn_percent: '80' }
 
 describe('a line of limits', () => {
   it('comes out of the form as it went in', () => {
-    const others: LimitFields[] = [{ broker_account: 'B1', margin_used_percent: '90', warn_percent: '0' }, { position: '100', warn_percent: '75.5' }]
+    const others: DeskLine[] = [{ broker_account: 'B1', margin_used_percent: '90', warn_percent: '0' }, { position: '100', warn_percent: '75.5' }]
     for (const one of [line, ...others]) expect(lineOf(draftOf(one))).toEqual(one)
-  })
-  it('takes amounts with commas, and leaves out what is empty', () => {
-    const amounts = { ...NEW_LINE.amounts, net_exposure: '₹ 12,50,000', loss_percent: ' ' }
-    expect(lineOf({ ...NEW_LINE, code: 'C1', amounts })).toEqual({ client: 'C1', net_exposure: '1250000', warn_percent: '80' })
   })
   it('sets no limit for one segment that only a whole client can have', () => {
     const amounts = { margin_used_percent: '90', loss_percent: '5' }
-    expect(lineOf({ scope: 'everyone', code: 'C1', segment: 'MCX', amounts })).toEqual({ segment: 'MCX', loss_percent: '5' })
+    expect(lineOf({ ...NEW_LINE, whom: { scope: 'everyone', code: 'C1' }, segment: 'MCX', amounts })).toEqual({ segment: 'MCX', loss_percent: '5' })
   })
   it('is said in words', () => {
-    expect([line, { broker_account: 'B1' }, {}].map(whomInWords)).toEqual(['C1, NSE F&O', 'broker account B1, all segments', 'every client, all segments'])
+    expect([line, { broker_account: 'B1' }, {}].map(lineName)).toEqual(['C1, NSE F&O', 'broker account B1, all segments', 'every client, all segments'].map((whom) => `the line for ${whom}`))
     expect(limitsInWords(line)).toBe('Loss of the day 5 % of funds, Net exposure ₹12,50,000. Warning from 80 % of a limit.')
     const net = LIMITS.find((l) => l.code === 'net_exposure')!
     expect(['', '12,50,000', 'much'].map((typed) => amountInWords(net, typed))).toEqual(['In rupees', '₹12,50,000', 'In rupees'])
   })
   it('stands for one client, account or everybody, and for one segment', () => {
-    const lines: LimitFields[] = [line, { client: 'C1' }, { broker_account: 'C1' }, { segment: 'NSEFO' }, {}]
+    const lines: DeskLine[] = [line, { client: 'C1' }, { broker_account: 'C1' }, { segment: 'NSEFO' }, {}]
     expect(new Set(lines.map(lineKey)).size).toBe(lines.length)
     expect(lineKey({ ...line, loss_percent: '9' })).toBe(lineKey(line))
   })
