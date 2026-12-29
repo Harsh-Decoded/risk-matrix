@@ -8,6 +8,15 @@ BLOCKERS / WAITING ON: Q-30 and Q-40 for a real day.
 DECISIONS MADE: 0054.
 NOTES: limits needs nothing from the owner but the files.
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.6
+DONE: The page Trades with the state of the order systems, and the two requests behind it. Tried in a browser with the
+  keyboard and 30 000 made-up trades.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-6.7, the pages for clients, contracts, the calendar and the load of the day.
+BLOCKERS / WAITING ON: nothing.
+DECISIONS MADE: 0063.
+NOTES: Whose a trade is has one home, Owners in the reference module; positions and web both use it.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.5
 DONE: The pages Alerts and Risk control with limits, their use and ad hoc funds, and the requests behind them. A change names
   what the person saw, and the second of two people is told what is there now. Tried in a browser with the keyboard, also

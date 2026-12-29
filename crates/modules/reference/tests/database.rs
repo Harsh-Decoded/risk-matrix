@@ -362,9 +362,13 @@ async fn contracts_have_a_name_after_they_have_left_the_file_too(pool: PgPool) {
     let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM reference.contract").fetch_all(&pool).await.unwrap();
     let mut db = pool.acquire().await.unwrap();
     let names = contract_names(&mut db, &ids).await.unwrap();
-    let mut texts: Vec<_> = names.values().map(|n| (n.segment, &*n.underlying, &*n.contract)).collect();
+    let mut texts: Vec<_> = names.values().map(|n| (n.segment, &*n.underlying, n.identity.to_string())).collect();
     texts.sort_unstable();
-    assert_eq!(texts, [(NseFo, "NIFTY", "NIFTY 05 Jan 2027 26000 call"), (NseFo, "NIFTY", "NIFTY 29 Dec 2026 future")]);
+    let expected = ["NIFTY 05 Jan 2027 26000 call", "NIFTY 29 Dec 2026 future"];
+    assert_eq!(texts, expected.map(|contract| (NseFo, "NIFTY", contract.to_string())));
+    let ones: Vec<Decimal> = multipliers(&mut db, &ids, MONDAY).await.unwrap().into_values().collect();
+    assert_eq!(ones, [Decimal::ONE; 2]);
+    assert_eq!(multipliers(&mut db, &ids, date(2026, 12, 1)).await.unwrap(), HashMap::new(), "not known on that day");
     assert_eq!(contract_names(&mut db, &[-1]).await.unwrap(), HashMap::new());
     assert_eq!(newest_day(&mut db, MONDAY).await.unwrap(), Some(MONDAY));
     assert_eq!(newest_day(&mut db, date(2026, 12, 27)).await.unwrap(), Some(THURSDAY), "a later day is not here yet");

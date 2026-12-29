@@ -11,10 +11,12 @@ import type {
   ClientNames,
   ClientsOfUser,
   DayAlerts,
+  DayTrades,
   Health,
   Layouts,
   Limits,
   LiveMessages,
+  OrderSystems,
   Preferences,
   ProblemBody,
   RoleLines,
@@ -213,6 +215,95 @@ export const acknowledged = {
   "acknowledged": 2,
   "already": 1
 } satisfies Acknowledged
+
+export const dayTrades = {
+  "day": "2026-12-29",
+  "list": "a1",
+  "is_start": true,
+  "last": 9,
+  "has_more": false,
+  "contracts": [
+    {
+      "id": 1,
+      "segment": "NSEFO",
+      "underlying": "INDEX",
+      "contract": "INDEX 29 Dec 2026 future",
+      "kind": "Future",
+      "expiry": "2026-12-29",
+      "rupees_per_point": "1"
+    }
+  ],
+  "trades": [
+    {
+      "id": 5,
+      "at": "1970-01-01T00:00:00Z",
+      "source": "One",
+      "client": null,
+      "trade_id": "T1",
+      "contract": 1,
+      "side": "Buy",
+      "quantity": 65,
+      "price": "100.5",
+      "number": "71"
+    }
+  ],
+  "gone": [
+    4
+  ]
+} satisfies DayTrades
+
+export const orderSystems = {
+  "day": "2026-12-29",
+  "sources": [
+    {
+      "name": "One",
+      "segment": "NSEFO",
+      "problem": "Text",
+      "file": "one.txt",
+      "lines": 5,
+      "read_at": "1970-01-01T00:00:00Z",
+      "trades": 1,
+      "repeats": 1,
+      "without_time": 1,
+      "last_trade_at": "1970-01-01T00:00:00Z",
+      "waiting": 1,
+      "left_out": 1
+    }
+  ],
+  "left_out": [
+    {
+      "source": "One",
+      "file": "one.txt",
+      "line": 4,
+      "reason": "Text",
+      "is_waiting": true,
+      "text": "Text"
+    }
+  ],
+  "different": [
+    {
+      "contract": "INDEX 29 Dec 2026 future",
+      "number": "71",
+      "source": "One",
+      "trade_id": "T1",
+      "quantity": 65,
+      "price": "100.5",
+      "other_source": "Two",
+      "other_line": 7,
+      "other_trade_id": "T2",
+      "other_quantity": 60,
+      "other_price": "100.5"
+    }
+  ],
+  "opening": [
+    {
+      "line": 3,
+      "client": "C001",
+      "contract": "OLD",
+      "reason": "Text"
+    }
+  ]
+} satisfies OrderSystems
 
 export const auditEntries = {
   "entries": [

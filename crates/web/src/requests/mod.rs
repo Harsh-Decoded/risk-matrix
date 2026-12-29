@@ -10,8 +10,10 @@ mod export;
 mod funds;
 mod health;
 mod limits;
+mod order_systems;
 mod saved;
 mod session;
+mod trades;
 mod users;
 
 use std::sync::Arc;
@@ -79,6 +81,8 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .put("/api/limits", SET_LIMITS, limits::change)
         .get("/api/funds", SEE_LIMITS, funds::list)
         .put("/api/funds", SET_LIMITS, funds::change)
+        .get("/api/trades", One(&[Right::SeeOwnPositions]), trades::list)
+        .get("/api/order-systems", One(&[Right::SeeAllClients]), order_systems::state)
         .get("/api/audit", One(&[Right::SeeAudit]), audit::entries)
         .get("/api/audit/choices", One(&[Right::SeeAudit]), audit::choices)
         .get("/api/preferences", SignedIn, saved::preferences)

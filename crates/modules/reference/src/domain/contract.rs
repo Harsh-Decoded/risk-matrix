@@ -3,6 +3,7 @@
 use std::fmt;
 
 use jiff::civil::Date;
+use kernel::Segment;
 use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -89,6 +90,19 @@ impl fmt::Display for Identity {
                 write!(f, "{symbol} {} {} {side}", day(expiry), strike.normalize())
             }
         }
+    }
+}
+
+pub const RUPEE: &str = "INR";
+
+/// The currency of a contract's prices. Everything is in rupees but a few pairs: `EURUSD` is quoted in `USD`.
+pub fn quoted_in(segment: Segment, symbol: &str) -> &str {
+    let is_pair =
+        segment == Segment::NseCurrency && symbol.len() == 6 && symbol.bytes().all(|b| b.is_ascii_uppercase());
+    match if is_pair { &symbol[3..] } else { RUPEE } {
+        currency @ ("USD" | "EUR" | "GBP" | "JPY") => currency,
+        // the exchange lists interest rate futures beside the pairs, and those are in rupees
+        _ => RUPEE,
     }
 }
 

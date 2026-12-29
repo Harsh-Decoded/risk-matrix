@@ -1,0 +1,26 @@
+DECISION 0063: Trades and order systems on the pages
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The page Trades shows every trade that counts today. A trader sees those of the own clients.
+2. The page asks for news every two seconds. It gets the whole list once and then only what changed.
+3. The part Order systems is for those who see all clients, because a line that is no trade can be anybody's. It shows how
+   far each file is read, the lines left out with their reason, trades that two systems report in different ways, and the
+   lines of the opening file without a position.
+4. The settings of the order systems stay in their file. The pages show them and cannot change them.
+5. The value of a trade is in rupees. It is empty for a currency pair that is not quoted in rupees.
+6. Trades of days before belong to phase 7, which decides how long they are kept.
+
+OPTIONS CONSIDERED:
+Trades over the live connection of the figures; a page that sets up order systems; the value of such a pair at the rate of
+the moment.
+
+WHY:
+Core has positions and not trades. A second way through core would hold every trade in memory twice, and two seconds are soon
+enough for a list that people read. The settings describe folders and columns of the server, and a wrong one stops all
+trades: whoever changes them needs the server anyway. A value at the rate of the moment would change after the trade.
+
+REVISIT WHEN:
+The office adds or changes order systems more often than a few times a year.

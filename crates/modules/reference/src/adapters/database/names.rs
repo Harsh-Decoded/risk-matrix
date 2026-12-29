@@ -2,11 +2,14 @@
 
 use std::collections::HashMap;
 
+use jiff::civil::Date;
 use kernel::Segment;
+use rust_decimal::Decimal;
 use sqlx::PgConnection;
 
 use super::codes;
 use super::contracts::ContractRow;
+use crate::domain::contract::Identity;
 
 /// Code and name of each of these clients that the list has, by code.
 pub async fn client_names(db: &mut PgConnection, codes: &[String]) -> Result<Vec<(String, String)>, sqlx::Error> {
@@ -40,7 +43,7 @@ pub async fn underlying_names(db: &mut PgConnection, ids: &[i64]) -> Result<Hash
 pub struct ContractName {
     pub segment: Segment,
     pub underlying: String,
-    pub contract: String,
+    pub identity: Identity,
 }
 
 /// By permanent number.
@@ -61,8 +64,21 @@ pub async fn contract_names(db: &mut PgConnection, ids: &[i64]) -> Result<HashMa
     .fetch_all(db)
     .await?;
     let name = |mut row: Row| {
-        let (id, contract) = (row.contract.id, row.contract.identity()?.to_string());
-        Ok((id, ContractName { segment: codes::segment(&row.segment)?, underlying: row.underlying, contract }))
+        let (id, identity) = (row.contract.id, row.contract.identity()?);
+        Ok((id, ContractName { segment: codes::segment(&row.segment)?, underlying: row.underlying, identity }))
     };
     rows.into_iter().map(name).collect()
+}
+
+/// What quantity 1 of each contract gained on that day when its price rose by 1, by permanent number.
+pub async fn multipliers(db: &mut PgConnection, ids: &[i64], day: Date) -> Result<HashMap<i64, Decimal>, sqlx::Error> {
+    let rows: Vec<(i64, Decimal)> = sqlx::query_as(
+        "SELECT DISTINCT ON (contract_id) contract_id, multiplier FROM reference.contract_version
+         WHERE contract_id = ANY ($1) AND first_day <= $2::date ORDER BY contract_id, first_day DESC",
+    )
+    .bind(ids)
+    .bind(day.to_string())
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|(id, m)| (id, m.normalize())).collect())
 }

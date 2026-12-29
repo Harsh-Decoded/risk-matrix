@@ -143,6 +143,88 @@ export type Acknowledged = {
   already: number
 }
 
+// ───────────────────────────── trades and order systems ─────────────────────────────
+export type TradedContract = {
+  id: number
+  segment: string
+  underlying: string
+  contract: string
+  kind: string
+  expiry: string | null
+  /** what quantity 1 is worth in rupees at a price of 1; empty when the price is in another currency */
+  rupees_per_point: string | null
+}
+export type DayTrade = {
+  id: number
+  at: string | null
+  /** the order system that reported it */
+  source: string
+  /** empty when the client list has nobody with this trade ID */
+  client: string | null
+  trade_id: string
+  contract: number
+  side: string
+  quantity: number
+  price: string
+  /** the exchange's number of the trade */
+  number: string | null
+}
+export type DayTrades = {
+  day: string | null
+  /** sent back with the next question */
+  list: string
+  /** what came before is not true any more */
+  is_start: boolean
+  last: number
+  has_more: boolean
+  contracts: TradedContract[]
+  trades: DayTrade[]
+  /** trades that no longer count */
+  gone: number[]
+}
+
+/** The file of an order system and how far it is read. */
+export type OrderSource = {
+  name: string
+  segment: string | null
+  /** why trades of the day are missing */
+  problem: string | null
+  file: string | null
+  lines: number
+  read_at: string | null
+  trades: number
+  /** they count from another line already */
+  repeats: number
+  without_time: number
+  last_trade_at: string | null
+  /** lines whose contract is not known yet */
+  waiting: number
+  left_out: number
+}
+export type LineLeftOut = { source: string; file: string; line: number; reason: string; is_waiting: boolean; text: string }
+/** One trade that two lines report in different ways. */
+export type DifferentTrade = {
+  contract: string | null
+  number: string
+  source: string
+  trade_id: string
+  quantity: number
+  price: string
+  other_source: string
+  other_line: number
+  other_trade_id: string
+  other_quantity: number
+  other_price: string
+}
+export type OpeningLeftOut = { line: number; client: string; contract: string; reason: string }
+export type OrderSystems = {
+  day: string | null
+  sources: OrderSource[]
+  left_out: LineLeftOut[]
+  different: DifferentTrade[]
+  opening: OpeningLeftOut[]
+}
+
 // ───────────────────────────── the audit log ─────────────────────────────
 export type AuditEntry = {
   id: number
