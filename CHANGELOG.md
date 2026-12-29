@@ -154,6 +154,17 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   it calls wrong.
 - A file in `infra/settings/certificates` that is no certificate no longer stops intake. The status page names it.
 - The line `Downloads` names the newest SPAN file of MCX, so that an old one is seen.
+- The copies outlive a start before the restore. Kept files that are gone on the server and copies of another database stay in
+  the folder of the copies, and the status page names them.
+- `restore` stops while the database is still starting, and when the copies are of two databases. It leaves out a damaged copy,
+  also when a single bit is wrong, says it when a file with changes is missing or damaged, and gives the time of the last job
+  in India time. `restore files` puts only the kept files back, and one that cannot be read holds up no other.
+- `restore` takes a time without quotation marks and one after the last change. It refuses one that is still to come, and any
+  other form than `2026-12-29 14:30`.
+- The status page shows a good copy also when something after it failed, and a folder of the copies that cannot be written.
+- The weekly test of the backup is not begun when the disk of the server would get full from it. The status page shows how many
+  lines it has read; it showed a line of a log.
+- A fault in the folder of the copies does not hold up the copying of the changes, nor an older folder the nightly copy.
 
 ### Security
 - A certificate that names an address in the own network as the place of its issuer leads nowhere, and what lies at such an

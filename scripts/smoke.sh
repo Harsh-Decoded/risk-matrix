@@ -270,7 +270,7 @@ expect web intake "Files of .*its contracts are missing"
 
 step "the database is copied, and a copy has been restored to try it"
 expect web intake "warning +Backup +copied at .*they are on this server"
-expect web intake "ok +Test of the backup +at .*lines were read"
+expect web intake "ok +Test of the backup +at .*its [0-9]+ lines were read"
 
 step "a mistyped setting and a second core are refused"
 refuses "unknown setting APP_FEED_NSCEM" docker run --rm -e APP_FEED_NSCEM=x app:local core

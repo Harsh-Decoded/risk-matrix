@@ -380,13 +380,17 @@ flowchart LR
   test & copy -- what was done --> run[day_cycle.run] --> status[Status page]
 ```
 
-- **The database's own tools.** `pg_basebackup` copies, `pg_verifybackup` checks each file of a copy, and `pg_receivewal`
-  takes every change. The scripts say when, tidy up and write down what happened.
+- **The database's own tools.** `pg_basebackup` copies, `pg_verifybackup` checks each file of a copy when it is made and
+  before it is restored, and `pg_receivewal` takes every change. The scripts say when, tidy up and write down what happened.
 - **A series is a unit.** Copies and changes stand in one folder. Whenever changes may be missing, because nobody copied them
-  for too long or the database was restored, a new series begins with a full copy. So a restore never joins what does not
-  belong together.
-- **The test looks for its own trace.** After a copy the backup writes a row. The restored database must have it, which shows
-  that the changes after the copy are complete too.
+  for too long, the database was restored or the folder is another one, a new series begins with a full copy. So a restore
+  never joins what does not belong together. A file with changes that is damaged or missing ends a restore with a fault and is
+  never taken for the end of the changes.
+- **Copies are not a mirror.** What is gone on the server may have been lost there. Copies of another database are never deleted
+  by the program, and kept files stay in the copies for as long as a copy may need them. So nothing is lost when somebody
+  starts everything before the restore.
+- **The test looks for its own trace.** After a copy the backup writes a row. The restored database must have the newest row,
+  which shows that the changes after the copy are complete too.
 - **A login of its own.** It may copy the database and add to `day_cycle.run`, and has no right on any other table.
 - **It never holds up the database.** What is not copied is kept up to 4 GB and then given up.
 
