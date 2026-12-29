@@ -264,6 +264,48 @@ async fn r24_contracts_of_mcx_are_asked_for_until_they_are_not_those_of_the_day_
     assert!(!check.detail.contains("MCXScrips"), "{check:?}");
 }
 
+/// The load can compare it only with the last file that it has seen of the day before, which may not have been the last one
+/// of that day.
+#[tokio::test]
+async fn r24_contracts_of_mcx_are_asked_for_until_they_are_due_whatever_the_load_says() {
+    let mut desk = Desk::new(Segment::Mcx).await;
+    desk.write("mcx", &mcx_login());
+    let (file, place) = ("MCXScrips.bcp", "Common/Contract Master/CTCLContractMaster/MCXScrips.bcp");
+    let stored = |desk: &Desk| std::fs::read(desk.folder.0.join("downloads/2026-12-29").join(file)).unwrap();
+    desk.exchanges.publish(place, "the last one of Monday");
+    desk.at(TUESDAY, 7, 0).await;
+    desk.says(file, Said::New);
+    desk.exchanges.publish(place, "of Tuesday");
+    desk.at(TUESDAY, 8, 0).await;
+    assert_eq!(stored(&desk), b"of Tuesday");
+    desk.says(file, Said::New);
+    desk.exchanges.heard();
+    desk.at(TUESDAY, 8, 30).await;
+    assert_eq!(desk.times(&format!("RETR {place}")), 0);
+}
+
+#[tokio::test]
+async fn r24_contracts_that_nobody_can_tell_from_those_of_the_day_before_are_asked_for_and_named() {
+    let mut desk = Desk::new(Segment::Mcx).await;
+    desk.write("mcx", &mcx_login());
+    let (file, place) = ("MCXScrips.bcp", "Common/Contract Master/CTCLContractMaster/MCXScrips.bcp");
+    desk.exchanges.publish(place, "x");
+    desk.at(TUESDAY, 7, 0).await;
+    desk.says(file, Said::Unsure);
+    for hour in [9, 14, 23] {
+        desk.exchanges.heard();
+        let check = desk.at(TUESDAY, hour, 0).await;
+        assert_eq!((desk.times(&format!("RETR {place}")), check.state), (1, State::Warning), "{hour}");
+        let named = "MCX contracts (MCXScrips.bcp): nobody can tell whether MCXScrips.bcp is of this day, because there is \
+                     none of the trading day before";
+        assert!(check.detail.contains(named), "{check:?}");
+    }
+    // somebody has looked at it, and has put it there
+    desk.write(&format!("by-hand/2026-12-29/{file}"), "x");
+    let check = desk.at(TUESDAY, 23, 10).await;
+    assert!(!check.detail.contains(file), "{check:?}");
+}
+
 #[tokio::test]
 async fn r24_a_good_file_does_not_count_as_refused_because_of_another_one_of_its_name() {
     let mut desk = Desk::new(Segment::NseFo).await;

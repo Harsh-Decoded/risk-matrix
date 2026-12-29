@@ -58,6 +58,9 @@ pub const MCX_MEMBERS: &str = "MCX's file server";
 const NSE: &str = "https://nsearchives.nseindia.com";
 const BSE: &str = "https://www.bseindia.com";
 
+/// Their contracts lie at one address, where a new file takes the place of the last one. NSE's have the day in their name.
+pub const REPLACED: [Segment; 3] = [Segment::BseCash, Segment::BseFo, Segment::Mcx];
+
 /// How long before and after today the list of company actions reaches.
 const ACTIONS_BEFORE: i32 = 7;
 const ACTIONS_AFTER: i32 = 30;
@@ -68,6 +71,8 @@ pub enum Said {
     Refused,
     /// It was loaded, and the very same file for an earlier day too.
     Old,
+    /// It was loaded, and the trading day before has no file of its own. So nobody can tell whether this is that one.
+    Unsure,
     New,
 }
 
@@ -138,15 +143,15 @@ impl Wanted {
     }
 
     /// Whether nothing better can come.
-    pub fn is_done_with(&self, kept: &Kept) -> bool {
+    pub fn is_done_with(&self, kept: &Kept, now: Timestamp) -> bool {
         if self.has_several() || kept.said == Some(Said::Refused) {
             return false;
         }
         match kept.date {
             Some(date) => date == self.dates.1,
-            // it lies where the one of the day before has lain, and only the load can tell whether it is another one.
-            // Somebody who places a file has looked at it
-            None => kept.by_hand || kept.said == Some(Said::New),
+            // it lies where the one of the day before has lain. The load can tell whether it is another one, but not whether
+            // that one was replaced once more on its day. Somebody who places a file has looked at it
+            None => kept.by_hand || now >= self.by && kept.said == Some(Said::New),
         }
     }
 
@@ -542,19 +547,26 @@ mod tests {
         let calendar = Calendar::default();
         let bse = one(&calendar, TUESDAY, "SCRIP.zip");
         let of = |date, said| kept("x", Some(date), said);
-        assert!(bse.is_done_with(&of(TUESDAY, None)) && !bse.is_done_with(&of(TUESDAY, Some(Said::Refused))));
-        for said in [None, Some(Said::Old), Some(Said::New), Some(Said::Refused)] {
-            assert!(!bse.is_done_with(&of(MONDAY, said)), "{said:?}");
+        assert!(bse.is_done_with(&of(TUESDAY, None), bse.from));
+        assert!(!bse.is_done_with(&of(TUESDAY, Some(Said::Refused)), bse.by));
+        for said in [None, Some(Said::Old), Some(Said::Unsure), Some(Said::New), Some(Said::Refused)] {
+            assert!(!bse.is_done_with(&of(MONDAY, said), bse.by), "{said:?}");
         }
         assert!(bse.takes(Some(MONDAY)) && !bse.takes(Some(date(2026, 12, 25))));
 
         let mcx = one(&calendar, TUESDAY, "MCXScrips.bcp");
-        for (said, is_done) in
-            [(None, false), (Some(Said::Old), false), (Some(Said::Refused), false), (Some(Said::New), true)]
-        {
-            assert_eq!(mcx.is_done_with(&kept("x", None, said)), is_done, "{said:?}");
+        for (said, is_done) in [
+            (None, false),
+            (Some(Said::Old), false),
+            (Some(Said::Unsure), false),
+            (Some(Said::Refused), false),
+            (Some(Said::New), true),
+        ] {
+            let file = kept("x", None, said);
+            assert_eq!(mcx.is_done_with(&file, mcx.by), is_done, "{said:?}");
+            assert!(!mcx.is_done_with(&file, mcx.by - SignedDuration::from_mins(1)), "{said:?}, and it is not due yet");
         }
-        assert!(mcx.is_done_with(&Kept { by_hand: true, ..kept("x", None, None) }), "somebody put it there");
+        assert!(mcx.is_done_with(&Kept { by_hand: true, ..kept("x", None, None) }, mcx.from), "somebody put it there");
     }
 
     #[test]

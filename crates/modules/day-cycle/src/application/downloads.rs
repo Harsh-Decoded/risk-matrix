@@ -141,7 +141,7 @@ impl Downloads {
             for wanted in files(calendar, day) {
                 let kept: Vec<Kept> =
                     all.iter().filter(|(input, _)| wanted.is_for(*input)).map(|(_, kept)| kept.clone()).collect();
-                if !kept.iter().any(|k| wanted.is_done_with(k)) {
+                if !kept.iter().any(|k| wanted.is_done_with(k, now)) {
                     out.push(Missing { wanted, kept });
                 }
             }
@@ -290,6 +290,10 @@ impl Downloads {
             _ => match kept?.said {
                 Some(Said::Old) => Some(format!("{} is the same as on an earlier day", kept?.name)),
                 None => Some("the load has not looked at it yet".into()),
+                Some(Said::Unsure) => {
+                    let why = "is of this day, because there is none of the trading day before";
+                    Some(format!("nobody can tell whether {} {why}", kept?.name))
+                }
                 Some(Said::New | Said::Refused) => None,
             },
         }

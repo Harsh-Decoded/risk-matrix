@@ -68,7 +68,7 @@ async fn step(downloads: &mut Downloads, pool: &PgPool) -> Result<Check> {
     let now = Timestamp::now();
     let mut db = pool.acquire().await?;
     let calendar = reference::calendar(&mut db).await?;
-    let verdicts = day_cycle::verdicts(&mut db, &day_cycle::days_to_load(&calendar, now)).await?;
+    let verdicts = day_cycle::verdicts(&mut db, &calendar, &day_cycle::days_to_load(&calendar, now)).await?;
     drop(db);
     Ok(downloads.step(&calendar, &verdicts, now).await?)
 }
