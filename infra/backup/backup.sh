@@ -9,6 +9,8 @@ readonly KEEP=7
 readonly HOUR=02:00
 readonly LOOK_EVERY=5
 readonly TRY_AGAIN_AFTER=600
+# The weekly test unpacks a second database onto the disk of the running one, which must not get full from it.
+readonly PERCENT_LEFT_BY_A_TEST=5
 
 export PGHOST=/var/run/postgresql PGUSER=app_backup PGDATABASE=app PGCONNECT_TIMEOUT=5
 PGPASSWORD=$(cat /run/secrets/db_backup_password)
@@ -202,12 +204,14 @@ read_restored() {
 }
 
 test_restore() {
-    local started result=0
+    local started newest result=0
     started=$(date -Iseconds)
+    newest=$(copies | tail -1)
     recovered=""
     rm -rf -- /var/lib/postgresql/test
     entry=$(ask -c "SELECT max(id) FROM day_cycle.run" 2> "$said")
-    if [ -z "$entry" ] || ! catch_up || ! recover "$(copies | tail -1)" /var/lib/postgresql/test; then
+    if [ -z "$entry" ] || ! catch_up || ! has_room "$newest" /var/lib/postgresql $PERCENT_LEFT_BY_A_TEST ||
+        ! recover "$newest" /var/lib/postgresql/test; then
         failed restore_test "$started" restore_test.failed "the newest copy cannot be restored"
         result=1
     elif ! quietly read_restored; then

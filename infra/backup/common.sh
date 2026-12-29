@@ -34,6 +34,16 @@ series() { find /backups -mindepth 1 -maxdepth 1 -type d -name "$NAMED_AFTER_A_T
 # The finished copies as SERIES/COPY, the oldest first.
 copies() { find /backups -mindepth 2 -maxdepth 2 -type d -name "$NAMED_AFTER_A_TIME" -printf '%P\n' 2>/dev/null | sort; }
 
+# has_room SERIES/COPY FOLDER PERCENT: whether the copy can be unpacked there and this part of the disk stays free.
+has_room() {
+    local needed whole free
+    needed=$(grep -o '"Size": [0-9]*' "/backups/$1/backup_manifest" | awk '{ sum += $2 } END { print int(sum / 1048576) }')
+    read -r whole free < <(df --block-size=1M --output=size,avail "$2" | tail -1)
+    [ $((free - needed)) -ge $((whole * $3 / 100)) ] && return 0
+    echo "there is no room: the database has $needed MB, and $free of $whole MB are free" > "$said"
+    return 1
+}
+
 in_scratch() { psql -h "${scratch:?}" -U app_owner -d app -AtqX -v ON_ERROR_STOP=1 "$@"; }
 
 # recover SERIES/COPY FOLDER [TIME]: unpacks a copy into a new folder and replays every change since, or those up to a

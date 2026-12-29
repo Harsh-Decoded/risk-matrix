@@ -115,6 +115,20 @@ in_backups 'cd 20*; mv $(ls -d 20* | tail -1) 2026-01-10_020000'
 start backup
 expect 2 "$(runs restore_test)"
 
+step "r31 a test for which there is no room is not begun, and a restart of the backup repeats it"
+sql "UPDATE day_cycle.run SET started_at = started_at - interval '7 days' WHERE job = 'restore_test'"
+compose rm -sf backup >/dev/null 2>&1
+docker volume rm smoke-backup_restore-test >/dev/null
+docker volume create -o type=tmpfs -o device=tmpfs -o o=size=30m,uid=999,gid=999 \
+    --label com.docker.compose.project=smoke-backup --label com.docker.compose.volume=restore-test \
+    smoke-backup_restore-test >/dev/null
+start backup
+expect "f|t" "$(newest restore_test "there is no room")"
+compose rm -sf backup >/dev/null 2>&1
+docker volume rm smoke-backup_restore-test >/dev/null
+start backup
+expect "t|t" "$(newest restore_test "lines were read")"
+
 step "changes that nobody copied begin a new series with a full copy"
 compose stop backup >/dev/null 2>&1
 sql "SELECT pg_drop_replication_slot('backup')" >/dev/null
