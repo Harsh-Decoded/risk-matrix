@@ -68,7 +68,7 @@ export function TradesTab() {
           data={rows}
           rowKey={rowKey}
           viewKey={String(picked)}
-          loading={q.isPending}
+          loading={!q.data}
           builtIn={tradesLook}
           onRowClick={openClient}
           rowMenu={rowMenu}

@@ -55,6 +55,10 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   limit is shown live. Each change stands in the audit log. Two people cannot undo each other's work without noticing.
 - The page Trades: every trade of the day within two seconds, added up by order system, and for the desk how far each order
   system is read, which lines are no trade and why, and which trades two systems report in different ways.
+- The page Clients: clients, broker accounts and trade IDs are changed in the browser, one at a time or with a whole list
+  that first shows what it would change. IDs that no client has can be given to one there.
+- The pages Contracts and Market calendar: every contract of any loaded day by symbol, expiry, strike, token or ISIN, and the
+  holidays of all exchanges.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only
   be opened on the server itself.
 - One pull request a week with newer versions of libraries, images and actions.

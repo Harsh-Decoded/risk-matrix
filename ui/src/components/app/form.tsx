@@ -1,5 +1,5 @@
 // Form helpers that the grid and the pages share, on stock shadcn components (Field, Base UI Select, Combobox).
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import {
   Combobox,
   ComboboxContent,
@@ -8,11 +8,30 @@ import {
   ComboboxItem,
   ComboboxList,
 } from '@/components/ui/combobox'
-import { FieldDescription, FieldLegend, FieldSet } from '@/components/ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 export type Option = { value: string; label: ReactNode; disabled?: boolean }
+
+/** A box for one line of text, with its label, a hint and what is wrong with it. */
+export function TextField({ id, label, hint, fault, ...input }: { id: string; label: string; hint?: ReactNode; fault?: string | null } & ComponentProps<'input'>) {
+  const isWrong = Boolean(fault) || undefined
+  return (
+    <Field data-invalid={isWrong}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input id={id} autoComplete="off" aria-invalid={isWrong} aria-describedby={hint ? `${id}-hint` : undefined} {...input} />
+      {hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}
+      {fault && <FieldError>{fault}</FieldError>}
+    </Field>
+  )
+}
+
+/** The same for an amount. */
+export function AmountField({ className = '', ...field }: ComponentProps<typeof TextField>) {
+  return <TextField inputMode="decimal" className={`text-right font-mono ${className}`} {...field} />
+}
 
 /** "" is a real choice ("All segments"); it travels under this value inside the Select. */
 const EMPTY = '__empty__'

@@ -1,0 +1,36 @@
+DECISION 0064: Clients, contracts and the market calendar on the pages
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The client list and the broker accounts are changed on the page Clients, one at a time or with a whole list. Administrators,
+   risk managers and operations may do it. Traders do not see the page.
+2. A client is never removed, only closed, and its code cannot be changed. Trades, limits and closed days hang on it.
+3. The page shows the last four characters of a PAN. An empty field leaves the PAN as it is.
+4. A list loaded on the page has the columns of clients.csv or broker-accounts.csv. The page first says what the list would
+   change and stores it only after that. What the list does not name stays as it is.
+5. A clients.csv on the server counts again only when somebody changes the file. It then takes the place of what was set on
+   the page, for every client it names.
+6. Trade IDs that no client has stand in a part of their own with their trades and positions. From there an ID becomes a new
+   client or is given to one that exists. Its trades count for that client within seconds.
+7. The page Contracts searches the contracts of any day that is loaded. The first word names the symbol. Others narrow the
+   list: expiry, strike, call or put, token, ISIN or a part of the name. At most 1,000 contracts are listed, and the page says
+   how many there are.
+8. The page Market calendar shows the holidays of a year for every exchange, and cannot change them. Special trading sessions
+   come with the day cycle.
+9. Contracts and calendar are open to everybody who can sign in, because the exchanges publish both.
+10. Lists of contracts cannot be loaded or changed on a page.
+
+OPTIONS CONSIDERED:
+Removing a client; loading a list without the step before; the whole contract list in the browser; loading contract files on
+the page.
+
+WHY:
+A removed client would leave trades that belong to nobody. A wrong list can move trades from one client to another, so people
+see what it does before it counts. A day has more than 100,000 contracts, too many for a phone, and the server finds one among
+them in less than half a second. Contracts come from the exchange's files, and a person who changes one would make positions and
+margins wrong.
+
+REVISIT WHEN:
+The office wants a second person to agree to a change of the client list.

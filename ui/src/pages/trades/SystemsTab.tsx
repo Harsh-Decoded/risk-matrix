@@ -30,7 +30,7 @@ export function SystemsTab() {
     ['different', 'Reported differently', different.length],
     ['opening', 'Opening file', opening.length],
   ]
-  const common = { loading: q.isPending, defaultDensity: 'normal', footer: false } as const
+  const common = { loading: !q.data, defaultDensity: 'normal', footer: false } as const
   return (
     <>
       <PageToolbar>
