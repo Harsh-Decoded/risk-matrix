@@ -96,12 +96,18 @@ impl Report {
         self.segments.iter().all(|s| s.state != DayState::NotReady) && self.files.iter().all(is_good)
     }
 
+    /// Whether this load has stored any file.
+    pub fn has_loaded(&self) -> bool {
+        self.files.iter().any(|f| matches!(f.outcome, Outcome::Loaded { .. }))
+    }
+
     /// How the day stands after this load, when `earlier` says how it stood before. A file that is the same as before
-    /// keeps what was said when it was loaded, and so does one that somebody took away afterwards.
+    /// keeps what was said when it was loaded, with the warnings, and so does one that somebody took away afterwards.
     pub fn after(mut self, earlier: Option<&Self>) -> Self {
         let before = |now: &FileReport| {
             let was_it = |f: &&FileReport| match now.outcome {
-                Outcome::Unchanged => f.file_name == now.file_name,
+                // the refused one is gone when the file is the one in use again
+                Outcome::Unchanged => f.file_name == now.file_name && f.outcome != Outcome::Refused,
                 Outcome::Missing => matches!(f.outcome, Outcome::Loaded { .. }),
                 _ => false,
             };
@@ -109,6 +115,9 @@ impl Report {
         };
         for file in &mut self.files {
             if let Some(before) = before(file) {
+                let of_it = format!("{}: ", before.what);
+                let warnings = earlier.iter().flat_map(|e| &e.warnings).filter(|w| w.starts_with(&of_it));
+                self.warnings.extend(warnings.cloned());
                 *file = before;
             }
         }
@@ -285,6 +294,26 @@ mod tests {
         assert_eq!(report(vec![gone], DayState::Ready, &[]).after(Some(&first)), first, "it was loaded");
         let refused = report(vec![file("a.csv", Outcome::Refused, "too short")], DayState::Ready, &[]);
         assert_ne!(refused.after(Some(&first)), first);
+    }
+
+    #[test]
+    fn r3_a_warning_about_a_file_stays_until_another_file_is_loaded() {
+        let file = |outcome| FileReport::new(Input::Funds, Some("funds.csv"), outcome, vec![]);
+        let loaded = || file(Outcome::Loaded { lines: 5, loaded: 5 });
+        let mut first = report(vec![loaded()], DayState::Ready, &[]);
+        let old = "Funds: the same file as on 28 Dec 2026".to_string();
+        first.warnings = vec![old.clone(), "about something else".into()];
+        let later = report(vec![file(Outcome::Unchanged)], DayState::Ready, &[]).after(Some(&first));
+        assert_eq!(later.warnings, [old]);
+        assert_eq!(report(vec![loaded()], DayState::Ready, &[]).after(Some(&first)).warnings, Vec::<String>::new());
+    }
+
+    #[test]
+    fn e2_a_refused_file_is_forgotten_when_the_one_in_use_is_back() {
+        let file = |outcome| FileReport::new(Input::Funds, Some("funds.csv"), outcome, vec![]);
+        let refused = report(vec![file(Outcome::Refused)], DayState::Ready, &[]);
+        let back = report(vec![file(Outcome::Unchanged)], DayState::Ready, &[]).after(Some(&refused));
+        assert_eq!(back.files[0].outcome, Outcome::Unchanged);
     }
 
     #[test]

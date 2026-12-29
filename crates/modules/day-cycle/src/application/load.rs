@@ -96,7 +96,8 @@ async fn load_and_record(
         let report = load(db, places, *day, (accept_doubtful, now), &mut clients_are_new).await?;
         let earlier = runs::standing(db, *day).await?.map(|s| s.report);
         let stands = report.clone().after(earlier.as_ref());
-        if earlier.as_ref() != Some(&stands) {
+        // a corrected file can come to the same words
+        if report.has_loaded() || earlier.as_ref() != Some(&stands) {
             let result = if needs_a_look(&stands) { RunResult::Look } else { RunResult::Fine };
             let summary = report.in_one_line();
             tracing::info!(event = "day.loaded", day = %day, summary, "a day was loaded");
@@ -666,8 +667,7 @@ impl Run<'_> {
         let open = self.report.segments.iter().filter(|s| s.state != DayState::Closed);
         let states: Vec<(Segment, DayState)> = open.map(|s| (s.segment, s.state)).collect();
         let before = reference::states_of(self.db, self.day).await?;
-        let is_new = self.report.files.iter().any(|f| matches!(f.outcome, Outcome::Loaded { .. }));
-        if !is_new && states.iter().all(|(segment, state)| before.get(segment) == Some(state)) {
+        if !self.report.has_loaded() && states.iter().all(|(segment, state)| before.get(segment) == Some(state)) {
             // the other programs would read the whole day again for nothing
             return Ok(());
         }

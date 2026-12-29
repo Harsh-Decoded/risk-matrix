@@ -1,5 +1,6 @@
 //! The day without a person: looks at the folders again and again, and loads, closes and cleans up when it is time.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -16,7 +17,7 @@ use crate::application::clean_up::clean_up;
 use crate::application::closing::{SegmentClosing, close_days};
 use crate::application::load::{LoadError, Places, load_days};
 use crate::application::own_opening::open_from_own;
-use crate::domain::plan::{Settling, days_to_load, is_time_to_clean_up};
+use crate::domain::plan::{Settling, days_to_load, days_to_look_back, is_time_to_clean_up};
 use crate::domain::run::{Job, Run, RunResult, Wish};
 use crate::domain::{backup, outlook};
 
@@ -25,6 +26,9 @@ const TRY_AGAIN_AFTER: SignedDuration = SignedDuration::from_secs(60);
 /// Trades can change after a day has been closed, and nothing tells of it.
 const CLOSE_EVERY: SignedDuration = SignedDuration::from_secs(60);
 
+/// The files of a day, in the folder for people and in the one for downloads.
+type DayMarks = [Marks; 2];
+
 /// Everything that a load depends on. When it is the same as before, there is nothing to load.
 #[derive(Debug, Clone, PartialEq)]
 struct Scene {
@@ -32,7 +36,7 @@ struct Scene {
     days: Vec<(Date, Vec<Segment>)>,
     /// Of the folder for people and of the one for downloads.
     standing: [Marks; 2],
-    of_days: Vec<[Marks; 2]>,
+    of_days: Vec<DayMarks>,
     settings: Marks,
 }
 
@@ -46,12 +50,7 @@ impl Scene {
         Ok(Self {
             days: days.iter().map(|day| (*day, trading(day))).collect(),
             standing: [marks(&folders.days)?, marks(&folders.downloads)?],
-            of_days: days
-                .iter()
-                .map(|day| {
-                    Ok([marks(&folders.days.join(day.to_string()))?, marks(&folders.downloads.join(day.to_string()))?])
-                })
-                .collect::<io::Result<_>>()?,
+            of_days: days.iter().map(|day| folders.of_day(*day)).collect::<io::Result<_>>()?,
             settings: beside,
         })
     }
@@ -81,12 +80,23 @@ pub struct Folders {
     pub opening: PathBuf,
 }
 
+impl Folders {
+    fn of_day(&self, day: Date) -> io::Result<DayMarks> {
+        let name = day.to_string();
+        Ok([marks(&self.days.join(&name))?, marks(&self.downloads.join(&name))?])
+    }
+}
+
 #[derive(Debug)]
 pub struct Automatic {
     folders: Folders,
     settling: Settling<Scene>,
     loaded: Option<Scene>,
     not_before: Option<Timestamp>,
+    /// The files of the days that have ended.
+    ended: Settling<Vec<(Date, DayMarks)>>,
+    /// What each day was loaded from the last time.
+    loaded_from: BTreeMap<Date, DayMarks>,
     closed_at: Option<Timestamp>,
     closings: Vec<SegmentClosing>,
     cleaned: Option<Date>,
@@ -104,6 +114,8 @@ impl Automatic {
             settling: Settling::default(),
             loaded: None,
             not_before: None,
+            ended: Settling::default(),
+            loaded_from: BTreeMap::new(),
             closed_at: None,
             closings: Vec::new(),
             cleaned: None,
@@ -118,9 +130,16 @@ impl Automatic {
         let calendar = reference::calendar(db).await?;
         let days = days_to_load(&calendar, now);
         let mut checks = Vec::new();
-        match Scene::look(&self.folders, &calendar, &days) {
-            Ok(scene) => self.load_when_new(db, now, scene).await?,
-            Err(e) => checks.push(Check::new("Files of the days", State::Failed, format!("cannot be looked at: {e}"))),
+        let result = match Scene::look(&self.folders, &calendar, &days) {
+            Ok(scene) => Ok(self.load_when_new(db, now, scene).await?),
+            Err(e) => Err(e),
+        };
+        let result = match result.and_then(|()| self.look_back(&days_to_look_back(&calendar, now))) {
+            Ok(ended) => Ok(self.load_corrections(db, now, ended).await?),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = result {
+            checks.push(Check::new("Files of the days", State::Failed, format!("cannot be looked at: {e}")));
         }
         if self.closed_at.is_none_or(|at| now.duration_since(at) >= CLOSE_EVERY) {
             self.close(db, now).await?;
@@ -201,8 +220,43 @@ impl Automatic {
             return Ok(());
         }
         if self.note(db, Job::Load, days.first().copied(), result.as_ref().err()).await? {
+            self.loaded_from.extend(days.into_iter().zip(scene.of_days.iter().cloned()));
             (self.loaded, self.not_before) = (Some(scene), None);
             self.closed_at = None;
+        }
+        Ok(())
+    }
+
+    fn look_back(&self, days: &[Date]) -> io::Result<Vec<(Date, DayMarks)>> {
+        days.iter().map(|day| Ok((*day, self.folders.of_day(*day)?))).collect()
+    }
+
+    /// Loads a day that has ended once more when its files are different. One that was never loaded stays as it is, and
+    /// so does every day when only a standing list has changed.
+    async fn load_corrections(
+        &mut self,
+        db: &mut PgConnection,
+        now: Timestamp,
+        ended: Vec<(Date, DayMarks)>,
+    ) -> Result<(), sqlx::Error> {
+        if let Some((first, _)) = ended.first() {
+            self.loaded_from.retain(|day, _| day >= first);
+        }
+        let Some(ended) = self.ended.look(now, ended).cloned() else { return Ok(()) };
+        for (day, files) in ended {
+            if self.loaded_from.get(&day) == Some(&files) || self.not_before.is_some_and(|at| now < at) {
+                continue;
+            }
+            if runs::standing(db, day).await?.is_some() {
+                let result = self.load(db, &[day], false, now).await;
+                let is_busy = matches!(result, Err(LoadError::Busy));
+                if is_busy || !self.note(db, Job::Load, Some(day), result.as_ref().err()).await? {
+                    self.not_before = Some(now + TRY_AGAIN_AFTER);
+                    continue;
+                }
+                self.closed_at = None;
+            }
+            self.loaded_from.insert(day, files);
         }
         Ok(())
     }

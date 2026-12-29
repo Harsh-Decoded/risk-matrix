@@ -223,16 +223,15 @@ async fn r3_a_run_that_finds_nothing_new_leaves_no_entry(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
-async fn r4_after_a_stop_only_the_days_still_of_use_are_loaded(pool: PgPool) {
+async fn r4_after_a_stop_a_day_that_was_never_loaded_stays_away_and_the_others_get_their_corrections(pool: PgPool) {
     let mut desk = Desk::new(pool);
     desk.publish(THURSDAY, date(2026, 12, 23), dec!(100), Some(dec!(25000)));
     desk.open(THURSDAY, SHARE);
     desk.at(THURSDAY, 7, 30).await;
     let mut db = desk.db().await;
-    let before = standing(&mut db, THURSDAY).await.unwrap().unwrap().report.to_string();
 
     // the program stood still from Thursday noon to Tuesday, and files came in between
-    desk.files.nse_fo(THURSDAY, 30, 65);
+    desk.open(THURSDAY, "C1,ACME,EQ,,,,20,1960,,\n");
     desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
     desk.open(MONDAY, SHARE);
     desk.publish(TUESDAY, MONDAY, dec!(102), Some(dec!(25020)));
@@ -241,10 +240,37 @@ async fn r4_after_a_stop_only_the_days_still_of_use_are_loaded(pool: PgPool) {
     let checks = desk.at(TUESDAY, 7, 30).await;
     assert!(is_complete(&checks), "{checks:?}");
     let days: Vec<_> = runs(&mut db, 1000).await.unwrap().into_iter().map(|r| (r.job, r.day)).collect();
-    assert_eq!(days, [(Job::Load, Some(TUESDAY)), (Job::Load, Some(THURSDAY))]);
+    let load = |day| (Job::Load, Some(day));
+    assert_eq!(days, [load(THURSDAY), load(TUESDAY), load(THURSDAY)]);
     assert!(standing(&mut db, MONDAY).await.unwrap().is_none(), "nobody needs Monday any more");
-    let after = standing(&mut db, THURSDAY).await.unwrap().unwrap().report.to_string();
-    assert_eq!(after, before, "Thursday stays as it was");
+    let opened = positions::read_opening(&mut db, THURSDAY).await.unwrap().unwrap();
+    assert_eq!(opened.lines[0].quantity, 20);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_corrected_file_of_a_day_that_has_ended_is_loaded_and_the_day_closed_again(pool: PgPool) {
+    let mut desk = Desk::new(pool);
+    desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
+    desk.open(MONDAY, SHARE);
+    desk.at(MONDAY, 7, 30).await;
+    desk.publish(TUESDAY, MONDAY, dec!(103), Some(dec!(25020)));
+    desk.at(MONDAY, 19, 0).await;
+    let mut db = desk.db().await;
+    assert_eq!(gains(&mut db, MONDAY, "C1", NseCash).await, (dec!(20), dec!(30)));
+    let entries = runs(&mut db, 1000).await.unwrap().len();
+    desk.at(TUESDAY, 0, 5).await;
+    assert_eq!(runs(&mut db, 1000).await.unwrap().len(), entries, "the day has only become the one before");
+
+    desk.open(MONDAY, "C1,ACME,EQ,,,,20,2000,,\n");
+    desk.at(TUESDAY, 9, 0).await;
+    assert_eq!(gains(&mut db, MONDAY, "C1", NseCash).await, (dec!(40), dec!(60)));
+
+    // the closing prices of Monday stand in Tuesday's folder
+    let corrected = "2885,INE002A01018,ACME,EQ,,,,104,99,,104,";
+    desk.files.closing(TUESDAY, ("NSE", "CM"), MONDAY, &[corrected]);
+    desk.at(LAST, 8, 0).await;
+    assert_eq!(gains(&mut db, MONDAY, "C1", NseCash).await, (dec!(60), dec!(80)), "on the third day after it");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
