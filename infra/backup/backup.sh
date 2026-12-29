@@ -25,11 +25,15 @@ PGPASSWORD=$(cat /run/secrets/db_backup_password)
 export PGPASSWORD
 
 receiver=""
+# the series into which it writes
+following=""
 last_interruption=""
 last_problem=""
 not_before=0
-# the newest copy with which the folder of the copies was put in order, and the newest that was looked at for a test
+# the newest copy with which the folder of the copies was put in order, and until when that is good enough
 settled=""
+settled_until=0
+# the newest copy that was looked at for a test
 tried=""
 
 ask() { psql -AtqX -v ON_ERROR_STOP=1 "$@"; }
@@ -43,18 +47,18 @@ stop() {
 }
 trap stop TERM INT
 
-# note JOB STARTED RESULT SUMMARY: a row for the status page. Gives its number.
+# note JOB STARTED RESULT SUMMARY: a row for the status page. Gives its number. The clock can be set back in the meantime.
 note() {
     ask -v job="$1" -v started="$2" -v result="$3" -v summary="$4" <<'SQL'
 INSERT INTO day_cycle.run (job, started_at, ended_at, result, summary)
-VALUES (:'job'::day_cycle.job, :'started', now(), :'result'::day_cycle.run_result, :'summary') RETURNING id;
+VALUES (:'job'::day_cycle.job, least(:'started', now()), now(), :'result'::day_cycle.run_result, :'summary') RETURNING id;
 SQL
 }
 
 # failed JOB STARTED EVENT WHAT: the same problem again and again gets one row only.
 failed() {
     local problem
-    problem="$4: $(tail -1 "$said" | tail -c 400)"
+    problem="$4: $(reason "$said" | tail -c 400)"
     log ERROR "$3" "$problem"
     if [ "$problem" != "$last_problem" ] && note "$1" "$2" failed "$problem" > /dev/null; then
         last_problem=$problem
@@ -63,40 +67,84 @@ failed() {
 
 seconds_since() { echo $(($(date +%s) - $(date -d "$1" +%s))); }
 
+# is_over TIME: whether a wait of ten minutes until then is over. A longer one comes from a clock that was set back.
+is_over() {
+    local left=$(($1 - $(date +%s)))
+    [ $left -le 0 ] || [ $left -gt $TRY_AGAIN_AFTER ]
+}
+
+stop_receiver() {
+    [ -n "$receiver" ] || return 0
+    kill "$receiver" 2>/dev/null
+    wait "$receiver"
+}
+
+# correct_names FOLDER: a clock that was ahead leaves names behind that are still to come, and until then nothing new would
+# count as the newest. They get the present time.
+correct_names() {
+    local limit one name last=""
+    limit=$(date -d '1 minute' +%Y-%m-%d_%H%M%S)
+    for one in $(find "$1" -mindepth 1 -maxdepth 1 -type d -name "$NAMED_AFTER_A_TIME" -printf '%P\n' 2>/dev/null | sort); do
+        if [[ $one > $limit ]]; then
+            name=$(name_now "$last")
+            stop_receiver
+            mv "$1/$one" "$1/$name" || return 1
+            log WARN backup.renamed "the clock was ahead when $one was made. It is called $name now"
+            one=$name
+        fi
+        last=$one
+    done
+}
+
 # Keeps the changes coming. The database holds back what has not been copied, up to the limit in compose.yaml.
 follow() {
-    local state now this its reason
+    local last now state this reason=""
+    last=$(series | tail -1) || return 1
+    now=$last
     if [ -n "$receiver" ] && kill -0 "$receiver" 2>/dev/null; then
-        last_interruption=""
-        return 0
+        if [ "$now" = "$following" ] && [ -d "/backups/$now/changes" ]; then
+            last_interruption=""
+            return 0
+        fi
+        # such as a share that was connected again: the changes would go on into the folder that it hides now
+        stop_receiver
+        reason="the folder of the copies is another one"
     fi
-    now=$(series | tail -1) || return 1
     if [ -n "$receiver" ]; then
-        reason=$(grep -v ': disconnected$' /tmp/receiver | tail -1)
+        [ -n "$reason" ] || reason=$(grep -v ': disconnected$' /tmp/receiver | tail -1)
         # once, and not at every look for as long as it lasts
         [ "$reason" = "$last_interruption" ] ||
-            log WARN backup.interrupted "the changes were not copied for a moment: $reason"
+            log WARN backup.interrupted "the changes were not copied for a moment: ${reason:-it was stopped}"
         last_interruption=$reason
         receiver=""
         ! grep -Eq "$CANNOT_GO_ON" /tmp/receiver || now=""
     fi
     state=$(ask -c "SELECT wal_status FROM pg_catalog.pg_replication_slots WHERE slot_name = '$SLOT'" 2>/dev/null) || return 1
     this=$(ask -c "SELECT system_identifier FROM pg_catalog.pg_control_system()" 2>/dev/null) || return 1
-    its=$(database_of "$now")
-    if [ -n "$state" ] && { [ "$state" = lost ] || [ -z "$now" ] || [ "${its:-$this}" != "$this" ]; }; then
+    if [ -n "$state" ] && { [ "$state" = lost ] || [ -z "$now" ] || [ "$(database_of "$now")" != "$this" ]; }; then
         log WARN backup.gap "changes are missing, so a new series begins with a full copy"
         quietly pg_receivewal --drop-slot --slot=$SLOT || return 1
         state=""
     fi
     if [ -z "$state" ]; then
-        now=$(name_now)
-        mkdir -p "/backups/$now/changes" && quietly pg_receivewal --create-slot --slot=$SLOT || return 1
+        now=$(name_now "$last")
+        if ! quietly begin_series "$now" "$this"; then
+            rm -rf -- "/backups/${now:?}"
+            return 1
+        fi
         # nothing in a series can be restored before it has a full copy, so that does not wait
         not_before=0
     fi
+    # It fills a new file with zeros before it writes into it, and does not go on with one for which there was no room.
+    find "/backups/$now/changes" -name '*.partial' ! -size 16777216c -delete
     pg_receivewal --directory="/backups/$now/changes" --slot=$SLOT --synchronous --no-loop --no-password \
         > /tmp/receiver 2>&1 &
     receiver=$!
+    following=$now
+}
+
+begin_series() {
+    mkdir -p "/backups/$1/changes" && echo "$2" > "/backups/$1/database" && pg_receivewal --create-slot --slot=$SLOT
 }
 
 # The newest copy in the series that goes on. The older series do not count here, so one that cannot be read holds nothing up.
@@ -126,9 +174,26 @@ own_copies() {
     local all one this
     all=$(copies) || return 1
     this=$(database_of "$(series | tail -1)")
-    [ -n "$this" ] || { echo "the list of contents of the newest copy cannot be read" >&2; return 1; }
     for one in $all; do
         [ "$(database_of "${one%/*}")" != "$this" ] || echo "$one"
+    done
+}
+
+# Those that are not needed any more, from a list of them: over the number, and older than so many nights. A copy that was
+# made in between, such as after a restore, takes the place of no night.
+not_needed() {
+    local limit one
+    limit=$(date -d "$KEEP days ago 12 hours" +%Y-%m-%d_%H%M%S)
+    for one in $(head -n -$KEEP <<< "$1"); do
+        [[ ! ${one##*/} < $limit ]] || echo "$one"
+    done
+}
+
+# Packs the files with changes that are finished.
+pack() {
+    local file
+    for file in /backups/20*/changes/????????????????????????; do
+        [ ! -f "$file" ] || gzip -1 -f --synchronous "$file" || return 1
     done
 }
 
@@ -137,7 +202,7 @@ own_copies() {
 tidy() {
     local all one oldest file problem=0
     all=$(own_copies) || return 1
-    for one in $(head -n -$KEEP <<< "$all"); do rm -rf -- "/backups/${one:?}" || problem=1; done
+    for one in $(not_needed "$all"); do rm -rf -- "/backups/${one:?}" || problem=1; done
     all=$(copies) || return 1
     for one in $(series | head -n -1); do
         grep -q "^$one/" <<< "$all" || rm -rf -- "/backups/${one:?}" || problem=1
@@ -150,11 +215,15 @@ tidy() {
         oldest=$(grep "^$one/" <<< "$all" | head -1)
         file=$(first_needed "$oldest") || { echo "the list of contents of $oldest cannot be read"; problem=1; continue; }
         pg_archivecleanup -x .gz "/backups/$one/changes" "$file" || problem=1
-        for file in "/backups/$one"/changes/????????????????????????; do
-            [ ! -f "$file" ] || gzip -1 -f --synchronous "$file" || return 1
-        done
     done
+    pack || problem=1
     return $problem
+}
+
+# bring FROM TO NAME: under its name there is either the whole file or none, also after a stop in the middle.
+bring() {
+    mkdir -p "$(dirname "$2/$3")" && cp --preserve=timestamps "$1/$3" "$2/one.unfinished" &&
+        mv -f "$2/one.unfinished" "$2/$3"
 }
 
 # The kept files are not in the database, and its rows name them. One that intake deleted or replaced is set aside, because
@@ -208,7 +277,7 @@ copy() {
         failed backup "$started" backup.failed "the copy differs from the database"
         return 1
     fi
-    name=$current/$(name_now)
+    name=$current/$(name_now "$(copies_of "$current" | tail -1)")
     if ! quietly mv "$target" "/backups/$name"; then
         failed backup "$started" backup.failed "a copy was made, but not put in place"
         return 1
@@ -224,8 +293,8 @@ enter() {
     summary="$(du -sh "/backups/$1" | cut -f1)${2:+ in $(seconds_since "$2") seconds}"
     # without the count when a folder cannot be read, which tidying reports
     if own=$(own_copies 2>/dev/null); then
-        # those over the number go only after this row is written
-        summary+=", $(tail -n $KEEP <<< "$own" | wc -l) copies are kept"
+        # the others go only after this row is written
+        summary+=", $(($(wc -l <<< "$own") - $(not_needed "$own" | wc -l))) copies are kept"
         others=$(copies | grep -vxF "$own")
         if [ -n "$others" ]; then
             result=look
@@ -245,8 +314,8 @@ enter() {
 # Whether the newest row is a good one and about this copy. After a fault that is over it is not.
 is_entered() {
     [ "$(ask -v copied="$(time_of "$1")" <<'SQL'
-SELECT coalesce((SELECT result <> 'failed' AND ended_at >= :'copied' FROM day_cycle.run WHERE job = 'backup'
-                 ORDER BY id DESC LIMIT 1), false)
+SELECT coalesce((SELECT result <> 'failed' AND ended_at BETWEEN :'copied' AND now() FROM day_cycle.run
+                 WHERE job = 'backup' ORDER BY id DESC LIMIT 1), false)
 SQL
     )" = t ]
 }
@@ -254,7 +323,7 @@ SQL
 # Half a day less than a week, so that it falls on the same night again.
 is_test_due() {
     [ "$(ask -c "SELECT NOT EXISTS (SELECT FROM day_cycle.run WHERE job = 'restore_test' AND result = 'fine'
-                 AND started_at > now() - interval '6 days 12 hours')")" = t ]
+                 AND started_at BETWEEN now() - interval '6 days 12 hours' AND now())")" = t ]
 }
 
 # Waits until everything that has happened so far is copied.
@@ -313,35 +382,43 @@ put_in_order() {
 # A new file each time, because the time of an old one can be set also where nothing can be written.
 can_write() { rm -f /backups/can-be-written && echo yes > /backups/can-be-written; }
 
-is_waiting() { [ "$(date +%s)" -lt "$not_before" ]; }
-
 # One look at everything. Fails when something has to be tried again later. A fault in one thing does not hold up the next, and
 # none of them holds up the changes, which are lost with the server until they are copied.
 look_after() {
-    local newest problem=0
+    local newest one problem=0
     if ! quietly can_write; then
-        ! is_waiting || return 0
+        is_over "$not_before" || return 0
         failed backup "$(date -Iseconds)" backup.failed "the folder of the copies cannot be written"
         settled=""
         return 1
     fi
+    correct_names /backups
+    for one in $(series); do correct_names "/backups/$one"; done
     # while the database is away, this fails and is tried again at once
     follow || return 0
-    ! is_waiting || return 0
+    is_over "$not_before" || return 0
     if ! newest=$(newest_copy 2> "$said"); then
         failed backup "$(date -Iseconds)" backup.failed "the folder of the copies cannot be read"
+        settled=""
         return 1
     fi
     if is_copy_due "$newest"; then
-        copy || return 1
+        if ! copy; then
+            # every try ends a file with changes, and unpacked they would soon take the room that is left
+            quietly pack
+            return 1
+        fi
         newest=$(newest_copy 2>/dev/null)
     fi
-    if [ "$settled" != "$newest" ]; then
+    # also between two copies, because kept files come all day
+    if [ "$settled" != "$newest" ] || is_over "$settled_until"; then
         if ! quietly put_in_order; then
             failed backup "$(date -Iseconds)" backup.failed "the folder of the copies is not in order"
+            settled=""
             problem=1
         elif is_entered "$newest" || enter "$newest"; then
             settled=$newest
+            settled_until=$(($(date +%s) + TRY_AGAIN_AFTER))
         fi
     fi
     # a test that failed is repeated with the next copy, or when somebody restarts this
