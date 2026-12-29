@@ -94,6 +94,9 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - A warning on the status page from 30 days before the certificate of the pages ends.
 - The container `backup` copies every change of the database as it happens and everything once a night, and tries the newest
   copy once a week. `docker compose run --rm restore` brings the database back, also as it was at a chosen moment.
+- Company actions from NSE's list: bonus, split and rights change quantities and closing prices on the ex-date. Strikes and
+  lots that the exchange changed over the night are found by themselves, also in the broker's file with the old ones.
+  `company-actions` shows them.
 - What becomes of contracts that end: money, the shares, or the future of a commodity option. `settlement` lists it.
 - The broker's opening file is compared with our own count of the evening before. The status page says how many positions
   differ, and `compare-opening` names them.

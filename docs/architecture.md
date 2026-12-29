@@ -92,6 +92,9 @@ together with its entry in `day_cycle.input_file`, so a load can stop anywhere a
   options are recognised by name, expiry, strike and side; shares by at least two of name, token and ISIN.
 - **What the exchange can change has versions.** `contract_version` keeps token, lot, multiplier and tick with the first
   and last day they applied. The open version has no last day.
+- **A company action makes a new contract out of an old one.** Every load compares the contracts on shares with those of
+  the day before, and `contract_change` keeps what became of each. Shares follow the exchange's list in `company_action`.
+  Closing prices, our own count and the broker's file are read through both (decision 0073).
 - **One underlying for all exchanges.** Shares join by ISIN, everything else by its symbol.
 - **One way to count money.** A gain is price change × quantity × multiplier in every segment, in rupees.
 - **Core reads a finished day at once.** The last step of a load raises `reference.data_version`. Core looks at it every

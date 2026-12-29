@@ -3,8 +3,9 @@
 
 mod made_up;
 
-use day_cycle::{Automatic, Folders, Job, LoadError, Wish, ask, close_days, load_day, open_from_own, runs};
+use day_cycle::{Automatic, Folders, Job, LoadError, Report, Wish, ask, close_days, load_day, open_from_own, runs};
 use jiff::civil::{Date, date};
+use kernel::Segment::{NseCash, NseFo};
 use kernel::{Check, State, ist};
 use made_up::{Files, OPENING};
 use positions::{Becomes, Comparison, Layout, OpenedBy, opened_by, read_opening, settlements};
@@ -44,15 +45,51 @@ async fn tuesday(db: &mut PgConnection) -> Files {
     files
 }
 
-async fn load(db: &mut PgConnection, files: &Files, day: Date) {
+async fn load(db: &mut PgConnection, files: &Files, day: Date) -> Report {
     let (layout, kept) = (Layout::read(OPENING).unwrap(), files.0.join("kept"));
-    load_day(db, &files.places(&kept, Some(&layout)), day, false).await.unwrap();
+    load_day(db, &files.places(&kept, Some(&layout)), day, false).await.unwrap()
 }
 
 async fn compared(db: &mut PgConnection) -> Comparison {
     let calendar = reference::calendar(db).await.unwrap();
     let before = positions::before(db, &calendar, WEDNESDAY).await.unwrap();
     positions::compare_opening(db, WEDNESDAY, &before).await.unwrap().unwrap()
+}
+
+/// The future of January on ACME and calls on it, with tokens from `first`. The strikes are in paise.
+fn on_acme(files: &Files, day: Date, first: u32, lot: u32, strikes: [u32; 3]) {
+    let mut text = "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl\n\
+                    10,1,FUTIDX,NIFTY,1485613800,-1,XX,65,5\n"
+        .to_string();
+    text += &format!("20,2885,FUTSTK,ACME,1485613800,-1,XX,{lot},5\n");
+    for (token, strike) in (first..).zip(strikes) {
+        text += &format!("{token},2885,OPTSTK,ACME,1485613800,{strike},CE,{lot},5\n");
+    }
+    files.put(day, &format!("NSE_FO_contract_{}.csv", day.strftime("%d%m%Y")), &text);
+}
+
+/// Over the night after Tuesday one share of ACME becomes two. Nobody has loaded Wednesday yet.
+async fn before_a_split(db: &mut PgConnection) -> Files {
+    let files = Files::new();
+    files.holidays("25-Dec-2026");
+    files.company_actions("ACME,Face Value Split (Sub-Division) - From Rs 10/- To Rs 5/-,30-Dec-2026\n");
+    files.whole_day(TUESDAY, MONDAY);
+    on_acme(&files, TUESDAY, 21, 50, [9000, 10000, 11000]);
+    let before = ["20,,ACME,,2027-01-28,,,106,100,100,106,5", "22,,ACME,,2027-01-28,100.00,CE,8,8,100,8,5"];
+    files.closing(TUESDAY, ("NSE", "FO"), MONDAY, &before);
+    let lines = "C1,ACME,EQ,,,,10,1000,,\nC1,ACME,,28-01-2027,,,50,5300,,\nC1,ACME,,28-01-2027,100,CE,,,50,400\n";
+    files.put(TUESDAY, "open_29122026.csv", lines);
+    load(db, &files, TUESDAY).await;
+    files.whole_day(WEDNESDAY, TUESDAY);
+    on_acme(&files, WEDNESDAY, 31, 100, [4500, 5000, 5500]);
+    files.closing(WEDNESDAY, ("NSE", "CM"), TUESDAY, &["2885,INE002A01018,ACME,EQ,,,,110,99,,110,"]);
+    let closed = ["20,,ACME,,2027-01-28,,,112,106,110,112,5", "22,,ACME,,2027-01-28,100.00,CE,9,8,110,9,5"];
+    files.closing(WEDNESDAY, ("NSE", "FO"), TUESDAY, &closed);
+    files
+}
+
+fn notes(report: &Report, what: &str) -> Vec<String> {
+    report.files.iter().filter(|f| f.what == what).flat_map(|f| f.notes.clone()).collect()
 }
 
 /// By client, with the quantity and the cost.
@@ -157,4 +194,71 @@ async fn r17_r18_the_status_page_says_who_opened_the_day_and_what_differs(pool: 
     step(30).await;
     let same = step(45).await.unwrap();
     assert_eq!((same.state, same.detail.contains("are also ours")), (State::Ok, true), "{}", same.detail);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r22_a_split_changes_quantities_and_prices_and_leaves_the_value(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = before_a_split(&mut db).await;
+    let report = load(&mut db, &files, WEDNESDAY).await;
+    let said = "ACME: a company action changed 4 contracts, 100 are what 50 were";
+    assert_eq!(notes(&report, "NSE F&O contracts")[1], said, "{report}");
+    let day = reference::read_snapshot(&mut db, WEDNESDAY).await.unwrap();
+    let close = |segment, token| day.days[&segment].by_token(token).unwrap().closing.as_ref().unwrap().close.unwrap();
+    assert_eq!((close(NseCash, 2885), close(NseFo, 20), close(NseFo, 32)), (dec!(55), dec!(56), dec!(4.5)));
+
+    let changes = reference::changed_overnight(&mut db, WEDNESDAY).await.unwrap();
+    let stays_itself: Vec<_> = changes.iter().map(|c| c.contract == c.became).collect();
+    assert_eq!(stays_itself, [true, false, false, false], "the future first, then the options");
+
+    close_days(&mut db, WEDNESDAY).await.unwrap();
+    open_from_own(&mut db, WEDNESDAY).await.unwrap();
+    let own = [(20, dec!(1000)), (100, dec!(5300)), (-100, dec!(-400))];
+    let mut found: Vec<_> = opening(&mut db).await.into_iter().map(|(_, quantity, cost)| (quantity, cost)).collect();
+    found.sort_by_key(|(quantity, _)| own.iter().position(|(q, _)| q == quantity));
+    assert_eq!(found, own);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r23_a_file_with_the_old_strikes_opens_the_new_contracts(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = before_a_split(&mut db).await;
+    let old = "C1,ACME,EQ,,,,20,1000,,\nC1,ACME,,28-01-2027,,,50,5600,,\nC1,ACME,,28-01-2027,100,CE,,,50,400\n";
+    files.put(WEDNESDAY, "open_30122026.csv", old);
+    let report = load(&mut db, &files, WEDNESDAY).await;
+    close_days(&mut db, WEDNESDAY).await.unwrap();
+    assert_eq!(compared(&mut db).await, Comparison { differences: vec![], compared: 3 }, "{report}");
+    let in_old_terms = opening(&mut db).await;
+    assert!(in_old_terms.contains(&("C1".into(), -100, dec!(-400))), "{in_old_terms:?}");
+
+    let new = "C1,ACME,EQ,,,,20,1000,,\nC1,ACME,,28-01-2027,,,100,5600,,\nC1,ACME,,28-01-2027,50,CE,,,100,400\n";
+    files.put(WEDNESDAY, "open_30122026.csv", new);
+    load(&mut db, &files, WEDNESDAY).await;
+    assert_eq!(opening(&mut db).await, in_old_terms, "a file that knows the split already says the same");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_an_action_that_nobody_has_or_understands_is_named(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = before_a_split(&mut db).await;
+    let list = |line: &str| files.list("cf-ca-equities.csv", &format!("SYMBOL,PURPOSE,EX-DATE\n{line},30-Dec-2026\n"));
+    list("OTHER,Dividend - Rs 2 Per Share");
+    let report = load(&mut db, &files, WEDNESDAY).await;
+    let said = notes(&report, "NSE F&O contracts");
+    assert!(said[1].ends_with("The list of company actions does not have it, so shares stay as they were"), "{said:?}");
+    assert!(!report.warnings.iter().any(|w| w.starts_with("no list")), "{report}");
+
+    list("ACME,Demerger");
+    let report = load(&mut db, &files, WEDNESDAY).await;
+    let unclear = "ACME: \"Demerger\": this changes the share, and only a person can say how";
+    assert!(report.warnings.iter().any(|w| w == unclear), "{report}");
+
+    // the list comes later than the contracts
+    list("ACME,Face Value Split From Rs 10 To Rs 5");
+    let report = load(&mut db, &files, WEDNESDAY).await;
+    let said = notes(&report, "Company actions");
+    assert!(said.iter().any(|n| n.ends_with("100 are what 50 were")), "{said:?}");
 }

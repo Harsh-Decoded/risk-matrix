@@ -78,9 +78,11 @@ P-7.2 | The day by itself: loading, runs, special sessions, clean-up | done | ag
         application/automatic.rs; migration 0071; pull request 23; closed K-3, K-32, K-43, K-61
 P-7.3 | Backup container with restore tests | done | agent | 2026-12-29 | 2026-12-29 | infra/backup; migration 0072;
         decision 0071; scripts/smoke-backup.sh; pull request 25
-P-7.4 | Expiry, settlement, comparison with the broker's file | in review | agent | 2026-12-29 | 2026-12-29 |
-        positions/src/domain/{ending,expected,comparison}.rs; migration 0073; decision 0072
-P-7.5 | Company actions | todo | agent | 2026-12-29 | 2026-12-29 | -
+P-7.4 | Expiry, settlement, comparison with the broker's file | done | agent | 2026-12-29 | 2026-12-29 |
+        positions/src/domain/{ending,expected,comparison}.rs; migration 0073; decision 0072;
+        pull request 27
+P-7.5 | Company actions | in review | agent | 2026-12-29 | 2026-12-29 |
+        reference/src/domain/{company_action,overnight,contract_changes}.rs; migration 0074; decision 0073; closed K-31
 P-7.6 | Downloads | todo | agent | 2026-12-29 | 2026-12-29 | - | the library aes is approved (Q-70)
 P-7.7 | Reports | todo | agent | 2026-12-29 | 2026-12-29 | -
 P-7.8 | Five trading days without a person | blocked | agent | 2026-12-29 | 2026-12-29 | - | needs the server and Q-1, Q-30

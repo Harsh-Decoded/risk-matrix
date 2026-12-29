@@ -2,6 +2,7 @@
 //! load can stop anywhere and be started again.
 
 mod bans;
+mod company_actions;
 mod index_options;
 mod rules;
 
@@ -14,7 +15,7 @@ use jiff::civil::Date;
 use kernel::{Exchange, Segment};
 use margin::day_files;
 use margin::{DayFile, FileKind, StoredFile};
-use positions::{BrokerLine, Layout, LeftOut, Matching, OpenedBy};
+use positions::{BrokerLine, Former, Layout, LeftOut, Matching, OpenedBy};
 use reference::files::{self, FileProblem, Lines, Refusal, Refused};
 use reference::{BrokerAccount, Calendar, Client, DayState, Finder, Snapshot, StoreError, in_words};
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
@@ -133,10 +134,12 @@ async fn load(
         now,
         clients_are_new: *clients_are_new,
         contracts_are_new: false,
+        actions_are_new: false,
         report: Report { day, segments: vec![], files: vec![], unused: vec![], warnings: vec![] },
     };
     run.holidays(&standing).await?;
     run.special_sessions(&standing).await?;
+    run.company_actions(&standing).await?;
     run.clients(&standing).await?;
     run.other_names(&standing).await?;
     run.limits(&standing).await?;
@@ -150,6 +153,7 @@ async fn load(
     }
     let trades = run.report.segments.iter().any(|s| s.state != DayState::Closed);
     if trades {
+        run.look_at_actions(calendar.previous_trading_day(Segment::NseCash, day)).await?;
         run.funds(&of_day, &mut used).await?;
     }
     let is_open = |s: &SegmentReport| s.segment == Segment::NseFo && s.state != DayState::Closed;
@@ -199,6 +203,8 @@ struct Run<'a> {
     clients_are_new: bool,
     /// The same of the contracts of any segment.
     contracts_are_new: bool,
+    /// Whether this load has stored a list of company actions.
+    actions_are_new: bool,
     report: Report,
 }
 
@@ -367,6 +373,9 @@ impl Run<'_> {
             }
         }
         let has_contracts = has_contracts || contracts_are_new;
+        if has_contracts {
+            self.changed_contracts(segment, contracts_are_new).await?;
+        }
 
         let input = Input::ClosingPrices(segment);
         if let Some(file) = self.choose(input, previous, files, used) {
@@ -463,8 +472,10 @@ impl Run<'_> {
         let read = |bytes: &[u8]| positions::read_broker_file(bytes, layout);
         let Some(mut list) = self.prepare(input, file, true, read).await? else { return Ok(()) };
         let expired = self.expired(&list.items, &snapshot).await?;
+        let changed = reference::read_changed(self.db, self.day, snapshot.other_names.clone()).await?;
+        let former = Former { finder: Finder::new(Arc::new(changed.formerly)), changes: changed.changes };
         let finder = Finder::new(Arc::new(snapshot));
-        let opened = Matching::new(self.day, &finder, &expired, layout.counts_in).open(&list.items);
+        let opened = Matching::new(self.day, &finder, &expired, &former, layout.counts_in).open(&list.items);
 
         list.notes.extend(opened.taken_as.iter().cloned());
         list.notes.extend(name_some(&opened.left_out));
@@ -606,7 +617,8 @@ impl Run<'_> {
                 out.notes = describe("left out", &lines.left_out);
                 out.notes.extend(describe("cannot be read", &lines.bad));
                 out.items = lines.good;
-                match doubt(out.size, journal::last_lines(self.db, input).await?, input.needs_every_line()) {
+                let last = if input.differs_in_length() { None } else { journal::last_lines(self.db, input).await? };
+                match doubt(out.size, last, input.needs_every_line()) {
                     _ if out.items.is_empty() => out.notes.push("no line of it can be used".into()),
                     // what is in use was believed before, or a person accepted it
                     Some(reason) if !self.accept_doubtful && !is_in_use => out.notes.push(reason),

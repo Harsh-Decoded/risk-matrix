@@ -10,6 +10,8 @@ pub enum Input {
     Holidays,
     /// Trading on days that would be closed, or at other hours.
     SpecialSessions,
+    /// Bonus, split, rights, dividends.
+    CompanyActions,
     BrokerAccounts,
     Clients,
     OtherNames,
@@ -39,9 +41,20 @@ pub enum Input {
 }
 
 /// See `Input::is_standing`.
-pub const STANDING: [Input; 9] = {
+pub const STANDING: [Input; 10] = {
     use Input::*;
-    [Holidays, SpecialSessions, BrokerAccounts, Clients, OtherNames, Limits, IndexLimits, Rules, OwnBans]
+    [
+        Holidays,
+        SpecialSessions,
+        CompanyActions,
+        BrokerAccounts,
+        Clients,
+        OtherNames,
+        Limits,
+        IndexLimits,
+        Rules,
+        OwnBans,
+    ]
 };
 
 impl Input {
@@ -50,6 +63,7 @@ impl Input {
         match self {
             Self::Holidays => "holidays".into(),
             Self::SpecialSessions => "special sessions".into(),
+            Self::CompanyActions => "company actions".into(),
             Self::BrokerAccounts => "broker accounts".into(),
             Self::Clients => "clients".into(),
             Self::OtherNames => "other names".into(),
@@ -74,6 +88,7 @@ impl Input {
         match self {
             Self::Holidays => "Holidays".into(),
             Self::SpecialSessions => "Special trading sessions".into(),
+            Self::CompanyActions => "Company actions".into(),
             Self::BrokerAccounts => "Broker accounts".into(),
             Self::Clients => "Clients".into(),
             Self::OtherNames => "Other names of contracts".into(),
@@ -102,6 +117,12 @@ impl Input {
     /// Whether one line that cannot be read stops the whole file. A client whose limit is left out would have none.
     pub fn needs_every_line(self) -> bool {
         self == Self::Limits
+    }
+
+    /// Whether a short file is as good as a long one. Companies do most in the months of their results, and a person may
+    /// ask for a few days only.
+    pub fn differs_in_length(self) -> bool {
+        self == Self::CompanyActions
     }
 
     /// Whether several files of this kind are in use beside each other. Their names tell them apart.
@@ -170,6 +191,9 @@ pub fn recognise(file_name: &str) -> Option<(Input, Option<Date>)> {
         "own-bans.csv" => return Some((Input::OwnBans, None)),
         "special-sessions.csv" => return Some((Input::SpecialSessions, None)),
         n if n.starts_with("holidays") && n.ends_with(".json") => return Some((Input::Holidays, None)),
+        // the name that NSE's website gives has the first and the last date in it
+        n if n.starts_with("cf-ca-equities") && n.ends_with(".csv") => return Some((Input::CompanyActions, None)),
+        n if n.starts_with("company-actions") && n.ends_with(".json") => return Some((Input::CompanyActions, None)),
         _ => {}
     }
     if let Some((file, date)) = margin::recognise(&name) {
@@ -216,6 +240,8 @@ mod tests {
             ("DailyIndexFile29122026.csv", Input::IndexCloses(Exchange::Mcx), day),
             ("MCXScrips.bcp", Input::Contracts(Segment::Mcx), None),
             ("holidays-2027.json", Input::Holidays, None),
+            ("CF-CA-equities-01-12-2026-to-28-02-2027.csv", Input::CompanyActions, None),
+            ("company-actions-20261229.json", Input::CompanyActions, None),
             ("limits.csv", Input::Limits, None),
             ("Funds.csv", Input::Funds, None),
             ("fo_secban_29122026.csv", Input::BanList, day),

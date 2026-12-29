@@ -1,10 +1,11 @@
-//! What a day should open with by our own count: what was held at the close, less what ended, plus what was delivered.
+//! What a day should open with by our own count: what was held at the close, less what ended, plus what was delivered,
+//! and all of it as company actions left it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use jiff::civil::Date;
 use kernel::Segment;
-use reference::Identity;
+use reference::{Contract, Identity, Now, Ratio};
 use rust_decimal::Decimal;
 
 use crate::domain::ending::{Becomes, EndOfDay, Endings, Settlement};
@@ -37,8 +38,17 @@ pub struct Expected {
     pub unknown: Vec<LeftOut>,
 }
 
+/// What company actions made of contracts between the end of the day before and the next one.
+#[derive(Debug, Default)]
+pub struct Actions {
+    /// Futures and options, by contract.
+    pub contracts: HashMap<i64, Now>,
+    /// By segment and underlying, because the last day of two exchanges can differ.
+    pub shares: HashMap<(Segment, i64), Ratio>,
+}
+
 /// `booked` is what the day before had booked already, and `next` the next trading day of each segment.
-pub fn expect(day: &EndOfDay, booked: Vec<Booked>, next: impl Fn(Segment) -> Date) -> Expected {
+pub fn expect(day: &EndOfDay, booked: Vec<Booked>, actions: &Actions, next: impl Fn(Segment) -> Date) -> Expected {
     let endings = Endings::new(day);
     let settlements = endings.settlements(&next);
     let settled: BTreeMap<(&str, i64), &Settlement> =
@@ -89,9 +99,14 @@ pub fn expect(day: &EndOfDay, booked: Vec<Booked>, next: impl Fn(Segment) -> Dat
             let price = if quantity == 0 { Decimal::ZERO } else { endings.end_price(c)? };
             Some(Decimal::from(quantity) * c.terms.multiplier * price)
         });
-        ExpectedLine { client, segment, contract, quantity, cost: cost.round_dp(DECIMALS), value }
+        let mut line = ExpectedLine { client, segment, contract, quantity, cost, value };
+        if let Some((_, c)) = endings.contract(contract) {
+            actions.apply(&mut line, c);
+        }
+        ExpectedLine { cost: line.cost.round_dp(DECIMALS), ..line }
     };
     out.lines = held.into_iter().map(line).collect();
+    out.lines.sort_by(|a, b| (&a.client, a.contract).cmp(&(&b.client, b.contract)));
     let gain = |((client, contract), (segment, amount)): ((String, String), (_, Decimal))| Booked {
         client,
         segment,
@@ -100,6 +115,20 @@ pub fn expect(day: &EndOfDay, booked: Vec<Booked>, next: impl Fn(Segment) -> Dat
     };
     out.booked = gains.into_iter().map(gain).filter(|b| !b.amount.is_zero()).collect();
     out
+}
+
+impl Actions {
+    /// The value stays: more shares are worth less each. Only a dividend that the exchange takes off the price of a future
+    /// is neither won nor lost, so it leaves what was paid too.
+    fn apply(&self, line: &mut ExpectedLine, contract: &Contract) {
+        if let Some(ratio) = self.shares.get(&(line.segment, contract.underlying_id)) {
+            line.quantity = ratio.quantity(line.quantity);
+        } else if let Some(now) = self.contracts.get(&line.contract) {
+            let lowered = Decimal::from(line.quantity) * contract.terms.multiplier * now.lowered;
+            (line.cost, line.value) = (line.cost - lowered, line.value.map(|v| v - lowered));
+            (line.contract, line.quantity) = (now.contract, now.ratio.quantity(line.quantity));
+        }
+    }
 }
 
 impl Expected {
@@ -132,7 +161,7 @@ pub mod tests {
         let mut day = end_of_day(vec![]);
         let position = |(contract, quantity, paid): &(i64, i64, Decimal)| held(&day, *contract, *quantity, *paid);
         day.positions = held_at_the_end.iter().map(position).collect();
-        let expected = expect(&day, vec![], |_| NEXT);
+        let expected = expect(&day, vec![], &Actions::default(), |_| NEXT);
         (day, expected)
     }
 
@@ -157,7 +186,7 @@ pub mod tests {
         let before = Booked { client: "C1".into(), segment: None, contract: "OLD".into(), amount: dec!(3) };
         let mut day = end_of_day(vec![]);
         day.positions = vec![held(&day, INDEX_FUTURE, 2, dec!(480)), held(&day, INDEX_CALL, 5, dec!(35))];
-        let expected = expect(&day, vec![before], |_| NEXT);
+        let expected = expect(&day, vec![before], &Actions::default(), |_| NEXT);
         assert_eq!(lines(&expected), []);
         assert_eq!(
             booked(&expected),
@@ -189,12 +218,48 @@ pub mod tests {
         assert_eq!(booked(&expected), [("GOLD 29 Dec 2026 900 call", dec!(6000))]);
     }
 
+    fn after(actions: &Actions, held_at_the_end: &[(i64, i64, Decimal)]) -> Vec<ExpectedLine> {
+        let (day, _) = expected(held_at_the_end);
+        expect(&day, vec![], actions, |_| NEXT).lines
+    }
+
+    #[test]
+    fn r22_a_bonus_gives_more_shares_at_the_same_cost() {
+        let bonus = Ratio::new(dec!(3), dec!(2)).unwrap();
+        let actions = Actions { shares: HashMap::from([((Segment::NseCash, ACME), bonus)]), ..Actions::default() };
+        let lines = after(&actions, &[(SHARE, 11, dec!(1000)), (SHARE_ON_BSE, 10, dec!(900))]);
+        assert_eq!((lines[0].quantity, lines[0].cost, lines[0].value), (16, dec!(1000), Some(dec!(1210))));
+        assert_eq!(
+            (lines[1].contract, lines[1].quantity),
+            (SHARE_ON_BSE, 10),
+            "that exchange has seen the day already"
+        );
+    }
+
+    #[test]
+    fn r22_a_split_moves_a_future_to_its_new_lots() {
+        let now = Now { contract: 77, ratio: Ratio::new(dec!(500), dec!(100)).unwrap(), lowered: dec!(0) };
+        let actions = Actions { contracts: HashMap::from([(LATER_FUTURE, now)]), ..Actions::default() };
+        let lines = after(&actions, &[(LATER_FUTURE, -100, dec!(-11000)), (SHARE, 1, dec!(100))]);
+        let found: Vec<_> = lines.iter().map(|l| (l.contract, l.quantity, l.cost, l.value)).collect();
+        assert_eq!(found[0], (SHARE, 1, dec!(100), Some(dec!(110))), "the share has no action on the list");
+        assert_eq!(found[1], (77, -500, dec!(-11000), Some(dec!(-11200))));
+    }
+
+    #[test]
+    fn a_dividend_that_the_exchange_takes_off_a_future_is_neither_won_nor_lost() {
+        let now = Now { contract: LATER_FUTURE, ratio: Ratio::ONE, lowered: dec!(10) };
+        let actions = Actions { contracts: HashMap::from([(LATER_FUTURE, now)]), ..Actions::default() };
+        let lines = after(&actions, &[(LATER_FUTURE, 5, dec!(500))]);
+        assert_eq!((lines[0].quantity, lines[0].cost, lines[0].value), (5, dec!(450), Some(dec!(510))));
+    }
+
     #[test]
     fn a_position_that_ended_without_a_price_is_named() {
         let mut day = end_of_day(vec![]);
         day.closings.remove(&INDEX_FUTURE);
         day.positions = vec![held(&day, INDEX_FUTURE, 2, dec!(480))];
-        let expected = expect(&day, vec![], |_| NEXT);
+        let expected = expect(&day, vec![], &Actions::default(), |_| NEXT);
         assert_eq!((expected.lines.len(), expected.booked.len()), (0, 0));
         assert_eq!(expected.unknown[0].contract, "INDEX 29 Dec 2026 future");
         assert_eq!(expected.unknown[0].reason, "it has ended, and its final price is not known");

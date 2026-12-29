@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use jiff::civil::Date;
 use kernel::Segment;
-use reference::{Contract, Finder, Identity, Side, in_words};
+use reference::{Contract, ContractChanges, Finder, Identity, Now, Side, in_words};
 use rust_decimal::Decimal;
 use trades::settings::Unit;
 
@@ -36,11 +36,18 @@ pub struct Opened {
     pub taken_as: Vec<String>,
 }
 
+/// Contracts that a company action changed, under the names that they had before.
+pub struct Former {
+    pub finder: Finder,
+    pub changes: ContractChanges,
+}
+
 /// `expired` knows the contracts that ended before the day, with the closing prices of their last day.
 pub struct Matching<'f> {
     day: Date,
     finder: &'f Finder,
     expired: &'f Finder,
+    former: &'f Former,
     counts_in: Unit,
     /// Every symbol with the expiries it has, apart for futures, calls and puts.
     expiries: HashSet<(Segment, &'f str, Option<Side>, Date)>,
@@ -50,18 +57,20 @@ enum Found<'f> {
     Listed(&'f Contract),
     /// Not under the broker's name for it. The text says what was taken instead.
     Instead(&'f Contract, String),
+    /// The contract that the line names, and what it is now.
+    Former(&'f Contract, Now),
     Expired(Option<(Segment, &'f Contract)>),
 }
 
 impl<'f> Matching<'f> {
-    pub fn new(day: Date, finder: &'f Finder, expired: &'f Finder, counts_in: Unit) -> Self {
+    pub fn new(day: Date, finder: &'f Finder, expired: &'f Finder, former: &'f Former, counts_in: Unit) -> Self {
         let days = finder.day().days.iter();
         let expiries = days.flat_map(|(segment, d)| {
             d.contracts()
                 .iter()
                 .filter_map(|c| Some((*segment, c.identity.symbol(), side(&c.identity), c.identity.expiry()?)))
         });
-        Self { day, finder, expired, counts_in, expiries: expiries.collect() }
+        Self { day, finder, expired, former, counts_in, expiries: expiries.collect() }
     }
 
     pub fn open(&self, lines: &[BrokerLine]) -> Opened {
@@ -69,13 +78,22 @@ impl<'f> Matching<'f> {
         let mut booked: BTreeMap<(&str, String), (Option<Segment>, Decimal)> = BTreeMap::new();
         let mut taken_as: BTreeMap<String, String> = BTreeMap::new();
         let mut out = Opened::default();
+        let as_before = self.written_as_before(lines);
         for line in lines {
-            let result = self.find(line).and_then(|found| {
-                let contract = match found {
-                    Found::Listed(contract) => contract,
+            let result = self.find(line, &as_before).and_then(|found| {
+                let mut cost = line.cost;
+                let (contract, quantity) = match found {
+                    Found::Listed(contract) => (contract.id, self.counted(line, contract)?),
                     Found::Instead(contract, note) => {
                         taken_as.insert(line.contract.to_string(), note);
-                        contract
+                        (contract.id, self.counted(line, contract)?)
+                    }
+                    Found::Former(contract, now) => {
+                        let before = self.counted(line, contract)?;
+                        let quantity = now.ratio.quantity(before);
+                        taken_as.insert(line.contract.to_string(), self.changed(contract, now));
+                        cost -= Decimal::from(before) * contract.terms.multiplier * now.lowered;
+                        (now.contract, quantity)
                     }
                     Found::Expired(contract) => {
                         let gain = self.gain(line, contract)?;
@@ -84,10 +102,9 @@ impl<'f> Matching<'f> {
                         return Ok(());
                     }
                 };
-                let quantity = self.counts_in.to_exchange(line.quantity, &contract.terms)?;
-                let sum = held.entry((&line.client, contract.id)).or_default();
+                let sum = held.entry((&line.client, contract)).or_default();
                 sum.0 = sum.0.checked_add(quantity).ok_or("the quantity is too large")?;
-                sum.1 += line.cost;
+                sum.1 += cost;
                 Ok(())
             });
             if let Err(reason) = result {
@@ -113,12 +130,66 @@ impl<'f> Matching<'f> {
         out
     }
 
-    fn find(&self, line: &BrokerLine) -> Result<Found<'f>, String> {
+    fn counted(&self, line: &BrokerLine, contract: &Contract) -> Result<i64, String> {
+        self.counts_in.to_exchange(line.quantity, &contract.terms)
+    }
+
+    /// The contract that had this name before a company action, and what it is now.
+    fn former(&self, line: &BrokerLine) -> Option<(Segment, &'f Contract, Now)> {
+        line.contract.expiry().filter(|e| *e >= self.day)?;
+        line.segments.iter().find_map(|segment| {
+            let contract = self.former.finder.by_identity(*segment, &line.contract)?;
+            Some((*segment, contract, self.former.changes.of_former(contract.id)?))
+        })
+    }
+
+    /// The shares, by segment and underlying, on which the broker still writes futures and options as they were before a
+    /// company action. One name can stand for two options, the old one and the new one, so a single line does not say it.
+    /// But one that nobody lists any more does, and so does a quantity that fits the old lot only.
+    fn written_as_before(&self, lines: &[BrokerLine]) -> HashSet<(Segment, i64)> {
+        let of_line = |line: &BrokerLine| {
+            let (segment, before, now) = self.former(line)?;
+            let is_before = match self.finder.by_identity(segment, &line.contract) {
+                None => true,
+                Some(today) => {
+                    let fits = |c: &Contract| self.counted(line, c).is_ok_and(|q| q % c.terms.lot_size == 0);
+                    !now.ratio.is_one() && fits(before) && !fits(today)
+                }
+            };
+            is_before.then_some((segment, before.underlying_id))
+        };
+        lines.iter().filter_map(of_line).collect()
+    }
+
+    /// What is said about a line that names a contract of before.
+    fn changed(&self, contract: &Contract, now: Now) -> String {
+        let days = self.finder.day().days.values();
+        let today = days.flat_map(|d| d.contracts()).find(|c| c.id == now.contract);
+        let mut out = "changed by a company action".to_string();
+        if let Some(today) = today.filter(|c| c.identity != contract.identity) {
+            out += &format!(", taken as {}", today.identity);
+        }
+        if !now.ratio.is_one() {
+            let (before, after) = (contract.terms.lot_size, now.ratio.quantity(contract.terms.lot_size));
+            out += &format!(", {after} for {before}");
+        }
+        if !now.lowered.is_zero() {
+            out += &format!(", {} taken off its price", now.lowered.normalize());
+        }
+        out
+    }
+
+    fn find(&self, line: &BrokerLine, as_before: &HashSet<(Segment, i64)>) -> Result<Found<'f>, String> {
         let exact = |finder: &'f Finder| {
             line.segments.iter().find_map(|s| Some((*s, finder.by_identity(*s, &named_in(*s, &line.contract))?)))
         };
         if line.contract.expiry().is_some_and(|e| e < self.day) {
             return Ok(Found::Expired(exact(self.expired)));
+        }
+        if let Some((segment, contract, now)) = self.former(line)
+            && as_before.contains(&(segment, contract.underlying_id))
+        {
+            return Ok(Found::Former(contract, now));
         }
         let found = exact(self.finder);
         if let Some(contract) = self.other_series(line, found.map(|(_, c)| c)) {
@@ -246,7 +317,7 @@ mod tests {
     use std::sync::Arc;
 
     use jiff::civil::date;
-    use reference::{ClosingPrices, DayState, SegmentDay, Snapshot, Terms};
+    use reference::{Change, ClosingPrices, DayState, SegmentDay, Snapshot, Terms};
     use rust_decimal::dec;
 
     use super::*;
@@ -288,17 +359,30 @@ mod tests {
         )
     }
 
-    fn finder(contracts: Vec<(Segment, Vec<Contract>)>) -> Finder {
+    fn finder_of(contracts: Vec<(Segment, Vec<Contract>)>) -> Finder {
         let days = contracts.into_iter().map(|(s, c)| (s, SegmentDay::new(DAY, DayState::Ready, c))).collect();
         let other_names = [((Segment::NseFo, "INDEX 50".into()), "INDEX".into())].into();
         Finder::new(Arc::new(Snapshot { days, other_names, ..Snapshot::default() }))
     }
 
     fn open(contracts: Vec<(Segment, Vec<Contract>)>, expired: Vec<(Segment, Vec<Contract>)>, text: &[&str]) -> Opened {
-        let (finder, expired) = (finder(contracts), finder(expired));
+        open_after(contracts, expired, vec![], &[], text)
+    }
+
+    /// `former` are contracts of NSE as they were before `changes`, which hold from the day on.
+    fn open_after(
+        contracts: Vec<(Segment, Vec<Contract>)>,
+        expired: Vec<(Segment, Vec<Contract>)>,
+        former: Vec<Contract>,
+        changes: &[Change],
+        text: &[&str],
+    ) -> Opened {
+        let (finder, expired) = (finder_of(contracts), finder_of(expired));
+        let changes = changes.iter().map(|c| (DAY, c.clone())).collect();
+        let former = Former { finder: finder_of(vec![(Segment::NseFo, former)]), changes };
         let lines: Vec<BrokerLine> =
             text.iter().zip(1..).map(|(t, number)| BrokerLine { number, ..line(t).unwrap() }).collect();
-        Matching::new(DAY, &finder, &expired, Unit::PriceUnits).open(&lines)
+        Matching::new(DAY, &finder, &expired, &former, Unit::PriceUnits).open(&lines)
     }
 
     /// The contract of the only line, or why it was left out.
@@ -399,6 +483,73 @@ mod tests {
         let reason = |what: &str| Err(format!("it expired on 24 Dec 2026, and {what}"));
         assert_eq!(gain("C1,OTHER,,DEC 24 2026,,,5,100,,"), reason("its final price is not known"));
         assert_eq!(gain("C1,NOBODY,,DEC 24 2026,,,5,100,,"), reason("no contract has this name"));
+    }
+
+    const LATER: Date = date(2027, 1, 28);
+
+    /// A call on ACME with this strike and lot.
+    fn of_acme(id: i64, strike: Decimal, lot_size: i64) -> Contract {
+        let identity = Identity::Option { symbol: "ACME".into(), expiry: LATER, strike, side: Side::Call };
+        let mut out = contract(id, identity, None);
+        out.terms.lot_size = lot_size;
+        out
+    }
+
+    fn future_of_acme(lot_size: i64) -> Contract {
+        let mut out = future(1, "ACME", LATER);
+        out.terms.lot_size = lot_size;
+        out
+    }
+
+    /// A split of one share into two made the calls at 400 and 200, with lots of 50, those at 200 and 100.
+    fn after_a_split(text: &[&str]) -> Opened {
+        let today = vec![future_of_acme(100), of_acme(2, dec!(200), 100), of_acme(4, dec!(100), 100)];
+        let before = vec![future_of_acme(50), of_acme(3, dec!(400), 50), of_acme(2, dec!(200), 50)];
+        let one = |contract, became| Change { contract, became, lot_before: 50, lot_after: 100, lowered: dec!(0) };
+        open_after(vec![(Segment::NseFo, today)], vec![], before, &[one(1, 1), one(3, 2), one(2, 4)], text)
+    }
+
+    fn held(opened: &Opened) -> Vec<(i64, i64, Decimal)> {
+        opened.lines.iter().map(|l| (l.contract, l.quantity, l.cost)).collect()
+    }
+
+    #[test]
+    fn r23_a_strike_that_nobody_lists_any_more_leads_to_the_new_contract() {
+        let opened = after_a_split(&["C1,ACME,,JAN 28 2027,400,CE,50,500,,"]);
+        assert_eq!(held(&opened), [(2, 100, dec!(500))]);
+        let note =
+            "ACME 28 Jan 2027 400 call: changed by a company action, taken as ACME 28 Jan 2027 200 call, 100 for 50";
+        assert_eq!(opened.taken_as, [note]);
+    }
+
+    #[test]
+    fn r23_one_old_strike_says_that_the_broker_writes_all_lines_of_the_share_as_before() {
+        let opened = after_a_split(&[
+            "C1,ACME,,JAN 28 2027,400,CE,50,500,,",
+            "C2,ACME,,JAN 28 2027,200,CE,100,900,,",
+            "C2,ACME,,JAN 28 2027,,,100,30000,,",
+        ]);
+        assert_eq!(held(&opened), [(2, 100, dec!(500)), (1, 200, dec!(30000)), (4, 200, dec!(900))]);
+    }
+
+    #[test]
+    fn r23_a_quantity_that_fits_the_old_lot_only_says_it_too() {
+        assert_eq!(held(&after_a_split(&["C1,ACME,,JAN 28 2027,200,CE,150,500,,"])), [(4, 300, dec!(500))]);
+        let of_today = after_a_split(&["C1,ACME,,JAN 28 2027,200,CE,100,500,,", "C1,ACME,,JAN 28 2027,,,100,900,,"]);
+        assert_eq!(held(&of_today), [(1, 100, dec!(900)), (2, 100, dec!(500))], "nothing says that it is old");
+        assert_eq!(of_today.taken_as, [""; 0]);
+    }
+
+    #[test]
+    fn r23_a_dividend_that_was_taken_off_the_strikes_is_taken_off_the_cost_of_the_future() {
+        let today = vec![future_of_acme(50), of_acme(2, dec!(190), 50)];
+        let before = vec![future_of_acme(50), of_acme(3, dec!(200), 50)];
+        let one = |contract, became, lowered| Change { contract, became, lot_before: 1, lot_after: 1, lowered };
+        let changes = [one(1, 1, dec!(10)), one(3, 2, dec!(0))];
+        let text = ["C1,ACME,,JAN 28 2027,200,CE,50,500,,", "C1,ACME,,JAN 28 2027,,,50,10000,,"];
+        let opened = open_after(vec![(Segment::NseFo, today)], vec![], before, &changes, &text);
+        assert_eq!(held(&opened), [(1, 50, dec!(9500)), (2, 50, dec!(500))]);
+        assert_eq!(opened.taken_as[1], "ACME 28 Jan 2027 future: changed by a company action, 10 taken off its price");
     }
 
     #[test]

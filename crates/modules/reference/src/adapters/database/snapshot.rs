@@ -7,6 +7,7 @@ use kernel::Segment;
 use rust_decimal::Decimal;
 use sqlx::{Connection, PgConnection};
 
+use super::adjusted::in_terms_of;
 use super::clients::{read_accounts, read_clients};
 use super::codes::{self, Code};
 use super::contracts::{ContractRow, read_underlyings};
@@ -21,7 +22,7 @@ macro_rules! columns {
     () => {
         "c.id, c.kind::text, c.underlying_id, c.symbol, c.series, c.expiry::text, c.strike, c.side::text,
          v.token, v.name, v.lot_size, v.multiplier, v.tick_size, v.units, v.asset_code,
-         p.contract_id IS NOT NULL AS has_closing, p.close, p.previous_close, p.settlement, p.underlying_price,
+         p.trade_date::text AS closed_on, p.close, p.previous_close, p.settlement, p.underlying_price,
          p.open_interest"
     };
 }
@@ -39,7 +40,7 @@ pub(super) struct Row {
     tick_size: Option<Decimal>,
     units: Decimal,
     asset_code: Option<String>,
-    has_closing: bool,
+    closed_on: Option<String>,
     close: Option<Decimal>,
     previous_close: Option<Decimal>,
     settlement: Option<Decimal>,
@@ -47,9 +48,16 @@ pub(super) struct Row {
     open_interest: Option<i64>,
 }
 
+/// A contract, and the day of its closing prices.
+pub(super) struct Closed {
+    pub contract: Contract,
+    pub on: Option<Date>,
+}
+
 impl Row {
-    pub fn contract(mut self) -> Result<Contract, sqlx::Error> {
-        Ok(Contract {
+    pub fn read(mut self) -> Result<Closed, sqlx::Error> {
+        let on = self.closed_on.as_deref().map(to_date).transpose()?;
+        let contract = Contract {
             id: self.contract.id,
             underlying_id: self.contract.underlying_id,
             identity: self.contract.identity()?,
@@ -62,14 +70,19 @@ impl Row {
                 units: self.units,
                 asset_code: self.asset_code,
             },
-            closing: self.has_closing.then_some(ClosingPrices {
+            closing: on.is_some().then_some(ClosingPrices {
                 close: self.close,
                 previous_close: self.previous_close,
                 settlement: self.settlement,
                 underlying: self.underlying_price,
                 open_interest: self.open_interest,
             }),
-        })
+        };
+        Ok(Closed { contract, on })
+    }
+
+    pub fn contract(self) -> Result<Contract, sqlx::Error> {
+        Ok(self.read()?.contract)
     }
 }
 
@@ -134,9 +147,11 @@ async fn read_contracts(
         .bind(segment.code())
         .bind(date.to_string())
         .bind(closes_of.to_string())
-        .fetch_all(db)
+        .fetch_all(&mut *db)
         .await?;
-    rows.into_iter().map(Row::contract).collect()
+    let mut closed = rows.into_iter().map(Row::read).collect::<Result<Vec<_>, _>>()?;
+    in_terms_of(db, segment, date, closes_of, closed.iter_mut()).await?;
+    Ok(closed.into_iter().map(|c| c.contract).collect())
 }
 
 /// The contracts that expired from `since` to the day before `day`, each with the closing prices of its last day.

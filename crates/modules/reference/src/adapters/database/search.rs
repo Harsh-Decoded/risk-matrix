@@ -6,6 +6,7 @@ use jiff::civil::Date;
 use kernel::Segment;
 use sqlx::PgConnection;
 
+use super::adjusted::in_terms_of;
 use super::codes::{self, Code};
 use super::snapshot::{Row, columns};
 use super::to_date;
@@ -123,12 +124,21 @@ pub async fn find_contracts(
     .bind(search.day.map(i32::from))
     .bind(search.month.map(i32::from))
     .bind(search.year.map(i32::from))
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
     let total = rows.first().map_or(0, |row| row.total);
-    let found = |r: FoundRow| {
-        let (segment, contract) = (codes::segment(&r.segment)?, r.row.contract()?);
-        Ok(FoundContract { segment, underlying: r.underlying, isin: r.isin, contract })
-    };
-    Ok(Found { total, contracts: rows.into_iter().map(found).collect::<Result<_, sqlx::Error>>()? })
+    let read = |r: FoundRow| Ok((codes::segment(&r.segment)?, r.underlying, r.isin, r.row.read()?));
+    let mut found = rows.into_iter().map(read).collect::<Result<Vec<_>, sqlx::Error>>()?;
+    for segment in segments {
+        let closes_of = calendar.previous_trading_day(*segment, day);
+        let of_segment = found.iter_mut().filter(|(s, ..)| s == segment).map(|(.., closed)| closed);
+        in_terms_of(db, *segment, day, closes_of, of_segment).await?;
+    }
+    let contracts = found.into_iter().map(|(segment, underlying, isin, closed)| FoundContract {
+        segment,
+        underlying,
+        isin,
+        contract: closed.contract,
+    });
+    Ok(Found { total, contracts: contracts.collect() })
 }
