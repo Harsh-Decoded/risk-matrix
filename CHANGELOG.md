@@ -167,14 +167,15 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - A fault in the folder of the copies does not hold up the copying of the changes, nor an older folder the nightly copy.
 - `restore` stops when the copies do not have the moment that was asked for, and gives the commands for the last moment before
   the gap and the first one after it. It said that all was well and gave an older state. When there are copies of several
-  databases, it lists all of them with their number and their times.
+  databases, it lists all of them with their number and their times, also when another one ran at that moment.
 - A damaged place at the end of the last whole file with changes, a file that was cut short, and a folder that cannot be read
   end a restore with the reason. They were taken for the end of the changes.
 - A second restore does not start beside the first, and a file that intake writes meanwhile is not replaced by an older one.
-- The backup goes on by itself after the clock of the server was ahead, after the share with the copies was away, and after the
-  share was full. Copies that were made in between take the place of no night, and kept files are copied every ten minutes.
+- The backup goes on by itself after the clock of the server was wrong, after the share with the copies was away, and after the
+  share was full. While the clock and the copies do not fit, the status page says so. Copies that were made in between take the place of no night, and kept files are copied every ten minutes.
 - Days that were missed are loaded before today when their files are there, for three trading days. After a restore to an
-  earlier day they could not be loaded any more.
+  earlier day they could not be loaded any more. The status page says when today waits for one of them, and has a line for
+  every day that failed.
 
 ### Security
 - A certificate that names an address in the own network as the place of its issuer leads nowhere, and what lies at such an

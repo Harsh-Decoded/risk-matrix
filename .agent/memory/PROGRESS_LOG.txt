@@ -2,13 +2,15 @@ PROGRESS LOG (newest first)
 
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.9
 DONE: A last look at the backup reproduced cases in which a restore said "done" with something missing. They are repaired, and
-  each has a step in scripts/smoke-backup.sh. Intake makes up for days that were missed, before it loads today.
+  each has a step in scripts/smoke-backup.sh. Intake makes up for days that were missed, before it loads today. Four agents
+  then tried to break this and found 19 more cases: a wrong clock, a moment at which another database ran, several missed days
+  of which one fails. They are repaired too, with tests in tests/missed_days.rs of day-cycle and steps in the same script.
 IN PROGRESS: nothing half done.
 NEXT STEP: P-7.8, five trading days on the server.
 BLOCKERS / WAITING ON: the server, the logins of the desk, and real files (Q-1, Q-20, Q-30).
 DECISIONS MADE: 0079.
 NOTES: This takes the place of what the next entry says about days between: only days before the last three trading days are
-  loaded by hand. scripts/smoke-backup.sh takes two and a half minutes. A trial of a restore to a moment needs a change after
+  loaded by hand. scripts/smoke-backup.sh takes three minutes. A trial of a restore to a moment needs a change after
   that moment, because PostgreSQL knows only then that it has reached it.
 
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.9

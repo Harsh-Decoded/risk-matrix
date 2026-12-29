@@ -19,6 +19,8 @@ page and in `docker compose exec web app status intake`:
 | `Files of today`, `Files of 30 Dec 2026` | What is loaded, still to come, refused or worth a look. Refused files come first, with their names. From 08:45 on, contracts of today that are missing are a fault. |
 | `Downloads` | What has not come yet, what is late and why, and whether a login was refused. See [below](#downloads). |
 | `Days to close` | Days that ended and wait for their closing prices, never had opening positions, or were never loaded. Closing prices belong into the folder of the trading day after. `nobody has looked at them yet` stands there for a moment after a start. |
+| `Missed day` | Only while today waits for an earlier day that is still to be loaded, and for which one. After two minutes it is a warning. Mostly somebody is still copying files into its folder. To do without that day, move its folder away. |
+| `Files of the days` | Only when a folder cannot be looked at, with its day. The other days go on. |
 | `Opening positions`, `Opening positions of 30 Dec 2026` | Whether the broker's file says the same as [our own count](trades-and-positions.md#the-brokers-file-against-our-own-count), or that the day was opened without it. |
 | `Changes of the days` | Only when somebody else has kept the days locked for two minutes, such as a `load-day` that hangs. Nothing is loaded or closed until it ends. |
 | `Holiday lists` | From 15 December on it asks for the list of the next year. |
@@ -27,7 +29,8 @@ page and in `docker compose exec web app status intake`:
 
 The page Day load shows what became of every file of a day. For today and the next trading day it has two buttons: `Load now`
 does not wait for the next look at the folders, and `Take refused files` takes files that look wrong but are right after all.
-Both still wait until no file has changed for ten seconds.
+Both still wait until no file has changed for ten seconds, and for the days that were
+[missed](#after-a-day-without-the-server).
 
 To load any other day, run the load yourself. It ends with an error when a segment has
 no contracts or a file was refused, and files that have not changed are skipped:
@@ -287,7 +290,7 @@ Files in `shares/day-files` are yours: delete old folders when you like.
 
 The containers start with the server. Intake then makes up for the days that were missed, up to three trading days back: each
 one that has files in its folder is loaded, the oldest first, and then today. Nobody has to do anything when the files are
-there.
+there. One that cannot be loaded is tried twice, and then the later ones go on without it.
 
 **The files of the missed days have to come before those of today**, because contracts cannot be loaded for a day once those
 of a later one are. The program fetches only the files of today and of the next trading day, so put the others into their

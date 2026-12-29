@@ -10,12 +10,13 @@ completely. So a copy that cannot be used is noticed before somebody needs it.
 
 ## Setting it up
 
-1. Connect a share of **another machine** on the server, for example with `mount.cifs`. The container writes as the user with
-   the number 999, so mount it with `uid=999,gid=999,file_mode=0600,dir_mode=0700`. The copies hold all client data. The empty
+1. Make a folder for the copies on a share of **another machine**, and use it for nothing else. Connect this folder itself on
+   the server, for example with `mount.cifs //other-machine/share/copies /mnt/copies`. The container writes as the user with the
+   number 999, so mount it with `uid=999,gid=999,file_mode=0600,dir_mode=0700`. The copies hold all client data. The empty
    folder on which it is mounted belongs to `root`, as `mkdir` leaves it. While the share is away nothing can be written then,
    and the status page says so, instead of copies that go onto this server without a word.
-2. Make a folder for the copies on the share, and use it for nothing else. Write its path as `APP_BACKUP_DIR` into
-   `infra/.env`, then `docker compose up -d backup` in `infra/`.
+2. Write the path of that folder as `APP_BACKUP_DIR` into `infra/.env`, such as `/mnt/copies` and not a folder inside it. Only
+   then does the backup go on by itself when the share was away. Then `docker compose up -d backup` in `infra/`.
 3. Keep a copy of the folder `infra/` itself in a safe place: `.env`, `settings`, `secrets` and `https` are not in the
    database. Make a new one when you change them.
 
@@ -34,6 +35,7 @@ The lines are in intake: `docker compose exec web app status intake`.
 | `the newest copy is too old` | It is older than 26 hours. `docker compose logs backup` says why. |
 | `what has changed since is not being copied` | The container does not run, or cannot write. After a restore only the nights are safe until it runs again. |
 | `no copy could be made: …`, `the folder of the copies cannot be written: …`, `… cannot be read: …` | With the reason. It is tried again every ten minutes. |
+| `the clock of this server is behind, or was ahead before: …` | A copy has a time that is still to come. Compare the clock with a watch: `date`, and `timedatectl` says whether it is set by a time server. If it is wrong, put it right, and nothing else is needed. If it is right, it was ahead when the copy was made, and after an hour the copy gets the present time. The changes are copied all the while. |
 | `the folder of the copies is not in order: …` | The copy itself is good. Something after it failed, and is tried again every ten minutes. `Permission denied` comes after a folder that belongs to somebody else, for example one that was put back by hand: `chown -R 999:999 .` in the folder of the copies helps. Until then no old copy is deleted. |
 | `… kept files are gone on this server and stand in the copies only, such as …` | They were lost here, because nothing deletes them so early. Put them back while everything runs: `docker compose run --rm restore files`. If somebody deleted one on purpose, delete it below `files` in the folder of the copies too. |
 | `Test of the backup`: `the newest copy cannot be restored`, `the restored copy is not complete` | Do not rely on the newest copy. Look at the logs, and run `docker compose restart backup` after the cause is gone, which repeats the test. Otherwise it is repeated after the next nightly copy. |
@@ -45,7 +47,7 @@ another folder for a while, or belongs to another database.
 
 ## Getting the database back
 
-In `infra/`:
+See first that the clock of the server is right, because the restore goes by the times of the copies. Then in `infra/`:
 
 ```sh
 docker compose stop
@@ -67,7 +69,7 @@ docker compose up -d                                  # after an earlier day onl
   the one before it is taken with all changes since.
 - The copies can have a gap, for example when the container `backup` stood still for days. The restore gives nothing older
   than what you asked for without saying so: it stops, names the last moment before the gap and the first one after it, and
-  gives the command for both.
+  gives the command for both. It also stops when another database ran at that moment, one that somebody had started by mistake.
 - Only one restore runs at a time. It goes on when the connection to the server breaks: `docker ps` shows it, and `docker
   logs -f` with its name shows what it says.
 - If it was the wrong moment, run the command again with another time. The copies from before are still there.
