@@ -9,7 +9,7 @@ use day_cycle::Wish;
 use jiff::ToSpan;
 use jiff::civil::Date;
 use kernel::Segment;
-use positions::{Becomes, Before, Compared, Difference, OpenedBy, Settlement};
+use positions::{Becomes, Before, Compared, Difference, OpenedBy, Settled, Settlement};
 use reference::{ContractName, contract_names, in_words};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -160,6 +160,8 @@ pub struct Endings {
     pub days: Vec<Date>,
     /// Empty when no day is closed yet.
     pub day: Option<Date>,
+    /// Segments that traded on the day and are not closed, so nobody knows yet what ended in them.
+    pub not_closed: Vec<&'static str>,
     pub lines: Vec<EndingLine>,
 }
 
@@ -221,14 +223,15 @@ pub async fn endings(State(web): Web, Asked(which): Asked<WhichDay>) -> Answer<E
     let mut db = web.database.acquire().await?;
     let days = closed_days(&mut db).await?;
     let day = which.day.or(days.first().copied());
-    let all = match day {
+    let Settled { all, open } = match day {
         Some(day) => positions::settlements(&mut db, day).await?,
-        None => Vec::new(),
+        None => Settled::default(),
     };
     let ids = all.iter().flat_map(|s| match s.becomes {
         Becomes::Delivery { contract, .. } => vec![s.contract, contract],
         _ => vec![s.contract],
     });
     let names = contract_names(&mut db, &ids.collect::<Vec<_>>()).await?;
-    Ok(Json(Endings { days, day, lines: all.into_iter().map(|s| EndingLine::new(s, &names)).collect() }))
+    let not_closed = open.into_iter().map(Segment::code).collect();
+    Ok(Json(Endings { days, day, not_closed, lines: all.into_iter().map(|s| EndingLine::new(s, &names)).collect() }))
 }

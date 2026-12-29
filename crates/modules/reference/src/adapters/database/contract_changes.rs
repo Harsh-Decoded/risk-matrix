@@ -66,7 +66,13 @@ async fn compared(db: &mut PgConnection, segment: Segment, date: Date) -> Result
     .fetch_one(&mut *db)
     .await?;
     let Some(before) = before.as_deref().map(to_date).transpose()? else { return Ok(Vec::new()) };
-    // no action leaves all contracts in the file, so most days end here
+    let mut actions: HashMap<i64, Vec<ActionOf>> = HashMap::new();
+    for action in company_actions(db, before, date).await? {
+        actions.entry(action.underlying).or_default().push(action);
+    }
+    // An action takes contracts out of the file. Only a dividend of whole steps can leave every strike in it.
+    let pays = |all: &Vec<ActionOf>| all.iter().any(|a| !a.action.meaning().dividend.is_zero());
+    let paying: Vec<i64> = actions.iter().filter(|(_, all)| pays(all)).map(|(share, _)| *share).collect();
     let shares: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT c.underlying_id
          FROM reference.contract_version v
@@ -75,11 +81,13 @@ async fn compared(db: &mut PgConnection, segment: Segment, date: Date) -> Result
          WHERE v.segment = $1::reference.segment AND v.last_day >= $2::date AND v.last_day < $3::date
                AND c.expiry >= $3::date
                AND NOT EXISTS (SELECT FROM reference.contract_version n
-                               WHERE n.contract_id = c.id AND n.first_day = $3::date)",
+                               WHERE n.contract_id = c.id AND n.first_day = $3::date)
+         UNION SELECT unnest($4::bigint[])",
     )
     .bind(segment.code())
     .bind(before.to_string())
     .bind(date.to_string())
+    .bind(paying)
     .fetch_all(&mut *db)
     .await?;
     if shares.is_empty() {
@@ -87,10 +95,6 @@ async fn compared(db: &mut PgConnection, segment: Segment, date: Date) -> Result
     }
     let mut old = listed(db, segment, before, date, &shares).await?;
     let mut new = listed(db, segment, date, date, &shares).await?;
-    let mut actions: HashMap<i64, Vec<ActionOf>> = HashMap::new();
-    for action in company_actions(db, before, date).await? {
-        actions.entry(action.underlying).or_default().push(action);
-    }
     let mut out = Vec::new();
     for share in shares {
         let (old, new) = (old.remove(&share).unwrap_or_default(), new.remove(&share).unwrap_or_default());

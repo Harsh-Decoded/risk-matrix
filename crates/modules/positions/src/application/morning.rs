@@ -25,16 +25,24 @@ pub struct Before {
 /// A segment that has had no contracts for a month is not in it: it is no longer used, or not yet.
 pub async fn before(db: &mut PgConnection, calendar: &Calendar, day: Date) -> Result<Before, sqlx::Error> {
     let mut out = Before::default();
-    let loaded = reference::days_with_contracts(db, (day.saturating_sub(1.month()), day)).await?;
-    for segment in Segment::ALL {
-        let last = calendar.previous_trading_day(segment, day);
+    let days = Segment::ALL.map(|segment| (segment, calendar.previous_trading_day(segment, day)));
+    let mut in_use = in_use(db, day).await?;
+    for (segment, last) in days {
         if closings::closed_segments(db, last).await?.contains(&segment) {
             out.closed.push((segment, last));
-        } else if loaded.iter().any(|(of, loaded)| *of == segment && *loaded <= last) {
+        } else if in_use.remove(&segment).is_some_and(|first| first <= last) {
             out.open.push((segment, last));
         }
     }
     Ok(out)
+}
+
+/// The segments that had contracts within the month before `day`, with the first such day.
+async fn in_use(db: &mut PgConnection, day: Date) -> Result<HashMap<Segment, Date>, sqlx::Error> {
+    let mut loaded = reference::days_with_contracts(db, (day.saturating_sub(1.month()), day)).await?;
+    // the first day has the last word
+    loaded.reverse();
+    Ok(loaded.into_iter().collect())
 }
 
 /// `None` when nothing was closed.
@@ -77,12 +85,29 @@ async fn actions(
     Ok(out)
 }
 
-/// What became of the positions whose contract ended on `day`, as far as the day is closed.
-pub async fn settlements(db: &mut PgConnection, day: Date) -> Result<Vec<Settlement>, sqlx::Error> {
+/// What became of the positions whose contract ended on a day.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Settled {
+    pub all: Vec<Settlement>,
+    /// Segments that traded on the day and are not closed, so nobody knows yet what ended in them.
+    pub open: Vec<Segment>,
+}
+
+pub async fn settlements(db: &mut PgConnection, day: Date) -> Result<Settled, sqlx::Error> {
     let calendar = reference::calendar(db).await?;
     let closed: Vec<_> = closings::closed_segments(db, day).await?.into_iter().map(|s| (s, day)).collect();
-    let Some(end) = end_of(db, &closed).await? else { return Ok(Vec::new()) };
-    Ok(Endings::new(&end).settlements(|segment| calendar.next_trading_day(segment, day)))
+    let in_use = in_use(db, day).await?;
+    let is_open = |segment: &Segment| {
+        let trades = calendar.hours(*segment, day).is_some() && in_use.contains_key(segment);
+        // shares do not end
+        trades && !CASH.contains(segment) && !closed.contains(&(*segment, day))
+    };
+    let open = Segment::ALL.into_iter().filter(is_open).collect();
+    let all = match end_of(db, &closed).await? {
+        Some(end) => Endings::new(&end).settlements(|segment| calendar.next_trading_day(segment, day)),
+        None => Vec::new(),
+    };
+    Ok(Settled { all, open })
 }
 
 /// With what `day` should open by our own count. `None` when nothing before it is closed. What was missing on the day

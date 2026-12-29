@@ -42,11 +42,12 @@ pub async fn store_company_actions(db: &mut PgConnection, list: &[CompanyAction]
 pub async fn company_actions(db: &mut PgConnection, after: Date, until: Date) -> Result<Vec<ActionOf>, sqlx::Error> {
     let rows: Vec<(i64, String, String, String, Option<Decimal>)> = sqlx::query_as(
         "WITH share AS (
-             -- two shares can have had one symbol, one after the other
+             -- a bond has the symbol of its company, and two shares can have had one symbol, one after the other
              SELECT DISTINCT ON (c.symbol) c.symbol, c.underlying_id
              FROM reference.contract_version v JOIN reference.contract c ON c.id = v.contract_id
              WHERE v.segment = 'NSECM' AND v.first_day <= $2::date AND (v.last_day IS NULL OR v.last_day >= $1::date)
-             ORDER BY c.symbol, v.first_day DESC, c.id
+             ORDER BY c.symbol, array_position(ARRAY['EQ', 'BE', 'BZ', 'SM', 'ST'], c.series) NULLS LAST,
+                      v.first_day DESC, c.id
          )
          SELECT coalesce(s.underlying_id, c.underlying_id), a.ex_date::text, a.symbol, a.purpose, a.face_value
          FROM reference.company_action a

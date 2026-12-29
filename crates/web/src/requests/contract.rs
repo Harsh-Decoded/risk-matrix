@@ -749,7 +749,8 @@ fn opening_samples(out: &mut Samples) {
         let ended = Settlement { client: "C001".into(), segment: Segment::NseFo, contract: 5, quantity: -50, becomes };
         opening::EndingLine::new(ended, &names)
     };
-    out.add("Endings", opening::Endings { days: vec![DAY], day: Some(DAY), lines: becomes.map(line).into() });
+    let lines = becomes.map(line).into();
+    out.add("Endings", opening::Endings { days: vec![DAY], day: Some(DAY), not_closed: vec!["MCX"], lines });
 }
 
 fn margin_samples(out: &mut Samples) {

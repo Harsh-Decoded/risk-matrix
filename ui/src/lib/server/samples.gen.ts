@@ -883,11 +883,11 @@ export const dayLoad = {
   "standing": {
     "since": "1970-01-01T00:00:00Z",
     "missing": [
+      "Funds refused: ",
       "NSE F&O: its contracts are missing",
       "NSE F&O: its contracts are missing",
       "NSE F&O: its contracts are missing",
-      "no file for: Funds",
-      "Funds refused: "
+      "no file for: Funds"
     ],
     "warnings": [
       "A warning"
@@ -1048,6 +1048,9 @@ export const endings = {
     "2026-12-29"
   ],
   "day": "2026-12-29",
+  "not_closed": [
+    "MCX"
+  ],
   "lines": [
     {
       "client": "C001",

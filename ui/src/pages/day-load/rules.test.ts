@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { dayLoad, openingCheck } from '@/lib/server/samples.gen'
+import { dayLoad, endings, openingCheck } from '@/lib/server/samples.gen'
 import type { LoadRequest } from '@/lib/server/types'
-import { isOpen, isUnderWay, lasted, openingInWords, OUTCOME, requestInWords, segmentsInWords } from './rules'
+import { isOpen, isUnderWay, lasted, notClosedInWords, openingInWords, OUTCOME, requestInWords, segmentsInWords } from './rules'
 
 const REQUEST: LoadRequest = { asked_at: '2026-12-29T03:00:00Z', wish: 'load', started_at: null, ended_at: null, answer: null }
 
@@ -18,6 +18,10 @@ describe('a wish to load', () => {
     expect(requestInWords({ ...REQUEST, started_at: REQUEST.asked_at, wish: 'open_from_own' })).toBe('Asked at 08:30:00 IST to open from our own positions. The day is being opened.')
     expect(requestInWords({ ...REQUEST, answer: 'loaded: Funds' })).toBe('Asked at 08:30:00 IST. Loaded: Funds.')
   })
+})
+
+it('a segment that is not closed is named beside the contracts that ended', () => {
+  expect(notClosedInWords(endings.not_closed)).toBe('Nobody knows yet what ended in MCX: closing prices are missing, or the day was never loaded.')
 })
 
 it('a file is open while nothing of it is in use', () => {

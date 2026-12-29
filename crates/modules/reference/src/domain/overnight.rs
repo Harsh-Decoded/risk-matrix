@@ -136,7 +136,9 @@ pub fn overnight(before: &[Listed], now: &[Listed], dividend: Decimal) -> Option
     }
     let (rule, result) = match &found[..] {
         [only] => only,
-        // strikes with even steps between them can fit twice, and then the dividend that was paid decides
+        // The dividend that was paid says by how much the strikes fell, and not whether they did: the exchange leaves
+        // them as they are for an ordinary one.
+        several if several.iter().any(|(rule, _)| *rule == Rule::Same) => return None,
         several => several.iter().find(|(rule, _)| dividend > Decimal::ZERO && *rule == Rule::Lowered(dividend))?,
     };
     if explained(result) * 100 < result.len() * NEEDED {
@@ -316,8 +318,20 @@ mod tests {
         // the same, but the lowest strike is not there: ten rupees less, or one strike that left the file
         let short = same_numbers(&before, listed(100, "ACME", 100, steps(300, 490, 10)));
         assert_eq!(overnight(&before, &short, Decimal::ZERO), None);
-        let paid = overnight(&before, &short, dec!(10)).unwrap();
-        assert_eq!(strikes(&before, &short, &paid)[0], (dec!(310), dec!(300), 1, 1));
+        assert_eq!(overnight(&before, &short, dec!(10)), None, "an ordinary dividend moves no strike");
+        // ten or twenty less, and not the same
+        let twice = same_numbers(&before, listed(100, "ACME", 100, steps(290, 470, 10)));
+        assert_eq!(overnight(&before, &twice, Decimal::ZERO), None);
+        let paid = overnight(&before, &twice, dec!(20)).unwrap();
+        assert_eq!(strikes(&before, &twice, &paid)[0], (dec!(310), dec!(290), 1, 1));
+    }
+
+    #[test]
+    fn a_dividend_of_a_whole_step_that_leaves_every_old_strike_in_the_file_is_not_taken_for_nothing() {
+        let before = listed(1, "ACME", 100, steps(300, 500, 10));
+        let now = same_numbers(&before, listed(100, "ACME", 100, steps(290, 500, 10)));
+        assert_eq!(overnight(&before, &now, dec!(10)), None);
+        assert_eq!(overnight(&before, &before, dec!(10)), Some(vec![]), "nothing speaks for a change");
     }
 
     #[test]

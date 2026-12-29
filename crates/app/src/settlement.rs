@@ -5,7 +5,8 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use jiff::civil::Date;
-use positions::{Becomes, Settlement, settlements};
+use kernel::Segment;
+use positions::{Becomes, Settled, Settlement, settlements};
 use reference::{ContractName, contract_names, in_words};
 
 use crate::settings::Installation;
@@ -16,15 +17,23 @@ use crate::{database, day_results};
 pub async fn print(site: &Installation, day: Option<Date>) -> Result<ExitCode> {
     let mut db = database::connect(site).await?;
     let day = day_results::closed_or_newest(&mut db, day).await?;
-    let all = settlements(&mut db, day).await?;
+    let Settled { all, open } = settlements(&mut db, day).await?;
     let ids = all.iter().flat_map(|s| match s.becomes {
         Becomes::Delivery { contract, .. } => vec![s.contract, contract],
         _ => vec![s.contract],
     });
     let names = contract_names(&mut db, &ids.collect::<Vec<_>>()).await?;
-    print!("{}", text(day, &all, &names));
-    let is_known = all.iter().all(|s| !matches!(s.becomes, Becomes::Unknown(_)));
+    print!("{}{}", text(day, &all, &names), not_closed(&open));
+    let is_known = open.is_empty() && all.iter().all(|s| !matches!(s.becomes, Becomes::Unknown(_)));
     Ok(if is_known { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+fn not_closed(open: &[Segment]) -> String {
+    if open.is_empty() {
+        return String::new();
+    }
+    let names: Vec<&str> = open.iter().map(|s| s.label()).collect();
+    format!("\nNot closed yet, so nobody knows what ended there: {}\n", names.join(", "))
 }
 
 fn text(day: Date, all: &[Settlement], names: &HashMap<i64, ContractName>) -> String {
@@ -59,7 +68,6 @@ fn text(day: Date, all: &[Settlement], names: &HashMap<i64, ContractName>) -> St
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
-    use kernel::Segment;
     use reference::{Identity, Side};
     use rust_decimal::dec;
 

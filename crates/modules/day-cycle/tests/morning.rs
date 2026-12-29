@@ -121,8 +121,10 @@ async fn r11_on_its_last_day_an_option_ends_at_what_it_is_worth_when_exercised(p
 async fn r20_the_shares_of_contracts_that_ended_are_named(pool: PgPool) {
     let mut db = pool.acquire().await.unwrap();
     let _files = tuesday(&mut db).await;
-    let all = settlements(&mut db, TUESDAY).await.unwrap();
-    let mut deliveries: Vec<_> = all
+    let settled = settlements(&mut db, TUESDAY).await.unwrap();
+    assert_eq!(settled.open, []);
+    let mut deliveries: Vec<_> = settled
+        .all
         .iter()
         .map(|s| match s.becomes {
             Becomes::Delivery { quantity, price, .. } => (s.quantity, quantity, price),
@@ -131,6 +133,11 @@ async fn r20_the_shares_of_contracts_that_ended_are_named(pool: PgPool) {
         .collect();
     deliveries.sort_unstable();
     assert_eq!(deliveries, [(-5, -5, dec!(100)), (5, 5, dec!(110))]);
+
+    let open = "DELETE FROM positions.closing WHERE segment IN ('NSECM', 'NSEFO')";
+    sqlx::query(open).execute(&mut *db).await.unwrap();
+    let settled = settlements(&mut db, TUESDAY).await.unwrap();
+    assert_eq!((settled.all, settled.open), (vec![], vec![NseFo]), "nobody knows yet what ended, and shares never end");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

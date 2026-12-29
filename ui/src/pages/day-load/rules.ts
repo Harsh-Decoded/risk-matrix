@@ -48,6 +48,11 @@ export function segmentsInWords(all: readonly SegmentDay[]): string {
   return days.map((day) => `${all.filter((s) => s.day === day).map((s) => segmentName(s.segment)).join(', ')} of ${fmtDate(day)}`).join('; ')
 }
 
+/** Of segments whose contracts that ended nobody knows yet. */
+export function notClosedInWords(segments: readonly string[]): string {
+  return `Nobody knows yet what ended in ${segments.map(segmentName).join(', ')}: closing prices are missing, or the day was never loaded.`
+}
+
 /** What a person has to know about the opening of the day before looking at the lines. */
 export function openingInWords({ opened_by, can_open_from_own, compared, not_closed }: OpeningCheck): string | null {
   if (opened_by === 'own') return 'This day was opened from our own positions, without the broker’s file. The file takes their place as soon as it comes.'

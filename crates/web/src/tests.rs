@@ -864,7 +864,10 @@ async fn the_desk_sees_how_a_day_stands_and_asks_for_it_to_be_loaded(db: PgPool)
         .await
         .unwrap();
     let old = desk.get("/api/day-load?day=2026-12-01").await.json();
-    assert_eq!(old["standing"]["missing"], json!(["MCX: its contracts are missing", "Funds refused: too short"]));
+    assert_eq!(
+        old["standing"]["missing"],
+        json!(["Funds refused: too short (funds.csv)", "MCX: its contracts are missing"])
+    );
     assert_eq!((&old["standing"]["files"][0]["outcome"], &old["can_load"]), (&"refused".into(), &false.into()));
 
     let ask = async |day: &Value, is_doubtful: bool| {
@@ -890,7 +893,10 @@ async fn the_desk_sees_how_the_broker_s_file_differs_and_opens_a_day_without_it(
     let desk = office.with_role(Role::Operations).await;
     let nothing = desk.get("/api/opening").await.json();
     assert_eq!((&nothing["opened_by"], &nothing["can_open_from_own"]), (&Value::Null, &false.into()));
-    assert_eq!(desk.get("/api/endings").await.json(), json!({ "days": [], "day": null, "lines": [] }));
+    assert_eq!(
+        desk.get("/api/endings").await.json(),
+        json!({ "days": [], "day": null, "not_closed": [], "lines": [] })
+    );
 
     let day: jiff::civil::Date = nothing["day"].as_str().unwrap().parse().unwrap();
     let calendar = reference::calendar(&mut db.acquire().await.unwrap()).await.unwrap();
@@ -919,6 +925,7 @@ async fn the_desk_sees_how_the_broker_s_file_differs_and_opens_a_day_without_it(
     let ended = desk.get("/api/endings").await.json();
     let line = &ended["lines"][0];
     assert_eq!((&ended["day"], &line["contract_id"], &line["becomes"]), (&json!(before), &5.into(), &"unknown".into()));
+    assert_eq!(ended["not_closed"], json!([]));
 
     let file = format!(
         "INSERT INTO positions.opening (trading_day) VALUES ('{day}');

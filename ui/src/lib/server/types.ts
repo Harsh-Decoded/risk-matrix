@@ -484,7 +484,8 @@ export type EndingLine = {
   price: string | null
   why: string | null
 }
-export type Endings = { days: string[]; day: string | null; lines: EndingLine[] }
+/** `not_closed`: segments that traded on the day, of which nobody knows yet what ended. */
+export type Endings = { days: string[]; day: string | null; not_closed: string[]; lines: EndingLine[] }
 /** `look`: done, and something is missing or was refused. */
 export type RunResult = 'fine' | 'look' | 'failed'
 export type RunLine = { job: string; day: string | null; started_at: string; ended_at: string; result: RunResult; summary: string }

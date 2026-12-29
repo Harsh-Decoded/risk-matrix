@@ -74,7 +74,7 @@ impl Run<'_> {
 fn describe(segment: Segment, share: &Overnight) -> String {
     let symbol = &share.symbol;
     let Some(changes) = &share.changes else {
-        let what = "futures and options left the file before they expired, and it does not say what they are now";
+        let what = "futures and options are not those of the day before, and the file does not say what became of them";
         return format!("{symbol}: {segment} {what}. Look at the positions in them");
     };
     let count = if changes.len() == 1 { "1 contract".into() } else { format!("{} contracts", changes.len()) };
@@ -116,6 +116,6 @@ mod tests {
             "ACME: the exchange took 10.25 off 1 contract for a dividend"
         );
         assert_eq!(said(Some((1, 1, dec!(0))), false), "ACME: another name, 1 contract");
-        assert!(said(None, false).contains("does not say what they are now"));
+        assert!(said(None, false).contains("does not say what became of them"));
     }
 }
