@@ -6,6 +6,7 @@ mod index_options;
 mod limits;
 mod open_interest;
 mod rules;
+mod scenarios;
 
 pub use alerts::*;
 pub use bans::*;
@@ -13,6 +14,7 @@ pub use index_options::*;
 pub use limits::*;
 pub use open_interest::*;
 pub use rules::*;
+pub use scenarios::*;
 
 use sqlx::PgConnection;
 
@@ -29,6 +31,8 @@ pub enum LimitChange {
     NotAsSeen,
     /// There is a line for the same already. Nothing was changed.
     IsTaken,
+    /// There are as many as there may be. Nothing was changed.
+    TooMany,
 }
 
 impl LimitChange {

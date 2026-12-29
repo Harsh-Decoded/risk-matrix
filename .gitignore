@@ -1,6 +1,7 @@
 target/
 **/node_modules/
 **/dist/
+*.tsbuildinfo
 
 # Passwords, keys and this site's addresses never enter the repository, which is public.
 .env

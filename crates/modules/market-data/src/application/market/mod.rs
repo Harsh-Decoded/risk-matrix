@@ -3,6 +3,7 @@
 mod build;
 mod greeks;
 mod kept;
+mod shocks;
 
 use std::collections::HashMap;
 use std::ops::Range;

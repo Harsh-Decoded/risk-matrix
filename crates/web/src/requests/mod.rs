@@ -26,6 +26,7 @@ mod quotes;
 mod results;
 mod rules;
 mod saved;
+mod scenarios;
 mod session;
 mod special_sessions;
 mod trades;
@@ -114,6 +115,9 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .put("/api/index-limits", SET_LIMITS, index_options::change_limits)
         .get("/api/rules", SEE_LIMITS, rules::list)
         .put("/api/rules", SET_LIMITS, rules::change)
+        .get("/api/scenarios", One(&[Right::SeeOwnPositions]), scenarios::list)
+        .put("/api/scenarios", SET_LIMITS, scenarios::change)
+        .get("/api/scenarios/gains", One(&[Right::SeeOwnPositions]), scenarios::gains)
         .get("/api/bans", One(&[Right::SeeOwnPositions]), bans::list)
         .put("/api/bans", SET_LIMITS, bans::change_own)
         .get("/api/underlyings", One(&[Right::SeeOwnPositions]), underlyings::list)

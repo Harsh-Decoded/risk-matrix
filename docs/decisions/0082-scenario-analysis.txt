@@ -1,0 +1,38 @@
+DECISION 0082: Scenario analysis
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes. The rule for
+expiries (decision of phase 2) speaks of scenarios, but no phase had their calculation.
+
+DECISION:
+1. A scenario moves the prices of all underlyings by a part of themselves, and the volatilities too, at once and without time
+   passing. Single underlyings can have a move of their own.
+2. A share or a future gains its price times the move. An option gains the difference between what it is worth after the move
+   and what it is worth now, both calculated with the volatility of its Greeks. So without a move nobody gains, also when the
+   last trade was far from the calculated price.
+3. A contract that has expired gains nothing. One without a price, a volatility or a currency rate is not known, stands in no
+   sum, and is counted.
+4. Core calculates each contract once, for quantity 1. The page multiplies with the positions, every five seconds, and takes
+   both from the same moment.
+5. The page shows the MTM of the day after the move. It can show the move alone, and leave out what expires today.
+6. The worst case of a client in an underlying is the scenario with the largest loss there, among those that count. The worst
+   cases of several underlyings add up, as if each had its own worst day.
+7. The desk has up to 16 scenarios, the same for everybody. Who may set limits may change them, and every change is in the
+   audit log. There are four to begin with: prices 10 % and 5 % down and up.
+8. A trader sees the own clients only, and all scenarios.
+
+OPTIONS CONSIDERED:
+Moving an option from its last price; the value at exercise for an option without volatility; calculation in the browser;
+scenarios for each user; the gains in the live figures of every page.
+
+WHY:
+A move measured from a last price that is an hour old shows the age of that price, not the risk. An option without a known
+volatility would look safer than it is at the value of its exercise. Contracts are few and positions are many, so one
+calculation for each contract serves every browser. Nobody pays for it who does not look at the page.
+
+CONSEQUENCES:
+There is no limit on a worst case and no alert for one. The scenarios stand in no column of the other pages, and there is no
+chart of them.
+
+REVISIT WHEN:
+The desk wants an alert on a worst case, or scenarios in which time passes.

@@ -11,6 +11,7 @@ pub use adapters::database::{
     change_index_limits, read_index_limits, remove_index_limits, save_index_limits, store_index_limits,
 };
 pub use adapters::database::{change_rule, read_rules, remove_rule, save_rule, store_rules};
+pub use adapters::database::{change_scenario, read_scenarios};
 pub use adapters::database::{
     delete_delta_open_interest_before, store_delta_open_interest, store_open_interest, store_volatility,
 };
@@ -22,6 +23,7 @@ pub use application::bans::{BanHolder, BanStanding, BannedStock};
 pub use application::both_sides::{ReportedTrade, ReportedTrades};
 pub use application::index_options::{IndexPosition, IndexUsage};
 pub use application::keeper::{Keeper, Sources, Standing};
+pub use application::scenarios::{ContractGains, scenario_gains};
 pub use domain::alert::{About, Acknowledgement, Alert, Area, Reason, Severity, StoredAlert, Subject};
 pub use domain::ban::Judgement;
 pub use domain::ban_words::{BannedBy, Cost};
@@ -34,3 +36,4 @@ pub use domain::rule::Rule;
 pub use domain::rule::condition::Condition;
 pub use domain::rule::figure::{Counted, Figure, Measure, Part};
 pub use domain::rule::line::RuleLine;
+pub use domain::scenario::{Move, Scenario, Shocks};

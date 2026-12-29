@@ -11,6 +11,7 @@ pub mod limit;
 pub mod limit_line;
 pub mod open_interest;
 pub mod rule;
+pub mod scenario;
 pub mod summary;
 pub mod tracker;
 pub mod unusual;

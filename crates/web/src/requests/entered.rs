@@ -67,6 +67,7 @@ pub fn done(change: LimitChange, taken: impl FnOnce() -> String) -> Result<(), P
         LimitChange::Done => Ok(()),
         LimitChange::NotAsSeen => Err(Problem::changed_meanwhile()),
         LimitChange::IsTaken => Err(Problem::unusable(taken())),
+        LimitChange::TooMany => Err(Problem::unusable("There are as many as there can be. Remove one first.")),
     }
 }
 

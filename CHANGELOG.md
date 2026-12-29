@@ -78,6 +78,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - The page Day history: the results of every client for any closed days, and the positions at the end of each.
 - The page Company actions: bonus, split, rights and dividends with how they were understood, and the futures and options that
   changed.
+- The page Scenario analysis: what every position, client and underlying would gain or lose if prices and volatilities moved at
+  once, and the worst case. The desk enters up to 16 scenarios there, with own moves for single underlyings.
 - A count of the alerts to review at the top of every page, and messages about new ones.
 - Special trading sessions are entered on the page Market calendar.
 - The page Contracts shows what one lot needs, bought and sold.

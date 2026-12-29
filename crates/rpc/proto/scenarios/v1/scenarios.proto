@@ -1,0 +1,43 @@
+syntax = "proto3";
+package scenarios.v1;
+
+// Core answers this with positions, prices and volatilities as they stand at this moment.
+service Scenarios {
+  rpc FindGains(FindGainsRequest) returns (FindGainsResponse);
+}
+
+message FindGainsRequest {
+  repeated Scenario scenarios = 1;
+  // Otherwise only of `clients`.
+  bool of_everybody = 2;
+  repeated string clients = 3;
+}
+
+message Scenario {
+  // Of every underlying that is not in `own`.
+  Shock usual = 1;
+  // By symbol.
+  map<string, Shock> own = 2;
+}
+
+// How far they move at once: -0.05 is a fall by 5 %. The volatility moves by a part of itself.
+message Shock {
+  double price = 1;
+  double volatility = 2;
+}
+
+message FindGainsResponse {
+  // Such as 2026-12-29.
+  string day = 1;
+  // Of every contract that one of the clients holds.
+  repeated ContractGains all = 2;
+}
+
+message ContractGains {
+  // Its permanent number.
+  int64 contract = 1;
+  // Otherwise its price, its volatility or the rate of its currency is missing, and there are no gains.
+  bool is_known = 2;
+  // In rupees for quantity 1, in the order of the scenarios.
+  repeated double gains = 3;
+}

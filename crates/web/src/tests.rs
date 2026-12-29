@@ -12,6 +12,7 @@ use jiff::Timestamp;
 use rpc::live;
 use rpc::margins::{Delivery, LotMargin, LotSide, MarginSource};
 use rpc::prices::{FindQuotesRequest, FindQuotesResponse, ListedQuote, PriceSource, Quote};
+use rpc::scenarios::{ContractGains, FindGainsRequest, FindGainsResponse};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -373,6 +374,47 @@ async fn e2_a_rule_changes_with_its_name_and_names_only_what_there_is(db: PgPool
     let audit = office.signed_in("boss").await.get("/api/audit?action=rules.").await.json();
     assert_eq!(audit["entries"].as_array().unwrap().len(), 4);
     assert_eq!(audit["entries"][2]["before"]["Clients"], "everyone");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_scenario_changes_with_its_name_and_moves_only_what_there_is(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    sqlx::raw_sql(TRADES).execute(&db).await.unwrap();
+    let desk = office.with_role(Role::RiskManager).await;
+    let names = async || {
+        let all = desk.get("/api/scenarios").await.json()["lines"].clone();
+        all.as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(names().await, ["Large fall", "Fall", "Rise", "Large rise"], "something to begin with");
+    let change = async |browser: &Browser, was: &Value, now: &Value| {
+        browser.ask(Method::PUT, "/api/scenarios", Some(json!({ "was": was, "now": now }))).await
+    };
+    let first = json!({ "name": "Large fall", "price": "-10", "volatility": "0", "counts": "yes" });
+    let second = json!({ "name": "Crash", "price": "-15", "volatility": "50", "own": "INDEX -12 40", "counts": "no" });
+    assert_eq!(change(&desk, &first, &second).await.status, StatusCode::OK);
+    assert_eq!(names().await, ["Crash", "Fall", "Rise", "Large rise"], "it keeps its place");
+    assert_eq!(desk.get("/api/scenarios").await.json()["lines"][0], second);
+    assert_eq!(change(&desk, &first, &Value::Null).await.code(), "changed_meanwhile");
+    let twice = change(&desk, &Value::Null, &json!({ "name": "CRASH" })).await.json();
+    assert!(twice["message"].as_str().unwrap().contains("a scenario CRASH already"), "{twice}");
+    let unknown = change(&desk, &second, &json!({ "name": "Crash", "own": "XYZ -5 0" })).await.json();
+    assert_eq!((&unknown["field"], &unknown["message"]), (&json!("own"), &json!("Nothing trades in XYZ.")));
+
+    for number in 5..=16 {
+        let more = json!({ "name": format!("Number {number}"), "price": "1" });
+        assert_eq!(change(&desk, &Value::Null, &more).await.status, StatusCode::OK);
+    }
+    let too_many = change(&desk, &Value::Null, &json!({ "name": "Number 17" })).await.json();
+    assert_eq!(too_many["message"], "There are as many as there can be. Remove one first.");
+    assert_eq!(change(&desk, &second, &Value::Null).await.status, StatusCode::OK);
+
+    let audit = office.signed_in("boss").await.get("/api/audit?action=scenarios.").await.json();
+    let entries = audit["entries"].as_array().unwrap();
+    assert_eq!((entries.len(), &entries[0]["before"]["Own moves"]), (14, &json!("INDEX -12 40")));
+    let trader = office.with_role(Role::Trader).await;
+    assert_eq!(trader.get("/api/scenarios").await.status, StatusCode::OK);
+    assert_eq!(change(&trader, &Value::Null, &first).await.status, StatusCode::FORBIDDEN);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -974,6 +1016,16 @@ impl PriceSource for SomePrices {
     }
 }
 
+/// One contract for each client who is asked for, and in it what the scenarios do to the price.
+fn some_gains(asked: &FindGainsRequest) -> Result<FindGainsResponse, String> {
+    let gains: Vec<f64> = asked.scenarios.iter().map(|s| s.usual.unwrap().price / 3.0).collect();
+    let known = |contract| ContractGains { contract, is_known: true, gains: gains.clone() };
+    let unknown = ContractGains { contract: 7, ..ContractGains::default() };
+    let all =
+        if asked.of_everybody { vec![known(1), unknown] } else { asked.clients.iter().map(|_| known(1)).collect() };
+    Ok(FindGainsResponse { day: "2026-12-29".into(), all })
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 #[ignore = "needs a database"]
 async fn r2_x3_everybody_sees_the_steps_and_deliveries_of_the_own_clients(db: PgPool) {
@@ -985,7 +1037,8 @@ async fn r2_x3_everybody_sees_the_steps_and_deliveries_of_the_own_clients(db: Pg
     let incoming = rpc::listen(&socket).unwrap();
     let core = tonic::transport::Server::builder()
         .add_service(rpc::margins::server(SomeMargins))
-        .add_service(rpc::prices::server(SomePrices));
+        .add_service(rpc::prices::server(SomePrices))
+        .add_service(rpc::scenarios::server(Arc::new(some_gains)));
     tokio::spawn(core.serve_with_incoming(incoming));
     let office = Office::beside(db, "/nowhere".into(), socket).await;
     let desk = office.with_role(Role::RiskManager).await;
@@ -1024,6 +1077,19 @@ async fn r2_x3_everybody_sees_the_steps_and_deliveries_of_the_own_clients(db: Pg
     {
         assert_eq!(trader.get(&path).await.code(), code);
     }
+
+    let gains = async |browser: &Browser| browser.get("/api/scenarios/gains").await.json();
+    let of_all = gains(&desk).await;
+    assert_eq!(
+        of_all["scenarios"][0],
+        json!({ "name": "Large fall", "price": "-10", "volatility": "0", "counts": "yes" })
+    );
+    assert_eq!(
+        of_all["contracts"][0],
+        json!({ "contract": 1, "gains": [-0.033_333, -0.016_667, 0.016_667, 0.033_333] })
+    );
+    assert_eq!(of_all["contracts"][1], json!({ "contract": 7, "gains": null }), "l5: never zero");
+    assert_eq!(gains(&trader).await["contracts"].as_array().unwrap().len(), 1, "of the only client");
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -1032,7 +1098,13 @@ async fn r2_x3_everybody_sees_the_steps_and_deliveries_of_the_own_clients(db: Pg
 async fn e1_without_core_the_margins_are_not_possible_now(db: PgPool) {
     let office = with_clients(db).await;
     let desk = office.with_role(Role::RiskManager).await;
-    for path in ["/api/margin-steps/C1", "/api/deliveries", "/api/lot-margins", "/api/quotes?contracts=1"] {
+    for path in [
+        "/api/margin-steps/C1",
+        "/api/deliveries",
+        "/api/lot-margins",
+        "/api/quotes?contracts=1",
+        "/api/scenarios/gains",
+    ] {
         let reply = desk.get(path).await;
         assert_eq!((reply.status, reply.code().as_str()), (StatusCode::SERVICE_UNAVAILABLE, "no_core"), "{path}");
         assert!(reply.json()["message"].as_str().unwrap().contains("the calculation does not answer"));

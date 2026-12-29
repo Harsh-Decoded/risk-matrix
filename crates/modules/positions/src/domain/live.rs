@@ -1,7 +1,7 @@
 //! The positions of all clients while the market is open. A trade or a price changes only the positions it touches: their
 //! old figures are taken out of every total and the new ones put in.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use jiff::civil::Date;
@@ -55,6 +55,14 @@ impl PositionView<'_> {
     pub fn paid(&self) -> Decimal {
         self.cost + (self.holding.bought_value - self.holding.sold_value) * self.contract.terms.multiplier
     }
+}
+
+/// A contract that somebody has a position in, with what all positions in it share.
+#[derive(Debug, Clone, Copy)]
+pub struct HeldContract<'a> {
+    pub contract: &'a Contract,
+    pub basis: &'a Basis,
+    pub mark: &'a Mark,
 }
 
 struct ClientState {
@@ -246,6 +254,25 @@ impl Live {
         let mut out: Vec<_> = self.clients[at].positions.iter().map(|p| self.view(*p)).collect();
         out.sort_by_key(|v| v.contract.id);
         out
+    }
+
+    /// The contracts that these clients have positions in, or that anybody has.
+    pub fn held_contracts(&self, clients: Option<&[String]>) -> Vec<HeldContract<'_>> {
+        let places: BTreeSet<usize> = match clients {
+            None => (0..self.contracts.len()).collect(),
+            Some(codes) => {
+                let clients = codes.iter().filter_map(|code| self.owners.with_code(code));
+                clients.flat_map(|at| &self.clients[at].positions).map(|p| self.positions[*p].contract).collect()
+            }
+        };
+        let states = places.into_iter().map(|at| &self.contracts[at]).filter(|c| !c.positions.is_empty());
+        states
+            .map(|c| HeldContract {
+                contract: &self.snapshot.days[&c.segment].contracts()[c.place],
+                basis: &c.basis,
+                mark: &c.mark,
+            })
+            .collect()
     }
 
     /// What a client gained this month in contracts that have expired. It is in the client's totals.
@@ -891,6 +918,20 @@ mod tests {
         assert_eq!(c1(|c| TotalOf::Kind(c, Kind::Option)), dec!(100));
         let options = live.total(&TotalOf::Kind("C1".into(), Kind::Option)).unwrap().money;
         assert_eq!((options.value, options.cost), (dec!(-1900), dec!(-1800)));
+    }
+
+    #[test]
+    fn each_contract_is_told_once_and_to_a_client_only_the_own_ones() {
+        let live = live(&opening(vec![line("C1", SHARE, 100)]), &some_trades());
+        let held = |clients: Option<&[String]>| {
+            let mut ids: Vec<i64> = live.held_contracts(clients).iter().map(|c| c.contract.id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(held(None), [SHARE, SHARE_FUTURE, GOLD]);
+        assert_eq!(held(Some(&["C2".into()])), [SHARE_FUTURE]);
+        assert_eq!(held(Some(&["C2".into(), "C1".into()])), held(None));
+        assert!(held(Some(&["NOBODY".into()])).is_empty());
     }
 
     #[test]

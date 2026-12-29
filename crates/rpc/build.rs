@@ -7,6 +7,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "node/v1/node.proto",
         "positions/v1/positions.proto",
         "prices/v1/prices.proto",
+        "scenarios/v1/scenarios.proto",
     ];
     let files = protox::compile(files, ["proto"])?;
     // the web program passes live figures on to the browsers as JSON

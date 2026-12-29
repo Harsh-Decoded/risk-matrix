@@ -27,6 +27,9 @@ export function useBook(): Picture {
   return useStore(live.picture)
 }
 
+/** The same for once, while something else keeps the server sending. */
+export const bookNow = (): Picture => live.picture.get()
+
 /** Every alert that has not ended; nothing before the server has said it. */
 export const useOpenAlerts = () => useStore(live.alerts)
 

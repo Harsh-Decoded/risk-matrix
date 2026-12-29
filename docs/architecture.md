@@ -64,7 +64,7 @@ its version. A second container of this kind, `restore`, runs only when a person
 | trades | OMS sources, client mapping, duplicate checks | reference, notices |
 | positions | Live book, valuation, MTM, client totals | reference, market-data, trades |
 | margin | SPAN, exposure, VaR, cross and peak margin | reference, market-data, positions |
-| limits | Limits, rules, bans, index limits, alerts | reference, market-data, positions, margin, notices |
+| limits | Limits, rules, bans, index limits, alerts, scenarios | reference, market-data, positions, margin, notices |
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, limits, notices |
 | reports | History of the clients: results, margins, short days | all but market-data and access |
 
@@ -277,6 +277,8 @@ flowchart LR
   asks for are worked out. [Decision 0053](decisions/0053-rules-of-the-desk-and-smaller-checks.txt).
 - **What takes seconds runs beside the checks.** `BanWatch` reads the SPAN files in the background. Until it is done, what
   was known before stays in use, and open alerts stay open.
+- **A scenario is calculated for each contract, not for each position.** `Market::gains` says what one unit would gain, and
+  whoever shows it multiplies. Core does it when somebody asks. [Decision 0082](decisions/0082-scenario-analysis.txt).
 - **Core gives an alert its number.** So alerts are found and counted while the database is away, and written afterwards.
 
 What the desk enters and what the status page says: [runbooks/limits-and-alerts.md](runbooks/limits-and-alerts.md).

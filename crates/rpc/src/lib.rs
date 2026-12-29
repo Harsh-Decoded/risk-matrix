@@ -6,6 +6,7 @@ mod no_answer;
 mod node;
 pub mod positions;
 pub mod prices;
+pub mod scenarios;
 mod traced;
 mod transport;
 

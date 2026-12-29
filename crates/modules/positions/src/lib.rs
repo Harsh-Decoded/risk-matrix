@@ -23,7 +23,7 @@ pub use domain::comparison::{Compared, Comparison, Difference, Side};
 pub use domain::ending::{Becomes, Settlement};
 pub use domain::expected::{Expected, ExpectedLine};
 pub use domain::figures::{Basis, Figures, Kind, Mark, Money, Sensitivity, Totals};
-pub use domain::live::{Live, PositionView, TotalOf};
+pub use domain::live::{HeldContract, Live, PositionView, TotalOf};
 pub use domain::matching::{Former, LeftOut, Matching, Opened};
 pub use domain::opening::{Booked, Opening, OpeningLine};
 pub use domain::price::{PriceSource, ValuationPrice, previous_price, valuation_price};

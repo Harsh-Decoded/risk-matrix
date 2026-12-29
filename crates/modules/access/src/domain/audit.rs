@@ -37,6 +37,8 @@ pub enum Action {
     IndexLimitsRemoved,
     RuleSet,
     RuleRemoved,
+    ScenarioSet,
+    ScenarioRemoved,
     StockBanned,
     StockBanRemoved,
     LoadAsked,
@@ -47,7 +49,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 38] = [
         Self::SignedIn,
         Self::SignInFailed,
         Self::SignInWhileLocked,
@@ -77,6 +79,8 @@ impl Action {
         Self::IndexLimitsRemoved,
         Self::RuleSet,
         Self::RuleRemoved,
+        Self::ScenarioSet,
+        Self::ScenarioRemoved,
         Self::StockBanned,
         Self::StockBanRemoved,
         Self::LoadAsked,
@@ -117,6 +121,8 @@ impl Action {
             Self::IndexLimitsRemoved => "index_limits.removed",
             Self::RuleSet => "rules.set",
             Self::RuleRemoved => "rules.removed",
+            Self::ScenarioSet => "scenarios.set",
+            Self::ScenarioRemoved => "scenarios.removed",
             Self::StockBanned => "bans.added",
             Self::StockBanRemoved => "bans.removed",
             Self::LoadAsked => "days.load_asked",
@@ -158,6 +164,8 @@ impl Action {
             Self::IndexLimitsRemoved => "Limits on index options removed",
             Self::RuleSet => "Rule set",
             Self::RuleRemoved => "Rule removed",
+            Self::ScenarioSet => "Scenario set",
+            Self::ScenarioRemoved => "Scenario removed",
             Self::StockBanned => "Stock banned by the desk",
             Self::StockBanRemoved => "Ban of the desk removed",
             Self::LoadAsked => "Load of a day asked for",
