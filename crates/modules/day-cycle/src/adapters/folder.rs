@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -106,8 +107,8 @@ pub fn delete(folder: &Path, may_go: impl Fn(&FoundFile) -> bool) -> io::Result<
     Ok(gone)
 }
 
-/// What tells whether anything in a folder has changed: name, size and time of every file.
-pub type Marks = Vec<(String, u64, SystemTime)>;
+/// What tells whether anything in a folder has changed: name, size and time of every file, and who may read it.
+pub type Marks = Vec<(String, u64, SystemTime, [u32; 3])>;
 
 /// Without a look into the files. A folder that does not exist has none.
 pub fn marks(folder: &Path) -> io::Result<Marks> {
@@ -127,7 +128,7 @@ pub fn marks(folder: &Path) -> io::Result<Marks> {
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         if !about.is_dir() && !name.starts_with('.') {
-            out.push((name, about.len(), about.modified()?));
+            out.push((name, about.len(), about.modified()?, [about.mode(), about.uid(), about.gid()]));
         }
     }
     out.sort();
@@ -172,6 +173,7 @@ pub fn hash(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
 
     use flate2::Compression;
     use flate2::write::GzEncoder;
@@ -213,6 +215,9 @@ mod tests {
         let before = marks(&folder).unwrap();
         assert_eq!(before.len(), 4, "without the folder and the hidden file");
         assert_eq!(marks(&folder).unwrap(), before);
+        fs::set_permissions(folder.join("broken.zip"), fs::Permissions::from_mode(0o600)).unwrap();
+        assert_ne!(marks(&folder).unwrap(), before, "whoever could not read it may be able to now");
+        let before = marks(&folder).unwrap();
         fs::write(folder.join("broken.zip"), "xy").unwrap();
         assert_ne!(marks(&folder).unwrap(), before);
         fs::remove_dir_all(&folder).unwrap();

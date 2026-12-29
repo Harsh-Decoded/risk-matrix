@@ -147,6 +147,8 @@ flowchart LR
   the last load. So a late or corrected file needs nobody, and no hour can be missed.
 - **Today, and tomorrow once today is over.** From the first close on, the next trading day is loaded too. A segment that
   still trades keeps its order: its next day waits until today is loaded, because a day cannot be loaded behind a later one.
+  For the same reason the last three trading days are looked at first. One that was missed while nothing ran is made up for
+  when its files are there.
 - **One at a time.** Loads, closings and the clean-up hold one lock in the database, whether the program or a person
   started them.
 - **What happened is kept.** `day_cycle.run` has a row for each load that changed something, each closing, each night's
@@ -385,7 +387,8 @@ flowchart LR
 - **A series is a unit.** Copies and changes stand in one folder. Whenever changes may be missing, because nobody copied them
   for too long, the database was restored or the folder is another one, a new series begins with a full copy. So a restore
   never joins what does not belong together. A file with changes that is damaged or missing ends a restore with a fault and is
-  never taken for the end of the changes.
+  never taken for the end of the changes. Neither is a moment between two series: the restore names the last one before it and
+  the first one after it.
 - **Copies are not a mirror.** What is gone on the server may have been lost there. Copies of another database are never deleted
   by the program, and kept files stay in the copies for as long as a copy may need them. So nothing is lost when somebody
   starts everything before the restore.

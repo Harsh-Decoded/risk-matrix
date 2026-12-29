@@ -11,7 +11,7 @@ cp /where/you/downloaded/* shares/day-files/2026-12-29/
 The rest goes by itself. Intake looks at the folders every five seconds and loads a file ten seconds after its last change.
 It loads today, and from the moment a segment closes on also the next trading day. Files may come one by one and in any
 order, and a corrected file replaces what the wrong one gave. In the folders of the last three trading days it also takes
-files that come late or are corrected, for every day that was loaded before. What is still missing stands on the status
+files that come late or are corrected, and it makes up for a day that was missed. What is still missing stands on the status
 page and in `docker compose exec web app status intake`:
 
 | Line | What it says |
@@ -19,6 +19,8 @@ page and in `docker compose exec web app status intake`:
 | `Files of today`, `Files of 30 Dec 2026` | What is loaded, still to come, refused or worth a look. Refused files come first, with their names. From 08:45 on, contracts of today that are missing are a fault. |
 | `Downloads` | What has not come yet, what is late and why, and whether a login was refused. See [below](#downloads). |
 | `Days to close` | Days that ended and wait for their closing prices, never had opening positions, or were never loaded. Closing prices belong into the folder of the trading day after. `nobody has looked at them yet` stands there for a moment after a start. |
+| `Missed day` | Only while today waits for an earlier day that is still to be loaded, and for which one. After two minutes it is a warning. Mostly somebody is still copying files into its folder. To do without that day, move its folder away. |
+| `Files of the days` | Only when a folder cannot be looked at, with its day. The other days go on. |
 | `Opening positions`, `Opening positions of 30 Dec 2026` | Whether the broker's file says the same as [our own count](trades-and-positions.md#the-brokers-file-against-our-own-count), or that the day was opened without it. |
 | `Changes of the days` | Only when somebody else has kept the days locked for two minutes, such as a `load-day` that hangs. Nothing is loaded or closed until it ends. |
 | `Holiday lists` | From 15 December on it asks for the list of the next year. |
@@ -27,7 +29,8 @@ page and in `docker compose exec web app status intake`:
 
 The page Day load shows what became of every file of a day. For today and the next trading day it has two buttons: `Load now`
 does not wait for the next look at the folders, and `Take refused files` takes files that look wrong but are right after all.
-Both still wait until no file has changed for ten seconds.
+Both still wait until no file has changed for ten seconds, and for the days that were
+[missed](#after-a-day-without-the-server).
 
 To load any other day, run the load yourself. It ends with an error when a segment has
 no contracts or a file was refused, and files that have not changed are skipped:
@@ -285,20 +288,39 @@ Files in `shares/day-files` are yours: delete old folders when you like.
 
 ## After a day without the server
 
-By itself intake loads only today and the next trading day, and a day cannot be loaded any more once a later one is. So when
-the server stood still for a trading day or longer, load the days between first, the oldest first, before anything starts:
+The containers start with the server. Intake then makes up for the days that were missed, up to three trading days back: each
+one that has files in its folder is loaded, the oldest first, and then today. Nobody has to do anything when the files are
+there. One that cannot be loaded, or that has a damaged contract file, is tried twice, a minute apart, and then the later ones
+go on without it. The status page names it under `Load of a day` with the reason.
+
+**The files of the missed days have to come before those of today**, because contracts cannot be loaded for a day once those
+of a later one are. The program fetches only the files of today and of the next trading day, so put the others into their
+folders, the earliest day first, as soon as the server runs. When today is loaded already, the closing prices of a missed day
+are still taken as those of the day before, but its contracts are not, and `load-day` says `… is loaded already`. If you need
+them, go back to a moment before today was loaded, see [Getting the database back](backup.md#getting-the-database-back). The
+page Day load shows under `Runs` when that was.
 
 ```sh
 docker compose stop
-docker compose run --rm intake load-day 2026-12-24
-docker compose run --rm intake load-day 2026-12-28
+docker compose run --rm restore "2026-12-29 07:10"    # a minute before it
+cp /where/you/downloaded/* shares/day-files/2026-12-28/
 docker compose up -d
 ```
 
-Put the files of these days into their folders before. After the start intake reads the trades of the last three trading days
-from the files of the order systems, when these have the day in their names. Of an older day, or when a file is gone, the
-trades stay missing. The results of such a day are marked, and are not to be relied on. A day that was not loaded in time is
-named in the line `Days to close`.
+What people changed on the pages since that moment is gone then.
+
+Days before the last three have to be loaded by hand, the oldest first, while nothing runs:
+
+```sh
+docker compose stop
+docker compose run --rm intake load-day 2026-12-21
+docker compose run --rm intake load-day 2026-12-22
+docker compose up -d
+```
+
+Intake reads the trades of the last three trading days from the files of the order systems, when these have the day in their
+names. Of an older day, or when a file is gone, the trades stay missing. The results of such a day are marked, and are not to
+be relied on. A day that was not loaded in time is named in the line `Days to close`.
 
 ## Limits
 

@@ -135,7 +135,16 @@ impl Report {
 
     /// The files that are there and cannot be used.
     pub fn refused(&self) -> Vec<String> {
-        let refused = self.files.iter().filter(|f| f.outcome == Outcome::Refused);
+        self.refused_of(|_| true)
+    }
+
+    /// The same of the contracts of some segments.
+    pub fn refused_contracts(&self, segments: &[Segment]) -> Vec<String> {
+        self.refused_of(|what| segments.iter().any(|s| what == Input::Contracts(*s).label()))
+    }
+
+    fn refused_of(&self, counts: impl Fn(&str) -> bool) -> Vec<String> {
+        let refused = self.files.iter().filter(|f| f.outcome == Outcome::Refused && counts(&f.what));
         let name = |f: &FileReport| f.file_name.as_ref().map(|name| format!(" ({name})")).unwrap_or_default();
         refused.map(|f| format!("{} refused: {}{}", f.what, f.notes.join("; "), name(f))).collect()
     }

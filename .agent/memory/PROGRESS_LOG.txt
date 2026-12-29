@@ -1,6 +1,25 @@
 PROGRESS LOG (newest first)
 
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.9
+DONE: A last look at the backup reproduced cases in which a restore said "done" with something missing. They are repaired, and
+  each has a step in scripts/smoke-backup.sh. Intake makes up for days that were missed, before it loads today. Four agents
+  then tried to break this and found 19 more cases: a wrong clock, a moment at which another database ran, several missed days
+  of which one fails. They are repaired too, with tests in tests/missed_days.rs of day-cycle and steps in the same script. Two
+  more looks at these repairs alone found 8 cases: a day that was seen empty the evening before counted as loaded, and a clock
+  that had been ahead ended a restore too early. For the first, every missed day now has a state of its own (earlier_day.rs);
+  for the second, the restore reads the changes after the place where the database stopped. A third look found that this check
+  stopped good restores after a clock that was behind, and missed some bad ones: it says now what it has seen, and a person
+  decides ("anyway"). It also found older faults, which are written down as P-7.10.
+IN PROGRESS: nothing half done. The owner asked for a pause after this.
+NEXT STEP: P-7.10, best before anything of phase 8. Then P-7.8, five trading days on the server.
+BLOCKERS / WAITING ON: the server, the logins of the desk, and real files (Q-1, Q-20, Q-30).
+DECISIONS MADE: 0079.
+NOTES: This takes the place of what the next entry says about days between: only days before the last three trading days are
+  loaded by hand. scripts/smoke-backup.sh takes three minutes. A trial of a restore to a moment needs a change after
+  that moment, because PostgreSQL knows only then that it has reached it. A wrong clock can be tried in the containers with a
+  small library that changes clock_gettime, loaded by LD_PRELOAD in db, backup and restore.
+
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.9
 DONE: An independent review of the whole day cycle found about 50 faults, 9 of them serious. They are repaired: closed days and
   the history of the clients, loading, status lines, the start of the next day, instructions (pull request 37), downloads
   (38), backup and restore (the one with this entry). What cannot be repaired here stands in K-76 to K-79.

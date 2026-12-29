@@ -7,117 +7,12 @@ use day_cycle::{Automatic, Folders, Job, RunResult, Wish, ask, requests, runs, s
 use jiff::SignedDuration;
 use jiff::civil::{Date, date};
 use kernel::Segment::{self, Mcx, NseCash, NseCurrency, NseFo};
-use kernel::{Check, State, ist};
-use made_up::{Files, OPENING, mcx, nse};
-use positions::{client_days, closed_segments};
+use kernel::{State, ist};
+use made_up::desk::*;
+use made_up::{mcx, nse};
+use positions::closed_segments;
 use rust_decimal::{Decimal, dec};
 use sqlx::{PgConnection, PgPool};
-
-const THURSDAY: Date = date(2026, 12, 24);
-/// A holiday of shares and their derivatives. Currencies and MCX trade.
-const FRIDAY: Date = date(2026, 12, 25);
-const MONDAY: Date = date(2026, 12, 28);
-/// The last day of the future.
-const TUESDAY: Date = date(2026, 12, 29);
-const WEDNESDAY: Date = date(2026, 12, 30);
-const LAST: Date = date(2026, 12, 31);
-
-struct Desk {
-    db: PgPool,
-    files: Files,
-    automatic: Automatic,
-}
-
-impl Desk {
-    fn new(db: PgPool) -> Self {
-        let files = Files::new();
-        files.holidays("25-Dec-2026");
-        files.list("opening-file.txt", OPENING);
-        files.clients();
-        let automatic = Automatic::new(Self::folders(&files));
-        Self { db, files, automatic }
-    }
-
-    fn folders(files: &Files) -> Folders {
-        let of = |name: &str| files.0.join(name);
-        Folders {
-            days: files.0.clone(),
-            downloads: of("downloads"),
-            margin_files: of("kept"),
-            opening: of("opening-file.txt"),
-        }
-    }
-
-    async fn db(&self) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
-        self.db.acquire().await.unwrap()
-    }
-
-    /// What the program does in the first minute from this moment on.
-    async fn at(&mut self, day: Date, hour: i8, minute: i8) -> Vec<Check> {
-        let start = ist::at(day, hour, minute);
-        let mut db = self.db().await;
-        let mut last = Vec::new();
-        for seconds in [0, 10, 65] {
-            last = self.automatic.step(&mut db, start + SignedDuration::from_secs(seconds)).await.unwrap();
-        }
-        last
-    }
-
-    async fn step(&mut self, day: Date, hour: i8, minute: i8, second: i64) -> Vec<Check> {
-        let now = ist::at(day, hour, minute) + SignedDuration::from_secs(second);
-        self.automatic.step(&mut *self.db().await, now).await.unwrap()
-    }
-
-    /// The files of the exchanges for `day`, with the share at `share` and the future at `future` the day before.
-    fn publish(&self, day: Date, of: Date, share: Decimal, future: Option<Decimal>) {
-        self.files.whole_day(day, of);
-        self.files.closing(day, ("NSE", "CM"), of, &[&format!("2885,INE002A01018,ACME,EQ,,,,{share},99,,{share},")]);
-        if let Some(future) = future {
-            self.prices_of_futures(day, of, future);
-        }
-    }
-
-    fn contracts_of_january(&self, day: Date) {
-        let columns = "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl";
-        // about as many as before, because a file with far fewer is refused
-        let future: String = (11..15).map(|n| format!("{n},1,FUTIDX,NIFTY{n},1485441000,-1,XX,65,5\n")).collect();
-        self.files.put(day, &nse("FO_contract", day), &format!("{columns}\n{future}"));
-        let dollar = "1201,1,FUTCUR,USDINR,1485441000,-1,XX,1,25000,1000\n";
-        self.files.put(day, &nse("CD_contract", day), &format!("{columns},Mltplr\n{dollar}"));
-    }
-
-    fn prices_of_futures(&self, day: Date, of: Date, price: Decimal) {
-        let line = format!("10,,NIFTY,,2026-12-29,,,{price},1,{price},{price},65");
-        self.files.closing(day, ("NSE", "FO"), of, &[&line]);
-    }
-
-    fn open(&self, day: Date, lines: &str) {
-        self.files.put(day, &format!("open_{}.csv", day.strftime("%d%m%Y")), lines);
-    }
-}
-
-fn check<'a>(checks: &'a [Check], name: &str) -> &'a Check {
-    checks.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no {name} in {checks:?}"))
-}
-
-fn state(checks: &[Check], name: &str) -> State {
-    check(checks, name).state
-}
-
-/// The made-up files hardly differ from day to day, which is a reason to look at them.
-fn is_complete(checks: &[Check]) -> bool {
-    checks.iter().any(|c| c.name == "Files of today" && c.detail.starts_with("complete since "))
-}
-
-/// What the client's day and month came to in a segment.
-async fn gains(db: &mut PgConnection, day: Date, client: &str, segment: Segment) -> (Decimal, Decimal) {
-    let all = client_days(db, (day, day), Some(&[client.into()])).await.unwrap();
-    let mine = all.into_iter().find(|d| d.segment == segment).unwrap_or_else(|| panic!("{client} on {day}"));
-    assert!(mine.result.is_complete, "{client} on {day}");
-    (mine.result.gains.day, mine.result.gains.month)
-}
-
-const SHARE: &str = "C1,ACME,EQ,,,,10,1000,,\n";
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
@@ -228,32 +123,6 @@ async fn r3_a_run_that_finds_nothing_new_leaves_no_entry(pool: PgPool) {
     assert_eq!(reference::data_version(&mut db).await.unwrap(), version, "core has nothing to read again");
     let stands = standing(&mut db, TUESDAY).await.unwrap().unwrap();
     assert!(!stands.report.to_string().contains("nothing to do"), "{}", stands.report);
-}
-
-#[sqlx::test(migrations = "../../../migrations")]
-#[ignore = "needs a database"]
-async fn r4_after_a_stop_a_day_that_was_never_loaded_stays_away_and_the_others_get_their_corrections(pool: PgPool) {
-    let mut desk = Desk::new(pool);
-    desk.publish(THURSDAY, date(2026, 12, 23), dec!(100), Some(dec!(25000)));
-    desk.open(THURSDAY, SHARE);
-    desk.at(THURSDAY, 7, 30).await;
-    let mut db = desk.db().await;
-
-    // the program stood still from Thursday noon to Tuesday, and files came in between
-    desk.open(THURSDAY, "C1,ACME,EQ,,,,20,1960,,\n");
-    desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
-    desk.open(MONDAY, SHARE);
-    desk.publish(TUESDAY, MONDAY, dec!(102), Some(dec!(25020)));
-    desk.open(TUESDAY, SHARE);
-    desk.automatic = Automatic::new(Desk::folders(&desk.files));
-    let checks = desk.at(TUESDAY, 7, 30).await;
-    assert!(is_complete(&checks), "{checks:?}");
-    let days: Vec<_> = runs(&mut db, 1000).await.unwrap().into_iter().map(|r| (r.job, r.day)).collect();
-    let load = |day| (Job::Load, Some(day));
-    assert_eq!(days, [load(THURSDAY), load(TUESDAY), load(THURSDAY)]);
-    assert!(standing(&mut db, MONDAY).await.unwrap().is_none(), "nobody needs Monday any more");
-    let opened = positions::read_opening(&mut db, THURSDAY).await.unwrap().unwrap();
-    assert_eq!(opened.lines[0].quantity, 20);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
