@@ -72,6 +72,14 @@ async fn repair(db: &mut PgConnection) {
     sqlx::raw_sql("DROP TRIGGER fault ON reference.trading_day").execute(db).await.unwrap();
 }
 
+/// The file with NSE's futures and options is cut off. Gives the right one.
+fn damage(desk: &Desk, day: Date) -> String {
+    let path = desk.files.0.join(day.to_string()).join(nse("FO_contract", day));
+    let right = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, &right[..right.len() / 4]).unwrap();
+    right
+}
+
 /// NSE's file with the contracts of its shares.
 const SHARES: &str = "FinInstrmId,TckrSymb,SctySrs,FinInstrmNm,ISIN,NewBrdLotQty,BidIntrvl,DelFlg\n\
                       2885,ACME,EQ,ACME LTD,INE002A01018,1,10,N\n";
@@ -114,6 +122,43 @@ async fn r4_today_waits_for_no_missed_day_without_files(pool: PgPool) {
     let monday = standing(&mut db, MONDAY).await.unwrap().unwrap().report.to_string();
     assert!(monday.contains("29 Dec 2026 is loaded already"), "{monday}");
     assert!(closed_segments(&mut db, THURSDAY).await.unwrap().contains(&NseFo));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_a_damaged_contract_file_of_a_missed_day_can_be_replaced_before_today_is_loaded(pool: PgPool) {
+    let mut desk = after_a_stop(pool, &[MONDAY, TUESDAY]).await;
+    let mut db = desk.db().await;
+    let right = damage(&desk, MONDAY);
+    desk.step(TUESDAY, 7, 30, 0).await;
+    let checks = desk.step(TUESDAY, 7, 30, 10).await;
+    assert_eq!((segments_of(&mut db, MONDAY).await, segments_of(&mut db, TUESDAY).await), (5, 0));
+    let fault = &check(&checks, "Load of a day").detail;
+    assert!(fault.starts_with("28 Dec 2026: NSE F&O contracts refused: "), "{fault}");
+    assert!(check(&checks, "Missed day").detail.starts_with("28 Dec 2026 was missed"), "{checks:?}");
+    desk.files.put(MONDAY, &nse("FO_contract", MONDAY), &right);
+    desk.step(TUESDAY, 7, 30, 20).await;
+    let checks = desk.step(TUESDAY, 7, 30, 30).await;
+    assert!(is_complete(&checks), "{checks:?}");
+    assert_eq!((segments_of(&mut db, MONDAY).await, segments_of(&mut db, TUESDAY).await), (6, 6));
+    assert!(checks.iter().all(|c| c.name != "Load of a day" && c.name != "Missed day"), "{checks:?}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_a_damaged_contract_file_holds_up_today_for_two_tries_and_stays_on_the_status_page(pool: PgPool) {
+    let mut desk = after_a_stop(pool, &[MONDAY, TUESDAY]).await;
+    let mut db = desk.db().await;
+    damage(&desk, MONDAY);
+    for (minute, second, of_today) in [(30, 0, 0), (30, 10, 0), (31, 5, 0), (31, 10, 6)] {
+        desk.step(TUESDAY, 7, minute, second).await;
+        assert_eq!(segments_of(&mut db, TUESDAY).await, of_today, "7:{minute}:{second}");
+    }
+    let entries = runs(&mut db, 1000).await.unwrap().len();
+    let checks = desk.at(TUESDAY, 8, 0).await;
+    assert!(is_complete(&checks), "{checks:?}");
+    assert!(check(&checks, "Load of a day").detail.contains("NSE F&O contracts refused"), "{checks:?}");
+    assert_eq!(runs(&mut db, 1000).await.unwrap().len(), entries, "the same files are not read again and again");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

@@ -13,6 +13,12 @@ const SETTLED_AFTER: SignedDuration = SignedDuration::from_secs(10);
 /// After a fault, such as a database that is away.
 pub const TRY_AGAIN_AFTER: SignedDuration = SignedDuration::from_secs(60);
 
+/// Whether it is this long since `last`. It is too when that is still to come, because the clock was ahead then and nobody
+/// would wait until it is that late again.
+pub fn is_over(last: Timestamp, wait: SignedDuration, now: Timestamp) -> bool {
+    now < last || now.duration_since(last) >= wait
+}
+
 /// Old rows are deleted while nobody trades and nobody waits for a load.
 const CLEAN_UP_HOURS: std::ops::Range<i8> = 1..6;
 
@@ -60,7 +66,8 @@ impl<T: PartialEq> Settling<T> {
     /// What is there now, or `None` while it has not been the same for long enough.
     pub fn look(&mut self, now: Timestamp, found: T) -> Option<&T> {
         match &self.seen {
-            Some((before, _)) if *before == found => {}
+            // since a time that is still to come, it has not been the same for any time that counts
+            Some((before, since)) if *before == found && *since <= now => {}
             _ => self.seen = Some((found, now)),
         }
         let (found, since) = self.seen.as_ref()?;

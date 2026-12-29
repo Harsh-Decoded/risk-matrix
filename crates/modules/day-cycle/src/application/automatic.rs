@@ -21,7 +21,8 @@ use crate::application::closing::{SegmentClosing, close_days};
 use crate::application::load::{LoadError, Places, load_day_at};
 use crate::application::own_opening::{open_from_own, out_of_date};
 use crate::domain::earlier_day::EarlierDay;
-use crate::domain::plan::{Settling, TRY_AGAIN_AFTER, days_to_load, days_to_look_back, is_time_to_clean_up};
+use crate::domain::plan::{Settling, TRY_AGAIN_AFTER, days_to_load, days_to_look_back, is_over, is_time_to_clean_up};
+use crate::domain::report::Report;
 use crate::domain::run::{Job, Request, Wish};
 use crate::domain::{backup, outlook};
 
@@ -101,7 +102,8 @@ pub struct Automatic {
     folders: Folders,
     settling: Settling<Scene>,
     loaded: Option<Scene>,
-    not_before: Option<Timestamp>,
+    /// When the last load of today and the next day failed.
+    failed_at: Option<Timestamp>,
     /// The days that have ended, with today and the next one as soon as they are loaded.
     earlier: BTreeMap<Date, EarlierDay<DayMarks>>,
     /// The missed day for which the later ones wait, and since when.
@@ -127,7 +129,7 @@ impl Automatic {
             folders,
             settling: Settling::default(),
             loaded: None,
-            not_before: None,
+            failed_at: None,
             earlier: BTreeMap::new(),
             comes_first: None,
             asked: Settling::default(),
@@ -147,7 +149,7 @@ impl Automatic {
         let earlier = days_to_look_back(&calendar, now);
         let Seen { comes_first, mut problems } = self.load_earlier_days(db, now, &calendar, &earlier).await?;
         self.comes_first = comes_first.map(|day| match self.comes_first {
-            Some((before, since)) if before == day => (day, since),
+            Some((before, since)) if before == day => (day, since.min(now)),
             _ => (day, now),
         });
         checks.extend(self.comes_first.map(|(day, since)| outlook::comes_first(day, since, now)));
@@ -169,7 +171,7 @@ impl Automatic {
             let detail = format!("cannot be looked at: {}", problems.join("; "));
             checks.push(Check::new("Files of the days", State::Failed, detail));
         }
-        if self.closed_at.is_none_or(|at| now.duration_since(at) >= CLOSE_EVERY) {
+        if self.closed_at.is_none_or(|at| is_over(at, CLOSE_EVERY, now)) {
             self.close(db, now).await?;
         }
         let today = ist::from_utc(now).date();
@@ -213,8 +215,8 @@ impl Automatic {
         }
         runs::start_request(db, request.id).await?;
         let result = match request.wish {
-            Wish::Load => self.load(db, request.day, false, now).await,
-            Wish::LoadDoubtful => self.load(db, request.day, true, now).await,
+            Wish::Load => self.load(db, request.day, false, now).await.map(|report| report.in_one_line()),
+            Wish::LoadDoubtful => self.load(db, request.day, true, now).await.map(|report| report.in_one_line()),
             Wish::OpenFromOwn => open_from_own(db, request.day).await,
         };
         if self.is_busy(now, &result) {
@@ -258,12 +260,12 @@ impl Automatic {
         day: Date,
         accept_doubtful: bool,
         now: Timestamp,
-    ) -> Result<String, LoadError> {
+    ) -> Result<Report, LoadError> {
         // the status page names a mistake in the settings, and everything but the opening positions can still be loaded
         let layout = read_layout(&self.folders.opening).unwrap_or_default();
         let Folders { days: folder, downloads, margin_files, .. } = &self.folders;
         let places = Places { folder, downloads, margin_files, opening: layout.as_ref() };
-        Ok(load_day_at(db, &places, day, accept_doubtful, now).await?.in_one_line())
+        load_day_at(db, &places, day, accept_doubtful, now).await
     }
 
     async fn load_when_new(
@@ -275,10 +277,11 @@ impl Automatic {
     ) -> Result<(), sqlx::Error> {
         // looked at also while it waits, so that it can go on at once
         let Some(scene) = self.settling.look(now, scene).cloned() else { return Ok(()) };
-        if !is_next || self.loaded.as_ref() == Some(&scene) || self.not_before.is_some_and(|at| now < at) {
+        let has_just_failed = self.failed_at.is_some_and(|at| !is_over(at, TRY_AGAIN_AFTER, now));
+        if !is_next || self.loaded.as_ref() == Some(&scene) || has_just_failed {
             return Ok(());
         }
-        self.not_before = Some(now + TRY_AGAIN_AFTER);
+        self.failed_at = Some(now);
         for ((day, _), files) in scene.days.iter().zip(&scene.of_days) {
             let result = self.load(db, *day, false, now).await;
             if self.is_busy(now, &result) || !self.note(db, Job::Load, Some(*day), result.as_ref().err()).await? {
@@ -287,7 +290,7 @@ impl Automatic {
             }
             self.earlier.entry(*day).or_default().loaded(files.clone());
         }
-        (self.loaded, self.not_before) = (Some(scene), None);
+        (self.loaded, self.failed_at) = (Some(scene), None);
         self.closed_at = None;
         Ok(())
     }

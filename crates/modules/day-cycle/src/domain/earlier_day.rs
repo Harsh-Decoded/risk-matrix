@@ -2,7 +2,7 @@
 
 use jiff::Timestamp;
 
-use super::plan::{Settling, TRY_AGAIN_AFTER};
+use super::plan::{Settling, TRY_AGAIN_AFTER, is_over};
 
 /// So often the same files are tried before the days after it are loaded, which ends the chance of a missed day.
 const TRIES: u32 = 2;
@@ -76,7 +76,7 @@ impl<T: PartialEq + Clone> EarlierDay<T> {
     }
 
     fn has_just_failed(&self, now: Timestamp) -> bool {
-        self.failed.as_ref().is_some_and(|failed| now.duration_since(failed.last) < TRY_AGAIN_AFTER)
+        self.failed.as_ref().is_some_and(|failed| !is_over(failed.last, TRY_AGAIN_AFTER, now))
     }
 }
 
@@ -123,6 +123,16 @@ mod tests {
         }
         assert_eq!((day.look(at(75), Some("b")), day.has_tries_left()), (Next::Wait, true));
         assert_eq!(day.look(at(85), Some("b")), Next::Load("b"), "without the wait after a fault");
+    }
+
+    #[test]
+    fn r4_a_clock_that_was_ahead_makes_nobody_wait_until_it_is_that_late() {
+        let mut day = EarlierDay::default();
+        day.look(at(20_000), Some("a"));
+        assert_eq!(day.look(at(0), Some("a")), Next::Wait);
+        assert_eq!(day.look(at(10), Some("a")), Next::Load("a"));
+        day.failed(at(20_000), Some("a"));
+        assert_eq!(day.look(at(15), Some("a")), Next::Load("a"));
     }
 
     #[test]

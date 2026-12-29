@@ -63,14 +63,23 @@ impl Automatic {
                     let result = self.load(db, day, false, now).await;
                     let is_busy = self.is_busy(now, &result);
                     let is_done = !is_busy && self.note(db, Job::Load, Some(day), result.as_ref().err()).await?;
+                    // a refused file is no error of the load, but its segment is without contracts then
+                    let waiting: Vec<_> = Segment::ALL.into_iter().filter(|s| can_get_contracts(*s, day)).collect();
+                    let refused = result.map(|report| report.refused_contracts(&waiting)).unwrap_or_default();
                     let of_day = self.earlier.entry(day).or_default();
-                    if is_done {
-                        of_day.loaded(files);
-                        self.closed_at = None;
-                        continue;
+                    if !is_busy && (!is_done || !refused.is_empty()) {
+                        of_day.failed(now, Some(files.clone()));
                     }
-                    if !is_busy {
-                        of_day.failed(now, Some(files));
+                    if !refused.is_empty() {
+                        self.problems.insert((Job::Load, Some(day)), refused.join("; "));
+                    }
+                    if is_done {
+                        self.closed_at = None;
+                    }
+                    // the same files come to the same, so from the last try on it takes others
+                    if is_done && (refused.is_empty() || !of_day.has_tries_left()) {
+                        of_day.loaded(files);
+                        continue;
                     }
                 }
             }
