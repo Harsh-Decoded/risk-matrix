@@ -3,6 +3,7 @@
 //! One program loads a day and another one calculates. A SPAN file has far more in it than the contracts we have, and is
 //! only ever read as a whole, so it stays a file.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -156,6 +157,52 @@ pub async fn stored(db: &mut PgConnection, first: Date, last: Date) -> Result<Ve
         Ok(StoredFile { file: DayFile { kind, edition }, made_on, name, hash })
     };
     rows.into_iter().map(to_file).collect()
+}
+
+/// Deletes the files made before `day`, and says how many they were. The last SPAN file of each day stays: with it a
+/// margin of the past can be worked out again.
+pub async fn delete_before(db: &mut PgConnection, folder: &Path, day: Date) -> Result<u64, StoreError> {
+    let old = sqlx::query(
+        "DELETE FROM margin.day_file f WHERE made_on < $1::date AND (NOT kind = ANY ($2) OR EXISTS (
+             SELECT FROM margin.day_file l WHERE l.kind = f.kind AND l.made_on = f.made_on AND l.edition > f.edition))",
+    )
+    .bind(day.to_string())
+    .bind(FileKind::ALL.into_iter().filter(|k| matches!(k, FileKind::Span(_))).map(FileKind::code).collect::<Vec<_>>())
+    .execute(&mut *db)
+    .await?;
+    // everything without an entry goes, so that a stop in the middle leaves nothing behind for good
+    let kept = stored(db, Date::constant(1, 1, 1), day).await?;
+    let kept: HashSet<PathBuf> = kept.iter().map(|f| path(folder, f.made_on, &f.hash)).collect();
+    clear(folder, day, &kept)
+        .map_err(|problem| StoreError::Folder { folder: folder.display().to_string(), problem })?;
+    Ok(old.rows_affected())
+}
+
+fn clear(folder: &Path, day: Date, kept: &HashSet<PathBuf>) -> io::Result<()> {
+    let entries = match fs::read_dir(folder) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let made_on: Option<Date> = entry.file_name().to_str().and_then(|name| name.parse().ok());
+        if made_on.is_none_or(|made_on| made_on >= day) {
+            continue;
+        }
+        let mut is_empty = true;
+        for file in fs::read_dir(entry.path())? {
+            let file = file?.path();
+            if kept.contains(&file) {
+                is_empty = false;
+            } else {
+                fs::remove_file(file)?;
+            }
+        }
+        if is_empty {
+            fs::remove_dir(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

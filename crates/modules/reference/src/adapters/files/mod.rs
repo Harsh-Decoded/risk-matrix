@@ -12,6 +12,7 @@ pub mod index_closes;
 pub mod mcx;
 pub mod nse;
 pub mod other_names;
+pub mod special_sessions;
 pub mod table;
 
 pub use table::text;

@@ -484,14 +484,20 @@ async fn changes_between(
         .collect()
 }
 
-/// Another text means that something about the trades of `day` is different: a trade, or what is known to be missing.
-pub async fn version_of(db: &mut PgConnection, day: Date) -> Result<String, sqlx::Error> {
-    let last: Option<i64> =
-        sqlx::query_scalar("SELECT max(change_number) FROM trades.trade WHERE trading_day = $1::date")
-            .bind(day.to_string())
-            .fetch_one(&mut *db)
-            .await?;
-    let gaps = gaps_of(db, day).await?;
+/// Another text means that something about the trades of a segment on `day` is different: a trade, or what is known to be
+/// missing. What nobody can say the segment of counts for each.
+pub async fn version_of(db: &mut PgConnection, day: Date, segment: Segment) -> Result<String, sqlx::Error> {
+    let last: Option<i64> = sqlx::query_scalar(
+        "SELECT max(t.last) FROM trades.source_file f
+         LEFT JOIN trades.source s ON s.name = f.source AND s.trading_day = f.trading_day
+         CROSS JOIN LATERAL (SELECT max(change_number) AS last FROM trades.trade WHERE file_id = f.id) t
+         WHERE f.trading_day = $1::date AND coalesce(s.segment, $2) = $2",
+    )
+    .bind(day.to_string())
+    .bind(segment.code())
+    .fetch_one(&mut *db)
+    .await?;
+    let gaps = gaps_of(db, day, segment).await?;
     Ok(format!("{} {} {}", last.unwrap_or(0), gaps.waiting.len(), gaps.sources.join(",")))
 }
 
@@ -558,22 +564,31 @@ pub async fn own_trades(
 
 /// What is known to be missing among the trades from `from` on.
 pub async fn gaps(db: &mut PgConnection, from: Date) -> Result<Gaps, sqlx::Error> {
-    gaps_between(db, from, Date::MAX).await
+    gaps_between(db, (from, Date::MAX), None).await
 }
 
 /// The same of one day.
-pub async fn gaps_of(db: &mut PgConnection, day: Date) -> Result<Gaps, sqlx::Error> {
-    gaps_between(db, day, day).await
+pub async fn gaps_of(db: &mut PgConnection, day: Date, segment: Segment) -> Result<Gaps, sqlx::Error> {
+    gaps_between(db, (day, day), Some(segment)).await
 }
 
-async fn gaps_between(db: &mut PgConnection, first: Date, last: Date) -> Result<Gaps, sqlx::Error> {
+/// Without a segment those of all.
+async fn gaps_between(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+    segment: Option<Segment>,
+) -> Result<Gaps, sqlx::Error> {
     let waiting: Vec<(Option<String>, String)> = sqlx::query_as(
         "SELECT s.segment, l.waits_as_trade_id
-         FROM trades.left_out l JOIN trades.source_file f ON f.id = l.file_id LEFT JOIN trades.source s ON s.name = f.source
-         WHERE f.trading_day BETWEEN $1::date AND $2::date AND l.waits_as_trade_id IS NOT NULL ORDER BY 2, 1",
+         FROM trades.left_out l JOIN trades.source_file f ON f.id = l.file_id
+         LEFT JOIN trades.source s ON s.name = f.source AND s.trading_day = f.trading_day
+         WHERE f.trading_day BETWEEN $1::date AND $2::date AND l.waits_as_trade_id IS NOT NULL
+               AND ($3 IS NULL OR s.segment IS NULL OR s.segment = $3)
+         ORDER BY 2, 1",
     )
     .bind(first.to_string())
     .bind(last.to_string())
+    .bind(segment.map(Segment::code))
     .fetch_all(&mut *db)
     .await?;
     let line = |(segment, trade_id): (Option<String>, String)| {
@@ -581,17 +596,19 @@ async fn gaps_between(db: &mut PgConnection, first: Date, last: Date) -> Result<
         Ok(WaitingLine { segment, trade_id })
     };
     let sources = sqlx::query_scalar(
-        "SELECT name FROM trades.source
-         WHERE trading_day BETWEEN $1::date AND $2::date AND problem IS NOT NULL ORDER BY name",
+        "SELECT DISTINCT name FROM trades.source
+         WHERE trading_day BETWEEN $1::date AND $2::date AND problem IS NOT NULL AND ($3 IS NULL OR segment = $3)
+         ORDER BY name",
     )
     .bind(first.to_string())
     .bind(last.to_string())
+    .bind(segment.map(Segment::code))
     .fetch_all(db)
     .await?;
     Ok(Gaps { waiting: waiting.into_iter().map(line).collect::<Result<_, sqlx::Error>>()?, sources })
 }
 
-/// Keeps whether the trades of a source can be read. Core hears of it like of a changed trade.
+/// Keeps whether the trades of a source can be read on a day, also when that day is over. Core hears of it like of a changed trade.
 pub async fn note_source(
     db: &PgPool,
     name: &str,
@@ -602,10 +619,9 @@ pub async fn note_source(
     let mut tx = db.begin().await?;
     let changed = sqlx::query(
         "INSERT INTO trades.source AS s (name, segment, trading_day, problem) VALUES ($1, $2, $3::date, $4)
-         ON CONFLICT (name) DO UPDATE SET segment = excluded.segment, trading_day = excluded.trading_day,
-             problem = excluded.problem, updated_at = now()
-         WHERE (s.segment, s.trading_day, s.problem) IS DISTINCT FROM
-               (excluded.segment, excluded.trading_day, excluded.problem)",
+         ON CONFLICT (name, trading_day) DO UPDATE SET segment = excluded.segment, problem = excluded.problem,
+             updated_at = now()
+         WHERE (s.segment, s.problem) IS DISTINCT FROM (excluded.segment, excluded.problem)",
     )
     .bind(name)
     .bind(segment.code())
@@ -619,10 +635,16 @@ pub async fn note_source(
     tx.commit().await
 }
 
-/// Forgets every source but these.
+/// Forgets every source but these. What was missing on earlier days stays known.
 pub async fn keep_sources(db: &PgPool, names: &[&str]) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
-    let gone = sqlx::query("DELETE FROM trades.source WHERE NOT name = ANY ($1)").bind(names).execute(&mut *tx).await?;
+    let gone = sqlx::query(
+        "DELETE FROM trades.source
+         WHERE NOT name = ANY ($1) AND trading_day = (SELECT max(trading_day) FROM trades.source)",
+    )
+    .bind(names)
+    .execute(&mut *tx)
+    .await?;
     if gone.rows_affected() > 0 {
         tell_core(&mut tx).await?;
     }
@@ -632,4 +654,15 @@ pub async fn keep_sources(db: &PgPool, names: &[&str]) -> Result<(), sqlx::Error
 async fn tell_core(db: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE trades.last_change SET number = number + 1, updated_at = now()").execute(db).await?;
     Ok(())
+}
+
+/// Forgets the lines without a trade of the days before `day`, and says how many they were.
+pub async fn delete_left_out_before(db: &mut PgConnection, day: Date) -> Result<u64, sqlx::Error> {
+    let gone = sqlx::query(
+        "DELETE FROM trades.left_out USING trades.source_file f WHERE f.id = file_id AND f.trading_day < $1::date",
+    )
+    .bind(day.to_string())
+    .execute(db)
+    .await?;
+    Ok(gone.rows_affected())
 }

@@ -72,8 +72,9 @@ P-6.9 | Margins, margin report, peak margin, delivery, concentration | todo | ag
 P-6.10 | Underlying view, market watch, notifications, dashboard | todo | agent | 2026-12-28 | 2026-12-28 | -
 P-7   | Day cycle | in progress | agent (day cycle thread) | 2026-12-28 | 2026-12-29 | .agent/briefs/P-7_DAY_CYCLE.txt |
         branch claude/project-thread-pc03i9, decision 0070
-P-7.1 | Closed days: rows, results, commands | in review | agent | 2026-12-29 | 2026-12-29 | -
-P-7.2 | The day by itself: loading, runs, special sessions, clean-up | todo | agent | 2026-12-29 | 2026-12-29 | -
+P-7.1 | Closed days: rows, results, commands | done | agent | 2026-12-29 | 2026-12-29 | pull request 20
+P-7.2 | The day by itself: loading, runs, special sessions, clean-up | in review | agent | 2026-12-29 | 2026-12-29 |
+        application/automatic.rs; migration 0071; closed K-3, K-32, K-43, K-61
 P-7.3 | Backup container with restore tests | todo | agent | 2026-12-29 | 2026-12-29 | -
 P-7.4 | Expiry, settlement, comparison with the broker's file | todo | agent | 2026-12-29 | 2026-12-29 | -
 P-7.5 | Company actions | todo | agent | 2026-12-29 | 2026-12-29 | -

@@ -1,6 +1,7 @@
 //! One program, started once per container in a different role.
 
 mod add_admin;
+mod automatic_day;
 mod check_recording;
 mod core;
 mod day;

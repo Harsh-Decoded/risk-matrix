@@ -5,10 +5,11 @@ use std::fmt;
 use jiff::civil::Date;
 use kernel::Segment;
 use reference::{DayState, in_words};
+use serde::{Deserialize, Serialize};
 
 use crate::domain::input::Input;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Loaded {
         lines: usize,
@@ -23,23 +24,57 @@ pub enum Outcome {
     Waiting,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileReport {
-    pub input: Input,
+    /// What the file is, in words.
+    pub what: String,
     pub file_name: Option<String>,
     pub outcome: Outcome,
     pub notes: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl FileReport {
+    pub fn new(input: Input, file_name: Option<&str>, outcome: Outcome, notes: Vec<String>) -> Self {
+        Self { what: input.label(), file_name: file_name.map(Into::into), outcome, notes }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SegmentReport {
+    #[serde(with = "by_code")]
     pub segment: Segment,
+    #[serde(with = "State")]
     pub state: DayState,
     /// Why it is closed, or what is missing.
     pub notes: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How a stored report writes a state.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "DayState")]
+enum State {
+    Closed,
+    NotReady,
+    ReadyWithGaps,
+    Ready,
+}
+
+/// How a stored report writes a segment.
+mod by_code {
+    use kernel::Segment;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(segment: &Segment, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(segment.code())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Segment, D::Error> {
+        let code = String::deserialize(from)?;
+        code.parse().map_err(|_| D::Error::custom(format!("{code} is no segment")))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     pub day: Date,
     pub segments: Vec<SegmentReport>,
@@ -55,10 +90,65 @@ impl Report {
         let is_good = |f: &FileReport| match f.outcome {
             Outcome::Refused => false,
             // no position is known without the opening ones
-            Outcome::Missing | Outcome::Waiting => f.input != Input::Opening,
+            Outcome::Missing | Outcome::Waiting => f.what != Input::Opening.label(),
             Outcome::Loaded { .. } | Outcome::Unchanged => true,
         };
         self.segments.iter().all(|s| s.state != DayState::NotReady) && self.files.iter().all(is_good)
+    }
+
+    /// How the day stands after this load, when `earlier` says how it stood before. A file that is the same as before
+    /// keeps what was said when it was loaded, and so does one that somebody took away afterwards.
+    pub fn after(mut self, earlier: Option<&Self>) -> Self {
+        let before = |now: &FileReport| {
+            let was_it = |f: &&FileReport| match now.outcome {
+                Outcome::Unchanged => f.file_name == now.file_name,
+                Outcome::Missing => matches!(f.outcome, Outcome::Loaded { .. }),
+                _ => false,
+            };
+            earlier?.files.iter().filter(|f| f.what == now.what).find(was_it).cloned()
+        };
+        for file in &mut self.files {
+            if let Some(before) = before(file) {
+                *file = before;
+            }
+        }
+        self
+    }
+
+    /// What the day still misses, for somebody who has to see to it. Empty when nothing does.
+    pub fn lacks(&self) -> Vec<String> {
+        let open = self.segments.iter().filter(|s| s.state != DayState::Closed);
+        let mut out: Vec<String> =
+            open.flat_map(|s| s.notes.iter().map(move |note| format!("{}: {note}", s.segment.label()))).collect();
+        let files = |wanted: Outcome| {
+            let mine = self.files.iter().filter(move |f| f.outcome == wanted);
+            // the segments name these themselves
+            mine.filter(|f| {
+                !["contracts", "closing prices", "index closing values"].iter().any(|w| f.what.ends_with(w))
+            })
+        };
+        let missing: Vec<&str> = files(Outcome::Missing).map(|f| f.what.as_str()).collect();
+        if !missing.is_empty() {
+            out.push(format!("no file for: {}", missing.join(", ")));
+        }
+        let refused = self.files.iter().filter(|f| f.outcome == Outcome::Refused);
+        out.extend(refused.map(|f| format!("{} refused: {}", f.what, f.notes.join("; "))));
+        out
+    }
+
+    /// What this load did, in one line.
+    pub fn in_one_line(&self) -> String {
+        let named = |title: &str, is_it: fn(Outcome) -> bool| {
+            let all: Vec<&str> = self.files.iter().filter(|f| is_it(f.outcome)).map(|f| f.what.as_str()).collect();
+            (!all.is_empty()).then(|| format!("{title}: {}", all.join(", ")))
+        };
+        let loaded = named("loaded", |o| matches!(o, Outcome::Loaded { .. }));
+        let refused = named("refused", |o| o == Outcome::Refused);
+        let not_ready = self.segments.iter().filter(|s| s.state == DayState::NotReady).map(|s| s.segment.label());
+        let not_ready = not_ready.collect::<Vec<_>>().join(", ");
+        let not_ready = (!not_ready.is_empty()).then(|| format!("not ready: {not_ready}"));
+        let parts: Vec<String> = [loaded, refused, not_ready].into_iter().flatten().collect();
+        if parts.is_empty() { "no file is new, and the day is ready".into() } else { parts.join("; ") }
     }
 }
 
@@ -110,7 +200,7 @@ impl fmt::Display for Report {
             writeln!(f, "\nFiles")?;
         }
         for file in &self.files {
-            write!(f, "  {:<28}", file.input.label())?;
+            write!(f, "  {:<28}", file.what)?;
             match file.outcome {
                 Outcome::Loaded { lines, loaded } => write!(f, "loaded {loaded} of {lines} lines")?,
                 Outcome::Unchanged => write!(f, "the same as before, nothing to do")?,
@@ -164,12 +254,69 @@ mod tests {
         let report = |state, outcome| Report {
             day: date(2026, 12, 29),
             segments: vec![segment(DayState::Closed), segment(state)],
-            files: vec![FileReport { input: Input::Holidays, file_name: None, outcome, notes: vec![] }],
+            files: vec![FileReport::new(Input::Holidays, None, outcome, vec![])],
             unused: vec![],
             warnings: vec![],
         };
         assert!(report(DayState::ReadyWithGaps, Outcome::Missing).is_good());
         assert!(!report(DayState::NotReady, Outcome::Unchanged).is_good());
         assert!(!report(DayState::Ready, Outcome::Refused).is_good());
+    }
+    fn report(files: Vec<FileReport>, state: DayState, notes: &[&str]) -> Report {
+        let notes = notes.iter().map(|n| n.to_string()).collect();
+        let segments = vec![SegmentReport { segment: Segment::NseFo, state, notes }];
+        Report { day: date(2026, 12, 29), segments, files, unused: vec!["x".into()], warnings: vec![] }
+    }
+
+    #[test]
+    fn r3_a_load_that_finds_nothing_new_leaves_the_day_as_it_stood() {
+        let file = |name, outcome, note: &str| {
+            let notes = if note.is_empty() { vec![] } else { vec![note.to_string()] };
+            FileReport::new(Input::Contracts(Segment::NseFo), Some(name), outcome, notes)
+        };
+        let loaded = file("a.csv", Outcome::Loaded { lines: 5, loaded: 4 }, "1 line left out");
+        let first = report(vec![loaded.clone()], DayState::Ready, &[]);
+        let same = report(vec![file("a.csv", Outcome::Unchanged, "")], DayState::Ready, &[]);
+        assert_eq!(same.clone().after(Some(&first)), first);
+        assert_eq!(same.clone().after(None), same);
+        let other = report(vec![file("b.csv", Outcome::Unchanged, "")], DayState::Ready, &[]);
+        assert_eq!(other.clone().after(Some(&first)), other, "another file has its own fate");
+        let gone = FileReport::new(Input::Contracts(Segment::NseFo), None, Outcome::Missing, vec![]);
+        assert_eq!(report(vec![gone], DayState::Ready, &[]).after(Some(&first)), first, "it was loaded");
+        let refused = report(vec![file("a.csv", Outcome::Refused, "too short")], DayState::Ready, &[]);
+        assert_ne!(refused.after(Some(&first)), first);
+    }
+
+    #[test]
+    fn r5_what_a_day_misses_is_named_once() {
+        let files = vec![
+            FileReport::new(Input::Contracts(Segment::NseFo), None, Outcome::Missing, vec![]),
+            FileReport::new(Input::Opening, None, Outcome::Missing, vec![]),
+            FileReport::new(Input::BanList, None, Outcome::Missing, vec![]),
+            FileReport::new(
+                Input::Funds,
+                Some("funds.csv"),
+                Outcome::Refused,
+                vec!["no line of it can be used".into()],
+            ),
+            FileReport::new(Input::Clients, Some("clients.csv"), Outcome::Unchanged, vec![]),
+        ];
+        let report = report(files, DayState::NotReady, &["its contracts are missing"]);
+        let expected = [
+            "NSE F&O: its contracts are missing",
+            "no file for: Opening positions, Stocks in the ban period",
+            "Funds refused: no line of it can be used",
+        ];
+        assert_eq!(report.lacks(), expected);
+        assert_eq!(report.in_one_line(), "refused: Funds; not ready: NSE F&O");
+        assert!(!report.is_good());
+    }
+
+    #[test]
+    fn a_stored_report_is_read_back_as_it_was() {
+        let file = FileReport::new(Input::Funds, Some("f"), Outcome::Loaded { lines: 2, loaded: 1 }, vec!["n".into()]);
+        let report = report(vec![file], DayState::ReadyWithGaps, &["a gap"]);
+        let text = serde_json::to_string(&report).unwrap();
+        assert_eq!(serde_json::from_str::<Report>(&text).unwrap(), report);
     }
 }

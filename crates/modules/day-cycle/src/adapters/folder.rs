@@ -73,6 +73,34 @@ pub fn list(folder: &Path, recognise: &impl Fn(&str) -> Option<(Input, Option<Da
     Ok(out)
 }
 
+/// What tells whether anything in a folder has changed: name, size and time of every file.
+pub type Marks = Vec<(String, u64, SystemTime)>;
+
+/// Without a look into the files. A folder that does not exist has none.
+pub fn marks(folder: &Path) -> io::Result<Marks> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        let about = match fs::metadata(&path) {
+            Ok(about) => about,
+            // taken away since the folder was listed
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if !about.is_dir() && !name.starts_with('.') {
+            out.push((name, about.len(), about.modified()?));
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 fn members(path: &Path) -> io::Result<Vec<String>> {
     let mut archive = ZipArchive::new(File::open(path)?)?;
     (0..archive.len()).map(|at| Ok(archive.by_index_raw(at)?.name()?.into_owned())).collect()
@@ -143,6 +171,11 @@ mod tests {
             ]
         );
         assert_eq!(files.len(), 4, "the broken archive is named too");
+        let before = marks(&folder).unwrap();
+        assert_eq!(before.len(), 4, "without the folder and the hidden file");
+        assert_eq!(marks(&folder).unwrap(), before);
+        fs::write(folder.join("broken.zip"), "xy").unwrap();
+        assert_ne!(marks(&folder).unwrap(), before);
         fs::remove_dir_all(&folder).unwrap();
         assert!(list(&folder, &recognise).unwrap().is_empty());
     }

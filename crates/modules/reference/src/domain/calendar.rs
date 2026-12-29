@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use jiff::civil::{Date, Weekday};
+use jiff::civil::{Date, Time, Weekday};
 use kernel::Segment;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -21,8 +21,19 @@ pub struct Holiday {
     pub occasion: String,
 }
 
+/// A session on a day that would be closed, or at other hours than usual, such as the hour of trading at Diwali.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecialSession {
+    pub segment: Segment,
+    pub date: Date,
+    pub open: Time,
+    pub close: Time,
+    pub occasion: String,
+}
+
 #[derive(Debug, Default)]
 pub struct Calendar {
+    sessions: HashMap<(Segment, Date), (Time, Time)>,
     closures: HashMap<(Segment, Date), (Closure, String)>,
     /// Years for which a segment's holiday list is known.
     years: HashSet<(Segment, i16)>,
@@ -36,6 +47,12 @@ impl Calendar {
             out.closures.insert((h.segment, h.date), (h.closure, h.occasion));
         }
         out
+    }
+
+    /// The sessions make their dates trading days, whatever the holiday list says about them.
+    pub fn with_sessions(mut self, sessions: impl IntoIterator<Item = SpecialSession>) -> Self {
+        self.sessions = sessions.into_iter().map(|s| ((s.segment, s.date), (s.open, s.close))).collect();
+        self
     }
 
     /// Every day of the holiday lists, in order.
@@ -56,6 +73,9 @@ impl Calendar {
 
     /// Why the segment does not trade at all on `date`. `None` when it does.
     pub fn closed(&self, segment: Segment, date: Date) -> Option<&str> {
+        if self.sessions.contains_key(&(segment, date)) {
+            return None;
+        }
         if matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
             return Some("weekend");
         }
@@ -63,6 +83,10 @@ impl Calendar {
             Some((Closure::Full, occasion)) => Some(occasion),
             _ => None,
         }
+    }
+
+    pub(super) fn session(&self, segment: Segment, date: Date) -> Option<(Time, Time)> {
+        self.sessions.get(&(segment, date)).copied()
     }
 
     pub(super) fn closure(&self, segment: Segment, date: Date) -> Option<Closure> {
@@ -146,6 +170,26 @@ mod tests {
         assert_eq!(c.previous_trading_day(Segment::Mcx, date(2026, 12, 28)), date(2026, 12, 25));
         assert_eq!(c.previous_trading_day(Segment::Mcx, date(2027, 1, 1)), date(2026, 12, 31));
         assert_eq!(c.next_trading_day(Segment::NseFo, date(2026, 12, 24)), date(2026, 12, 28));
+    }
+
+    #[test]
+    fn r7_a_special_session_makes_a_trading_day_of_a_weekend_or_a_holiday() {
+        let session = |day| SpecialSession {
+            segment: Segment::NseFo,
+            date: day,
+            open: jiff::civil::time(18, 0, 0, 0),
+            close: jiff::civil::time(19, 0, 0, 0),
+            occasion: "Diwali".into(),
+        };
+        let c = calendar().with_sessions([session(date(2026, 12, 25)), session(date(2026, 12, 27))]);
+        assert_eq!(c.closed(Segment::NseFo, date(2026, 12, 25)), None);
+        assert_eq!(c.closed(Segment::NseFo, date(2026, 12, 27)), None);
+        assert_eq!(c.closed(Segment::BseFo, date(2026, 12, 27)), Some("weekend"), "each segment by itself");
+        assert_eq!(c.previous_trading_day(Segment::NseFo, date(2026, 12, 28)), date(2026, 12, 27));
+        assert_eq!(c.next_trading_day(Segment::NseFo, date(2026, 12, 24)), date(2026, 12, 25));
+        let hours = c.hours(Segment::NseFo, date(2026, 12, 27)).unwrap();
+        assert_eq!(hours.open, kernel::ist::at(date(2026, 12, 27), 18, 0));
+        assert_eq!(hours.close, kernel::ist::at(date(2026, 12, 27), 19, 0));
     }
 
     #[test]

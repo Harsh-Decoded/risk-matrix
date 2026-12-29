@@ -129,3 +129,12 @@ pub async fn opening_left_out(db: &mut PgConnection, day: Date) -> Result<Vec<Le
     };
     Ok(rows.into_iter().map(left_out).collect())
 }
+
+/// Forgets the lines without a position of the opening files before `day`, and says how many they were.
+pub async fn delete_left_out_before(db: &mut PgConnection, day: Date) -> Result<u64, sqlx::Error> {
+    let gone = sqlx::query("DELETE FROM positions.opening_left_out WHERE trading_day < $1::date")
+        .bind(day.to_string())
+        .execute(db)
+        .await?;
+    Ok(gone.rows_affected())
+}

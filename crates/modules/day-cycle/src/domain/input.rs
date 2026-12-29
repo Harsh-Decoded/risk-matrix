@@ -8,6 +8,8 @@ use margin::DayFile;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Input {
     Holidays,
+    /// Trading on days that would be closed, or at other hours.
+    SpecialSessions,
     BrokerAccounts,
     Clients,
     OtherNames,
@@ -36,11 +38,18 @@ pub enum Input {
     Margin(DayFile),
 }
 
+/// See `Input::is_standing`.
+pub const STANDING: [Input; 9] = {
+    use Input::*;
+    [Holidays, SpecialSessions, BrokerAccounts, Clients, OtherNames, Limits, IndexLimits, Rules, OwnBans]
+};
+
 impl Input {
     /// Kept in the database with every file that was loaded.
     pub fn code(self) -> String {
         match self {
             Self::Holidays => "holidays".into(),
+            Self::SpecialSessions => "special sessions".into(),
             Self::BrokerAccounts => "broker accounts".into(),
             Self::Clients => "clients".into(),
             Self::OtherNames => "other names".into(),
@@ -64,6 +73,7 @@ impl Input {
     pub fn label(self) -> String {
         match self {
             Self::Holidays => "Holidays".into(),
+            Self::SpecialSessions => "Special trading sessions".into(),
             Self::BrokerAccounts => "Broker accounts".into(),
             Self::Clients => "Clients".into(),
             Self::OtherNames => "Other names of contracts".into(),
@@ -86,8 +96,7 @@ impl Input {
 
     /// Lists that hold until a newer one comes. They lie next to the folders of the days and not in them.
     pub fn is_standing(self) -> bool {
-        use Input::*;
-        matches!(self, Holidays | BrokerAccounts | Clients | OtherNames | Limits | IndexLimits | Rules | OwnBans)
+        STANDING.contains(&self)
     }
 
     /// Whether one line that cannot be read stops the whole file. A client whose limit is left out would have none.
@@ -159,6 +168,7 @@ pub fn recognise(file_name: &str) -> Option<(Input, Option<Date>)> {
         "rules.csv" => return Some((Input::Rules, None)),
         "funds.csv" => return Some((Input::Funds, None)),
         "own-bans.csv" => return Some((Input::OwnBans, None)),
+        "special-sessions.csv" => return Some((Input::SpecialSessions, None)),
         n if n.starts_with("holidays") && n.ends_with(".json") => return Some((Input::Holidays, None)),
         _ => {}
     }
@@ -211,6 +221,7 @@ mod tests {
             ("fo_secban_29122026.csv", Input::BanList, day),
             ("combineoi_29122026.csv", Input::OpenInterest, day),
             ("own-bans.csv", Input::OwnBans, None),
+            ("special-sessions.csv", Input::SpecialSessions, None),
             ("index-limits.csv", Input::IndexLimits, None),
             ("rules.csv", Input::Rules, None),
             ("FOVOLT_29122026.csv", Input::Volatility, day),

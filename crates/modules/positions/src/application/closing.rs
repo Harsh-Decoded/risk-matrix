@@ -31,7 +31,7 @@ pub async fn is_due(db: &mut PgConnection, day: Date, segment: Segment) -> Resul
         return Ok(Err(Closing::WaitsForPrices));
     };
     let Some(opening) = database::opening_load(db, day).await? else { return Ok(Err(Closing::WaitsForOpening)) };
-    let trades = trades::version_of(db, day).await?;
+    let trades = trades::version_of(db, day, segment).await?;
     let made_from = format!("opening {opening}, trades {trades}, prices {prices}");
     if closings::made_from(db, day, segment).await?.as_ref() == Some(&made_from) {
         return Ok(Err(Closing::Unchanged));
@@ -53,7 +53,7 @@ pub async fn close_segment(db: &mut PgConnection, snapshot: &Arc<Snapshot>, due:
     let Due { day, segment, made_from } = due;
     let Some(opening) = database::read_opening(db, day).await? else { return Ok(Closing::WaitsForOpening) };
     let trades = trades::trades_of(db, day).await?;
-    let gaps = trades::gaps_of(db, day).await?;
+    let gaps = trades::gaps_of(db, day, segment).await?;
     let prices = reference::closings_of(db, segment, day).await?;
     let snapshot = Arc::clone(snapshot);
     let work = move || close(&snapshot, segment, &opening, &trades, &gaps, &prices);

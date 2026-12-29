@@ -1,0 +1,222 @@
+//! The day without a person: looks at the folders again and again, and loads, closes and cleans up when it is time.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp};
+use kernel::{Check, Segment, State, ist};
+use positions::Layout;
+use reference::Calendar;
+use sqlx::PgConnection;
+
+use crate::adapters::folder::{Marks, marks};
+use crate::adapters::runs;
+use crate::application::clean_up::clean_up;
+use crate::application::closing::{SegmentClosing, close_days};
+use crate::application::load::{LoadError, Places, load_days};
+use crate::domain::outlook;
+use crate::domain::plan::{Settling, days_to_load, is_time_to_clean_up};
+use crate::domain::run::{Job, Run, RunResult, Wish};
+
+/// After a fault, such as a database that is away.
+const TRY_AGAIN_AFTER: SignedDuration = SignedDuration::from_secs(60);
+/// Trades can change after a day has been closed, and nothing tells of it.
+const CLOSE_EVERY: SignedDuration = SignedDuration::from_secs(60);
+
+/// Everything that a load depends on. When it is the same as before, there is nothing to load.
+#[derive(Debug, Clone, PartialEq)]
+struct Scene {
+    /// With the segments that trade on them, because a special session can add one.
+    days: Vec<(Date, Vec<Segment>)>,
+    standing: Marks,
+    of_days: Vec<Marks>,
+    settings: Marks,
+}
+
+impl Scene {
+    fn look(folder: &Path, settings: &Path, calendar: &Calendar, days: &[Date]) -> io::Result<Self> {
+        let trading = |day: &Date| Segment::ALL.into_iter().filter(|s| calendar.closed(*s, *day).is_none()).collect();
+        let name = settings.file_name().unwrap_or_default().to_string_lossy();
+        let mut beside = marks(settings.parent().unwrap_or(Path::new(".")))?;
+        beside.retain(|(file, ..)| *file == name);
+        Ok(Self {
+            days: days.iter().map(|day| (*day, trading(day))).collect(),
+            standing: marks(folder)?,
+            of_days: days.iter().map(|day| marks(&folder.join(day.to_string()))).collect::<io::Result<_>>()?,
+            settings: beside,
+        })
+    }
+}
+
+/// How the broker writes the opening positions. `None` when the desk has not said it yet.
+pub fn read_layout(settings: &Path) -> Result<Option<Layout>, String> {
+    let name = settings.display();
+    let text = match std::fs::read_to_string(settings) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{name} cannot be read: {e}")),
+    };
+    Layout::read(&text).map(Some).map_err(|problems| {
+        let all: Vec<String> = problems.iter().map(|p| format!("\n  {p}")).collect();
+        format!("{name} cannot be used:{}", all.concat())
+    })
+}
+
+/// The folders and settings of the program, see `Places`.
+#[derive(Debug, Clone)]
+pub struct Folders {
+    pub days: PathBuf,
+    pub margin_files: PathBuf,
+    /// The file that says how the broker writes the opening positions.
+    pub opening: PathBuf,
+}
+
+#[derive(Debug)]
+pub struct Automatic {
+    folders: Folders,
+    settling: Settling<Scene>,
+    loaded: Option<Scene>,
+    not_before: Option<Timestamp>,
+    closed_at: Option<Timestamp>,
+    closings: Vec<SegmentClosing>,
+    cleaned: Option<Date>,
+    /// Of the last try of each job, for as long as it has not gone well since.
+    problems: Vec<(Job, String)>,
+}
+
+impl Automatic {
+    pub fn new(folders: Folders) -> Self {
+        Self {
+            folders,
+            settling: Settling::default(),
+            loaded: None,
+            not_before: None,
+            closed_at: None,
+            closings: Vec::new(),
+            cleaned: None,
+            problems: Vec::new(),
+        }
+    }
+
+    /// One look at everything, with whatever has to be done now. Gives what the status page says about it.
+    pub async fn step(&mut self, db: &mut PgConnection, now: Timestamp) -> Result<Vec<Check>, sqlx::Error> {
+        self.answer(db, now).await?;
+        let calendar = reference::calendar(db).await?;
+        let days = days_to_load(&calendar, now);
+        let mut checks = Vec::new();
+        match Scene::look(&self.folders.days, &self.folders.opening, &calendar, &days) {
+            Ok(scene) => self.load_when_new(db, now, scene).await?,
+            Err(e) => checks.push(Check::new("Files of the days", State::Failed, format!("cannot be looked at: {e}"))),
+        }
+        if self.closed_at.is_none_or(|at| now.duration_since(at) >= CLOSE_EVERY) {
+            self.close(db, now).await?;
+        }
+        let today = ist::from_utc(now).date();
+        if is_time_to_clean_up(now) && self.cleaned != Some(today) {
+            let run = clean_up(db, &self.folders.margin_files, today).await;
+            if self.note(db, Job::CleanUp, None, run.as_ref().err()).await? {
+                self.cleaned = Some(today);
+            }
+        }
+
+        let calendar = reference::calendar(db).await?;
+        let mut standing = Vec::new();
+        for day in days {
+            standing.push((day, runs::standing(db, day).await?));
+        }
+        let files = outlook::files(&calendar, now, &standing);
+        let is_new = reference::newest_day(db, today).await?.is_none();
+        checks.extend(if is_new { outlook::before_the_first_day(files) } else { files });
+        let closings: Vec<_> = self.closings.iter().map(|c| (c.day, c.segment, c.closing)).collect();
+        checks.push(outlook::closings(now, &closings));
+        checks.push(outlook::holidays(&calendar, now));
+        if let Err(problem) = read_layout(&self.folders.opening) {
+            checks.push(Check::new("Settings of the opening file", State::Failed, problem));
+        }
+        checks.extend(self.problems.iter().map(|(job, problem)| Check::new(job.label(), State::Failed, problem)));
+        Ok(checks)
+    }
+
+    /// Does what a person asked for on a page.
+    async fn answer(&mut self, db: &mut PgConnection, now: Timestamp) -> Result<(), sqlx::Error> {
+        let Some(request) = runs::take_request(db).await? else { return Ok(()) };
+        let answer = match self.load(db, &[request.day], request.wish == Wish::LoadDoubtful, now).await {
+            Ok(summary) => summary,
+            Err(LoadError::Database(e)) => return Err(e),
+            // taken again by the next step
+            Err(LoadError::Busy) => return Ok(()),
+            Err(problem) => format!("it was not possible: {problem}"),
+        };
+        runs::answer_request(db, request.id, &answer).await?;
+        self.close(db, now).await
+    }
+
+    async fn load(
+        &self,
+        db: &mut PgConnection,
+        days: &[Date],
+        accept_doubtful: bool,
+        now: Timestamp,
+    ) -> Result<String, LoadError> {
+        // the status page names a mistake in the settings, and everything but the opening positions can still be loaded
+        let layout = read_layout(&self.folders.opening).unwrap_or_default();
+        let (folder, margin_files) = (&self.folders.days, &self.folders.margin_files);
+        let places = Places { folder, margin_files, opening: layout.as_ref() };
+        let reports = load_days(db, &places, days, accept_doubtful, now).await?;
+        Ok(reports.iter().map(|r| r.in_one_line()).collect::<Vec<_>>().join("; "))
+    }
+
+    async fn load_when_new(&mut self, db: &mut PgConnection, now: Timestamp, scene: Scene) -> Result<(), sqlx::Error> {
+        let Some(scene) = self.settling.look(now, scene).cloned() else { return Ok(()) };
+        if self.loaded.as_ref() == Some(&scene) || self.not_before.is_some_and(|at| now < at) {
+            return Ok(());
+        }
+        let days: Vec<Date> = scene.days.iter().map(|(day, _)| *day).collect();
+        let result = self.load(db, &days, false, now).await;
+        self.not_before = Some(now + TRY_AGAIN_AFTER);
+        if let Err(LoadError::Busy) = result {
+            return Ok(());
+        }
+        if self.note(db, Job::Load, days.first().copied(), result.as_ref().err()).await? {
+            (self.loaded, self.not_before) = (Some(scene), None);
+            self.closed_at = None;
+        }
+        Ok(())
+    }
+
+    async fn close(&mut self, db: &mut PgConnection, now: Timestamp) -> Result<(), sqlx::Error> {
+        self.closed_at = Some(now);
+        let result = close_days(db, ist::from_utc(now).date()).await;
+        if let Err(LoadError::Busy) = result {
+            return Ok(());
+        }
+        self.note(db, Job::Close, None, result.as_ref().err()).await?;
+        if let Ok(closings) = result {
+            self.closings = closings;
+        }
+        Ok(())
+    }
+
+    /// Whether a job went well. A new fault gets an entry among the runs, and the same one again does not.
+    async fn note(
+        &mut self,
+        db: &mut PgConnection,
+        job: Job,
+        day: Option<Date>,
+        problem: Option<&LoadError>,
+    ) -> Result<bool, sqlx::Error> {
+        let before = self.problems.iter().position(|(of, _)| *of == job).map(|at| self.problems.remove(at).1);
+        let Some(problem) = problem else { return Ok(true) };
+        let problem = problem.to_string();
+        let is_new = before.as_ref() != Some(&problem);
+        self.problems.push((job, problem.clone()));
+        if is_new {
+            tracing::error!(event = "day_job.failed", job = job.code(), problem, "a job of the day cycle failed");
+            let at = Timestamp::now();
+            runs::add(db, &Run { job, day, started: at, ended: at, result: RunResult::Failed, summary: problem })
+                .await?;
+        }
+        Ok(false)
+    }
+}

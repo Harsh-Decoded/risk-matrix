@@ -9,7 +9,7 @@ mod domain;
 
 pub use adapters::*;
 pub use domain::by_hand::{Fault, fault};
-pub use domain::calendar::{Calendar, Closure, Holiday};
+pub use domain::calendar::{Calendar, Closure, Holiday, SpecialSession};
 pub use domain::client::{BrokerAccount, Client, ClientStatus, Pan, TradeId};
 pub use domain::closing::{ClosingLine, ClosingPrices, IndexLine};
 pub use domain::contract::{ContractLine, Identity, RUPEE, Side, Terms, UnderlyingKind, UnderlyingName, quoted_in};

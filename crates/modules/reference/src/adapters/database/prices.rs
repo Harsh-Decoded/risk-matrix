@@ -162,3 +162,12 @@ pub async fn has_index_closes(db: &mut PgConnection, exchange: Exchange, date: D
     .fetch_one(db)
     .await
 }
+
+/// Forgets what the indices closed at before `day`, and says how many values they were.
+pub async fn delete_index_closes_before(db: &mut PgConnection, day: Date) -> Result<u64, sqlx::Error> {
+    let gone = sqlx::query("DELETE FROM reference.index_close WHERE trade_date < $1::date")
+        .bind(day.to_string())
+        .execute(db)
+        .await?;
+    Ok(gone.rows_affected())
+}

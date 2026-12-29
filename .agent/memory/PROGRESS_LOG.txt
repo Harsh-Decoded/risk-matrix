@@ -1,5 +1,18 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.2
+DONE: Intake loads a day when its files change, closes it when its closing prices are there, and cleans up at night. Every
+  run and what is known of every file of a day are stored for the pages. Special sessions, a warning before the certificate
+  of the pages ends. Five made-up trading days with a holiday, an expiry and a late file run without a person
+  (day-cycle/tests/automatic.rs), and scripts/smoke.sh replaces a list and waits for it.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-7.3, the backup container.
+BLOCKERS / WAITING ON: Q-1 and Q-30 for a real day; Q-2 for how long results are kept.
+DECISIONS MADE: none beyond 0070.
+NOTES: For the pages: day_cycle::standing (a day and its files), runs, requests, ask, and reference::special_sessions,
+  save_special_session, remove_special_session. A failed line of intake makes its container unhealthy for Docker, so missing
+  files are only a warning until a first day has been loaded; otherwise a new installation could never start cleanly.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.8
 DONE: The pages Ban period and Index options, the part Rules of Risk control, and the requests behind them. Core tells web both
   standings when they change. Tried in a browser with the keyboard, also with two people at the same rule.

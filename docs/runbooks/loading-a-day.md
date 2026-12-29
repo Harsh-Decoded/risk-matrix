@@ -1,17 +1,32 @@
 # Loading a trading day
 
-A trading day is loaded from files, by hand until the automatic downloads of phase 7. The evening before or early in the
-morning, once the exchanges have published the files:
+A trading day is loaded from files. Until the downloads are built, somebody puts them into the folder of the day, the
+evening before or early in the morning, once the exchanges have published them:
 
 ```sh
 # on the server, in infra/
 cp /where/you/downloaded/* shares/day-files/2026-12-29/
-docker compose exec intake app load-day 2026-12-29
 ```
 
-The command prints what became of every file and ends with an error when a segment has no contracts or a file was
-refused. Run it as often as you like: files that have not changed are skipped, and a corrected file replaces what the
-wrong one gave.
+The rest goes by itself. Intake looks at the folders every five seconds and loads a file ten seconds after its last change.
+It loads today, and from the moment a segment closes on also the next trading day. Files may come one by one and in any
+order, and a corrected file replaces what the wrong one gave. What is still missing stands on the status page and in
+`docker compose exec web app status intake`:
+
+| Line | What it says |
+|---|---|
+| `Files of today`, `Files of 30 Dec 2026` | What is loaded, still to come, refused or worth a look. From 08:45 on, contracts of today that are missing are a fault. |
+| `Days to close` | Days that ended and wait for their closing prices or never had opening positions. |
+| `Holiday lists` | From 15 December on it asks for the list of the next year. |
+| `Settings of the opening file` | Only when there is a mistake in them. |
+| `Load of a day`, `Closing of a day`, `Clean-up` | Only while the last try failed, and why. |
+
+To see what became of every file, or to load any other day, run the load yourself. It ends with an error when a segment has
+no contracts or a file was refused, and files that have not changed are skipped:
+
+```sh
+docker compose exec intake app load-day 2026-12-29
+```
 
 ## Folders
 
@@ -25,9 +40,17 @@ shares/day-files/
   own-bans.csv                stocks that the desk bans by itself, see limits-and-alerts.md
   index-limits.csv            only if the desk allows less in index options than the exchanges, see limits-and-alerts.md
   rules.csv                   what else the desk wants to be warned of, see limits-and-alerts.md
+  special-sessions.csv        only if an exchange trades on a weekend or a holiday, see below
   2026-12-29/                 the files of this trading day
     funds.csv                 what the clients have with the broker, see limits-and-alerts.md
 ```
+
+## Special sessions
+
+An exchange can hold a session on a weekend or a holiday, such as Diwali's or that of a budget day.
+`docs/templates/special-sessions.csv` shows how to list them, with the hours in India time. The day then counts as a trading
+day of these segments, needs its files like any other, and has a result. The list replaces the one before, so leave earlier
+sessions in it.
 
 ## Clients
 
@@ -77,8 +100,8 @@ are no positions on this day.
 
 ## Margin files
 
-They are for the day itself and come during the day. Put each new one into the folder and run the command again: the
-margins use it a few seconds later. All of them are kept, because the live margin takes the newest SPAN file and the
+They are for the day itself and come during the day. Put each new one into the folder: the margins use it some seconds
+later. All of them are kept, because the live margin takes the newest SPAN file and the
 day's highest margin the first one. So load the day's first file too, also when a later one is there already: without it
 `app status core` says which file the highest margin is measured by. When a corrected first file is loaded, the highest
 margins of that segment start again from the start of the day.
@@ -129,6 +152,7 @@ at the closing price of the day before.
 | It says | Meaning |
 |---|---|
 | `ready` | Everything is there. |
+| `… comes first` | An exchange still trades on the day before, and its files are not loaded. This day follows by itself afterwards. |
 | `ready with gaps` | The contracts are there and something else is missing. The result says what. |
 | `not ready` | The segment has no contracts for this day. The day before stays in use. |
 | `closed` | A weekend or a holiday. |
@@ -138,14 +162,27 @@ at the closing price of the day before.
 | `no holiday list for … is loaded` | Every weekday counts as open until the list is there, which asks for the wrong closing prices after a holiday. |
 
 `docker compose exec web app status core` and the status page show which day the calculations use. They change to a new
-one a few seconds after the command ends. A day in the future waits until its date.
+one a few seconds after the load. A day in the future waits until its date.
 
 `Days that are closed now` stands below when the closing prices of a day came with this load. What that means is in
 [trades-and-positions.md](trades-and-positions.md#a-day-that-is-over).
 
+## What is deleted
+
+Every night between 01:00 and 06:00:
+
+| After | What |
+|---|---|
+| 30 days | Lines of the order systems' files that did not become a trade. |
+| 90 days | The record of loaded files, lines of the opening file without a contract, closing values of indices, the clearing corporation's open interest, and kept margin files. The last SPAN file of each day and segment stays. |
+
+Trades, positions, prices, contracts, margins, funds, alerts, results and the audit record are never deleted by the program.
+Files in `shares/day-files` are yours: delete old folders when you like.
+
 ## Limits
 
 - Days build on each other. Only the latest day can be loaded again, not one before it.
-- A trading session on a weekend, such as Diwali's or a budget day, cannot be loaded yet.
+- A day that is closed is closed again when a file or trade of it changes within three trading days. After that its result
+  stays as it is. A day that was never closed is named and tried for twenty trading days.
 - On the day an option expires, the exchanges put the price of the underlying where its own closing price belongs. The
   closing price stored instead is what the option was worth: how far it was in the money, or zero.

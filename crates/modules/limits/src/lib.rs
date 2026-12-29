@@ -11,8 +11,10 @@ pub use adapters::database::{
     change_index_limits, read_index_limits, remove_index_limits, save_index_limits, store_index_limits,
 };
 pub use adapters::database::{change_rule, read_rules, remove_rule, save_rule, store_rules};
+pub use adapters::database::{
+    delete_delta_open_interest_before, store_delta_open_interest, store_open_interest, store_volatility,
+};
 pub use adapters::database::{read_own_bans, remove_own_ban, save_own_ban, store_ban_list, store_own_bans};
-pub use adapters::database::{store_delta_open_interest, store_open_interest, store_volatility};
 pub use adapters::index_files;
 pub use adapters::limit_list::read as read_limit_list;
 pub use adapters::rule_list::read as read_rule_list;

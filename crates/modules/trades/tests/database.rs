@@ -9,7 +9,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use jiff::civil::{Date, date};
 use jiff::{SignedDuration, Timestamp};
 use kernel::Segment::NseFo;
-use kernel::{State, ist};
+use kernel::{Segment, State, ist};
 use reference::{
     ContractLine, DayState, Finder, Identity, Terms, UnderlyingKind, UnderlyingName, finish_day, read_snapshot,
     store_contracts,
@@ -351,6 +351,27 @@ async fn e1_core_learns_which_source_is_missing_once_the_market_is_open(db: PgPo
     assert_eq!(desk.missing().await, ["One"]);
     forget_other_files(&desk.db, &sources(SETTINGS).unwrap()[1..], &desk.finder).await.unwrap();
     assert!(desk.missing().await.is_empty(), "nobody waits for a source that is not set up any more");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r13_what_was_missing_from_a_day_stays_known_when_the_next_one_has_begun(db: PgPool) {
+    let mut desk = Desk::new(db).await;
+    let (mut one, mut two) = (desk.one(), desk.two());
+    desk.write("one", &[A]);
+    desk.step(&mut one).await;
+    desk.step(&mut two).await;
+    let mut db = desk.db.acquire().await.unwrap();
+    let version = version_of(&mut db, DAY, NseFo).await.unwrap();
+    assert_eq!(gaps_of(&mut db, DAY, NseFo).await.unwrap().sources, ["Two"]);
+    assert!(gaps_of(&mut db, DAY, Segment::Mcx).await.unwrap().sources.is_empty(), "each segment by itself");
+
+    desk.now = ist::at(DAY.tomorrow().unwrap(), 8, 0);
+    desk.step(&mut one).await;
+    desk.step(&mut two).await;
+    assert_eq!(gaps_of(&mut db, DAY, NseFo).await.unwrap().sources, ["Two"]);
+    assert_eq!(version_of(&mut db, DAY, NseFo).await.unwrap(), version, "nothing of the day has changed");
+    assert_ne!(version_of(&mut db, DAY, Segment::Mcx).await.unwrap(), version);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

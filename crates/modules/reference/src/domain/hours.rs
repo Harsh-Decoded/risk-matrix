@@ -45,6 +45,12 @@ impl Calendar {
         if self.closed(segment, date).is_some() {
             return None;
         }
+        if let Some((open, close)) = self.session(segment, date) {
+            return Some(Hours {
+                open: ist::to_utc(date.to_datetime(open)),
+                close: ist::to_utc(date.to_datetime(close)),
+            });
+        }
         let (mut open, mut close) = usual(segment, date);
         match self.closure(segment, date) {
             Some(Closure::Morning) => open = MCX_EVENING,

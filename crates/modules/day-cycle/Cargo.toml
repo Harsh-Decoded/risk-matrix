@@ -1,6 +1,6 @@
 [package]
 name = "day-cycle"
-description = "Day cycle module: loads a trading day's files; downloads, BOD and EOD in later phases"
+description = "Day cycle module: loads the files of a trading day by itself, closes days, cleans up"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,11 +17,15 @@ margin.workspace = true
 reference.workspace = true
 flate2.workspace = true
 jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+trades.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
 rust_decimal.workspace = true
-tokio.workspace = true

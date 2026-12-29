@@ -1,37 +1,47 @@
 //! The command that loads a trading day by hand.
 
-use std::io;
-use std::path::Path;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail, ensure};
-use day_cycle::{Places, SegmentClosing};
+use anyhow::{Context, Error, Result, ensure};
+use day_cycle::{Folders, LoadError, Places, SegmentClosing, read_layout};
 use jiff::civil::Date;
 use kernel::{State, ist};
 use platform::db;
-use positions::{Closing, Layout};
+use positions::Closing;
 use reference::in_words;
 
+use crate::automatic_day::folders;
 use crate::settings::Installation;
 
-/// Where the files of the days lie, among the folders that other machines fill.
-const FOLDER: &str = "day-files";
-const OPENING: &str = "opening-file.txt";
+/// Intake loads by itself, and a person who runs the command in that moment has nothing to do but wait too.
+const WAITS_FOR: Duration = Duration::from_secs(120);
+const ASKS_EVERY: Duration = Duration::from_millis(200);
 
 pub async fn run(site: &Installation, day: Date, accept_doubtful: bool) -> Result<ExitCode> {
-    let opening = opening_file(&site.paths.settings().join(OPENING))?;
+    let Folders { days: folder, margin_files, opening } = folders(site);
+    let opening = read_layout(&opening).map_err(Error::msg)?;
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
     let pool = db::pool(&login, 1);
     let check = db::check(&pool).await;
     ensure!(check.state == State::Ok, "the database {}", check.detail);
-    let folder = site.paths.share(FOLDER);
     let mut db = pool.acquire().await.context("connecting to the database")?;
-    let margin_files = site.paths.margin_files();
     let places = Places { folder: &folder, margin_files: &margin_files, opening: opening.as_ref() };
-    let report = day_cycle::load_day(&mut db, &places, day, accept_doubtful).await?;
+    let report = patiently(async || day_cycle::load_day(&mut db, &places, day, accept_doubtful).await).await?;
     print!("{report}");
-    print!("{}", closings(&day_cycle::close_days(&mut db, ist::now().date()).await?));
+    let closed = patiently(async || day_cycle::close_days(&mut db, ist::now().date()).await).await?;
+    print!("{}", closings(&closed));
     Ok(if report.is_good() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+async fn patiently<T>(mut work: impl AsyncFnMut() -> Result<T, LoadError>) -> Result<T, LoadError> {
+    let since = Instant::now();
+    loop {
+        match work().await {
+            Err(LoadError::Busy) if since.elapsed() < WAITS_FOR => tokio::time::sleep(ASKS_EVERY).await,
+            result => return result,
+        }
+    }
 }
 
 /// The days that ended with this load. One that waits is named by the status page when it is overdue.
@@ -46,28 +56,22 @@ fn closings(all: &[SegmentClosing]) -> String {
     if lines.is_empty() { lines } else { format!("\nDays that are closed now, see day-results\n{lines}") }
 }
 
-/// How the broker writes the opening positions. `None` when the desk has not said it yet.
-fn opening_file(settings: &Path) -> Result<Option<Layout>> {
-    let text = match std::fs::read_to_string(settings) {
-        Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", settings.display())),
-    };
-    match Layout::read(&text) {
-        Ok(layout) => Ok(Some(layout)),
-        Err(problems) => {
-            let all: Vec<String> = problems.iter().map(|p| format!("\n  {p}")).collect();
-            bail!("{} cannot be used:{}", settings.display(), all.concat())
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use jiff::civil::date;
     use kernel::Segment;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_load_waits_while_another_one_runs() {
+        let mut busy = 2;
+        let mut work = async || {
+            busy -= 1;
+            if busy >= 0 { Err(LoadError::Busy) } else { Ok("loaded") }
+        };
+        assert_eq!(patiently(&mut work).await.unwrap(), "loaded");
+    }
 
     #[test]
     fn a_load_names_the_days_it_closed_and_no_others() {

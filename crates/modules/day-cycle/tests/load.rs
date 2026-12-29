@@ -234,7 +234,7 @@ async fn a_corrected_file_replaces_what_the_wrong_one_gave(pool: PgPool) {
     files.nse_fo(TUESDAY, 3, 75);
     let report = load(&pool, &files, TUESDAY).await;
     let loaded: Vec<String> =
-        report.files.iter().filter(|f| f.outcome != Outcome::Unchanged).map(|f| f.input.label()).collect();
+        report.files.iter().filter(|f| f.outcome != Outcome::Unchanged).map(|f| f.what.clone()).collect();
     // the last two go by the names in the contracts
     assert_eq!(loaded, ["NSE F&O contracts", "NSE F&O closing prices", "Volatility of the indices"]);
     let day = read(&pool, TUESDAY).await;

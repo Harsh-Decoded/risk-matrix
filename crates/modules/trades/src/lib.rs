@@ -4,7 +4,9 @@ mod adapters;
 mod application;
 mod domain;
 
-pub use adapters::database::{StoreError, changes, gaps, gaps_of, last_change, trades_of, version_of};
+pub use adapters::database::{
+    StoreError, changes, delete_left_out_before, gaps, gaps_of, last_change, trades_of, version_of,
+};
 pub use adapters::listing::{
     Disagreement, FileState, LineLeftOut, ListedTrade, SourceState, TradedUnder, disagreements, left_out, read_sources,
     read_trades, traded_under,
