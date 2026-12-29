@@ -53,6 +53,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - The page Alerts: the alerts of a day by kind, what nobody has looked at yet, and acknowledging them with a comment.
 - The page Risk control: limits and ad hoc funds are changed in the browser and count within a second, and the use of every
   limit is shown live. Each change stands in the audit log. Two people cannot undo each other's work without noticing.
+- The page Trades: every trade of the day within two seconds, added up by order system, and for the desk how far each order
+  system is read, which lines are no trade and why, and which trades two systems report in different ways.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only
   be opened on the server itself.
 - One pull request a week with newer versions of libraries, images and actions.

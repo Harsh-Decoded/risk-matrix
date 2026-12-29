@@ -73,3 +73,6 @@ export function fmtDate(iso: string | null | undefined): string {
   if (!m) return iso
   return `${m[3]}-${MONTHS[Number(m[2]) - 1] ?? m[2]}-${m[1]}`
 }
+
+/** The decimals of a price, when they are not the usual two. Currency contracts have four. */
+export const priceDecimals = (segment: string | null | undefined) => (segment === 'NSECD' ? 4 : undefined)

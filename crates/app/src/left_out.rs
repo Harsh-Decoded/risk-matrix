@@ -23,7 +23,7 @@ pub async fn print(site: &Installation, day: Option<Date>) -> Result<ExitCode> {
     let mut db = pool.acquire().await.context("connecting to the database")?;
     let day = day::or_newest(day, &mut db).await?;
     let opening = opening_left_out(&mut db, day).await?;
-    let lines = left_out(&mut db, day).await?;
+    let lines = left_out(&mut db, day, None).await?;
     let different = disagreements(&mut db, day).await?;
     print!("{}", text(day, opening, lines, different));
     Ok(ExitCode::SUCCESS)
@@ -82,6 +82,7 @@ mod tests {
             file_name: "trades.txt".into(),
             line: 7,
             reason: "no quantity".into(),
+            is_waiting: false,
             text: "T1,ABCDE1234F,x".into(),
         };
         let opening = LeftOut { line: 3, client: "C1".into(), contract: "XYZ".into(), reason: "not known".into() };
@@ -104,6 +105,7 @@ No trade is reported differently by two order systems.
     #[test]
     fn t3_a_trade_that_two_sources_report_differently_is_shown_with_both() {
         let different = Disagreement {
+            contract_id: 1,
             trade_number: "55".into(),
             source: "one".into(),
             trade_id: "T1".into(),

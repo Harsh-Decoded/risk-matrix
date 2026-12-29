@@ -1,29 +1,16 @@
 //! What one unit of a contract's currency is worth in rupees.
 
 use kernel::Segment;
-use reference::Snapshot;
+use reference::{RUPEE, Snapshot, quoted_in};
 use rust_decimal::{Decimal, dec};
-
-const RUPEE: &str = "INR";
 
 /// Everything is quoted in rupees but a few currency pairs, such as EURUSD. For those it is the reference rate of the day
 /// before, which every contract on that currency carries. `None` when it is not known.
 pub fn rupees_per_unit(snapshot: &Snapshot, segment: Segment, symbol: &str) -> Option<Decimal> {
-    if segment != Segment::NseCurrency {
-        return Some(Decimal::ONE);
+    match quoted_in(segment, symbol) {
+        RUPEE => Some(Decimal::ONE),
+        currency => reference_rate(snapshot, currency),
     }
-    match quoted_in(symbol) {
-        // the exchange lists interest rate futures in this segment too, and those are in rupees
-        None | Some(RUPEE) => Some(Decimal::ONE),
-        Some(currency) => reference_rate(snapshot, currency),
-    }
-}
-
-/// `EURUSD` is quoted in `USD`.
-fn quoted_in(pair: &str) -> Option<&str> {
-    let is_pair = pair.len() == 6 && pair.bytes().all(|b| b.is_ascii_uppercase());
-    let currency = is_pair.then(|| &pair[3..])?;
-    matches!(currency, RUPEE | "USD" | "EUR" | "GBP" | "JPY").then_some(currency)
 }
 
 fn reference_rate(snapshot: &Snapshot, currency: &str) -> Option<Decimal> {

@@ -159,12 +159,13 @@ async fn t1_lines_become_trades_and_the_rest_is_listed(db: PgPool) {
     assert_eq!(detail, "one/20261229.txt: 3 trades, the last at 09:15:02; 1 have no time; 1 lines are left out");
     let counts = Standing::Counts;
     assert_eq!(desk.changes(0).await, [is("A", 50, counts), is("B", -30, counts), is("C", 10, counts)]);
-    let listed = left_out(&mut desk.db.acquire().await.unwrap(), DAY).await.unwrap();
+    let listed = left_out(&mut desk.db.acquire().await.unwrap(), DAY, None).await.unwrap();
     let line = LineLeftOut {
         source: "One".into(),
         file_name: "one/20261229.txt".into(),
         line: 4,
         reason: "the quantity is not a number above zero".into(),
+        is_waiting: false,
         text: "4,D,B,x,1,10,".into(),
     };
     assert_eq!(listed, [line]);
@@ -298,7 +299,7 @@ async fn t7_a_line_with_an_unknown_contract_becomes_a_trade_after_the_next_load(
     desk.step(&mut one).await;
     assert_eq!(desk.changes(0).await, [is("NEW", 5, Standing::Counts)]);
     assert_eq!(gaps(&mut db, DAY).await.unwrap().waiting, [new()]);
-    let listed = left_out(&mut db, DAY).await.unwrap();
+    let listed = left_out(&mut db, DAY, None).await.unwrap();
     assert_eq!((listed.len(), listed[0].line), (1, 2));
 }
 
