@@ -4,7 +4,9 @@ mod adapters;
 mod application;
 mod domain;
 
-pub use adapters::kept_margins::{KeptMargin, KeptMargins, SampledMargin, read as read_kept_margins};
+pub use adapters::kept_margins::{
+    DayMargin, Highest, KeptMargin, KeptMargins, SampledMargin, day_margins, read as read_kept_margins, sampled_days,
+};
 pub use adapters::position_list::{ListedPosition, position_list};
 pub use adapters::{day_files, day_record, rate_files, span_file};
 pub use application::bases::{Bases, Choices};

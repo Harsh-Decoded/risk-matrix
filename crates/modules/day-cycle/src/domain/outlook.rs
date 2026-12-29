@@ -274,7 +274,13 @@ mod tests {
         let asked = holidays(&calendar, ist::at(date(2026, 12, 15), 0, 0));
         assert_eq!(asked.state, State::Warning);
         assert!(asked.detail.starts_with("the list of 2027 is missing for NSE cash, "), "{}", asked.detail);
+    }
+
+    #[test]
+    fn e4_without_a_holiday_list_every_weekday_counts_as_open_and_a_warning_says_so() {
         let unknown = holidays(&Calendar::default(), ist::at(date(2026, 6, 1), 12, 0));
+        assert_eq!(unknown.state, State::Warning);
         assert!(unknown.detail.starts_with("the list of 2026 is missing"), "{}", unknown.detail);
+        assert!(unknown.detail.ends_with("; every weekday counts as open"), "{}", unknown.detail);
     }
 }

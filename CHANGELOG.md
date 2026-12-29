@@ -103,6 +103,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - `open-from-own` opens a day from our own positions when the broker's file does not come. The file takes their place later.
 - The files of the exchanges are fetched by themselves, also those that only members get. The line `Downloads` of the status
   page says what is late and why. A newer file placed by hand counts instead. `APP_DOWNLOADS` switches it on.
+- `history` shows for every client and day the result, the sums of the month and of the financial year, the highest margin,
+  the funds, and how many days in a row and in the month were short.
 
 ### Changed
 - The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in

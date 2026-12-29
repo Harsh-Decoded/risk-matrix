@@ -66,9 +66,9 @@ its version. A second container of this kind, `restore`, runs only when a person
 | margin | SPAN, exposure, VaR, cross and peak margin | reference, market-data, positions |
 | limits | Limits, rules, bans, index limits, alerts | reference, market-data, positions, margin, notices |
 | day-cycle | Downloads, BOD, EOD, settlement, corporate actions | reference, market-data, trades, positions, margin, limits, notices |
-| reports | Report files, history, clean-up | all but market-data and access |
+| reports | History of the clients: results, margins, short days | all but market-data and access |
 
-notices and reports have no code yet. notices waits until messages leave the system (decision 0054). A module gets its
+notices has no code yet. It waits until messages leave the system (decision 0054). A module gets its
 crate, `crates/modules/<module>`, when its phase starts.
 
 Inside a module, a folder exists only when it has content:

@@ -208,7 +208,7 @@ async fn r3_a_run_that_finds_nothing_new_leaves_no_entry(pool: PgPool) {
     assert_eq!((before[0].job, before[0].day), (Job::Load, Some(TUESDAY)));
     let version = reference::data_version(&mut db).await.unwrap();
 
-    // r4: after a stop
+    // the program was started again
     desk.automatic = Automatic::new(Desk::folders(&desk.files));
     desk.at(TUESDAY, 12, 0).await;
     let folder = desk.files.0.join(TUESDAY.to_string());
@@ -218,6 +218,32 @@ async fn r3_a_run_that_finds_nothing_new_leaves_no_entry(pool: PgPool) {
     assert_eq!(reference::data_version(&mut db).await.unwrap(), version, "core has nothing to read again");
     let stands = standing(&mut db, TUESDAY).await.unwrap().unwrap();
     assert!(!stands.report.to_string().contains("nothing to do"), "{}", stands.report);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r4_after_a_stop_only_the_days_still_of_use_are_loaded(pool: PgPool) {
+    let mut desk = Desk::new(pool);
+    desk.publish(THURSDAY, date(2026, 12, 23), dec!(100), Some(dec!(25000)));
+    desk.open(THURSDAY, SHARE);
+    desk.at(THURSDAY, 7, 30).await;
+    let mut db = desk.db().await;
+    let before = standing(&mut db, THURSDAY).await.unwrap().unwrap().report.to_string();
+
+    // the program stood still from Thursday noon to Tuesday, and files came in between
+    desk.files.nse_fo(THURSDAY, 30, 65);
+    desk.publish(MONDAY, THURSDAY, dec!(101), Some(dec!(25010)));
+    desk.open(MONDAY, SHARE);
+    desk.publish(TUESDAY, MONDAY, dec!(102), Some(dec!(25020)));
+    desk.open(TUESDAY, SHARE);
+    desk.automatic = Automatic::new(Desk::folders(&desk.files));
+    let checks = desk.at(TUESDAY, 7, 30).await;
+    assert!(is_complete(&checks), "{checks:?}");
+    let days: Vec<_> = runs(&mut db, 1000).await.unwrap().into_iter().map(|r| (r.job, r.day)).collect();
+    assert_eq!(days, [(Job::Load, Some(TUESDAY)), (Job::Load, Some(THURSDAY))]);
+    assert!(standing(&mut db, MONDAY).await.unwrap().is_none(), "nobody needs Monday any more");
+    let after = standing(&mut db, THURSDAY).await.unwrap().unwrap().report.to_string();
+    assert_eq!(after, before, "Thursday stays as it was");
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

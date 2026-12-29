@@ -262,7 +262,7 @@ async fn a_corrected_file_replaces_what_the_wrong_one_gave(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
-async fn a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
+async fn e3_a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
     let files = Files::new();
     files.whole_day(MONDAY, date(2026, 12, 25));
     load(&pool, &files, MONDAY).await;
