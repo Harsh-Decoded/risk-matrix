@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tries the rules of the backup that take weeks to happen by themselves, on containers of its own.
-# Needs Docker and the image app:local. Leaves nothing behind. Takes about a minute. scripts/smoke.sh has the plain case:
+# Needs Docker and the image app:local. Leaves nothing behind. Takes a minute and a half. scripts/smoke.sh has the plain case:
 # a copy is made and tried, the database is lost and comes back.
 set -euo pipefail
 cd "$(dirname "$0")/.."
