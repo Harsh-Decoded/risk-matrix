@@ -8,12 +8,15 @@ import {
   BriefcaseIcon,
   CalendarDaysIcon,
   ContactRoundIcon,
+  EyeIcon,
   FileClockIcon,
   FolderInputIcon,
   GaugeIcon,
   LandmarkIcon,
   LayersIcon,
+  LayoutDashboardIcon,
   ListIcon,
+  NetworkIcon,
   ScaleIcon,
   ScrollTextIcon,
   Settings2Icon,
@@ -49,6 +52,15 @@ export type Page = {
 
 export const PAGES: readonly Page[] = [
   {
+    path: '/overview',
+    label: 'Overview',
+    group: 'positions',
+    icon: LayoutDashboardIcon,
+    rights: ['positions.read.own'],
+    keywords: 'dashboard start mtm today month segments largest losses margin used',
+    component: lazy(() => import('@/pages/overview/OverviewPage').then((m) => ({ default: m.OverviewPage }))),
+  },
+  {
     path: '/portfolio',
     label: 'Client portfolio',
     group: 'positions',
@@ -65,6 +77,15 @@ export const PAGES: readonly Page[] = [
     rights: ['positions.read.own'],
     keywords: 'net quantity contracts scrip greeks delta mtm',
     component: lazy(() => import('@/pages/positions/PositionsPage').then((m) => ({ default: m.AllPositionsPage }))),
+  },
+  {
+    path: '/underlyings',
+    label: 'Underlying view',
+    group: 'positions',
+    icon: NetworkIcon,
+    rights: ['positions.read.own'],
+    keywords: 'symbols clients net delta value exposure greeks calls puts futures mtm',
+    component: lazy(() => import('@/pages/positions/PositionsPage').then((m) => ({ default: m.UnderlyingViewPage }))),
   },
   {
     path: '/trades',
@@ -119,6 +140,15 @@ export const PAGES: readonly Page[] = [
     rights: ['positions.read.own'],
     keywords: 'position limits net gross long short crore delta end of the day',
     component: lazy(() => import('@/pages/index-options/IndexOptionsPage').then((m) => ({ default: m.IndexOptionsPage }))),
+  },
+  {
+    path: '/market-watch',
+    label: 'Market watch',
+    group: 'market',
+    icon: EyeIcon,
+    rights: ['positions.read.own'],
+    keywords: 'prices ltp quotes change volatility greeks watch list',
+    component: lazy(() => import('@/pages/market-watch/MarketWatchPage').then((m) => ({ default: m.MarketWatchPage }))),
   },
   {
     path: '/contracts',
@@ -195,4 +225,4 @@ export const pagesByGroup = (pages: readonly Page[]): PageGroup[] =>
   GROUPS.map((g) => ({ ...g, pages: pages.filter((p) => p.group === g.id) })).filter((g) => g.pages.length > 0)
 
 /** The pages with a key of their own: Ctrl 1 to 9 and Alt 1 to 9, by their place here. */
-export const NUMBERED: readonly string[] = ['/portfolio', '/positions', '/alerts', '/risk-control', '/trades']
+export const NUMBERED: readonly string[] = ['/portfolio', '/positions', '/alerts', '/risk-control', '/trades', '/overview', '/underlyings']

@@ -69,7 +69,7 @@ P-6.6 | Trades and order systems | done | agent | 2026-12-28 | 2026-12-29 | ui/s
 P-6.7 | Clients, contracts, market calendar, day load | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{clients,contracts,calendar,day-load}
 P-6.8 | Ban period, index position limits, own rules | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{bans,index-options,risk}
 P-6.9 | Margins, margin report, peak margin, delivery, concentration | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{margins,contracts}
-P-6.10 | Underlying view, market watch, notifications, dashboard | todo | agent | 2026-12-28 | 2026-12-28 | -
+P-6.10 | Overview, underlying view, market watch, messages about alerts | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{overview,positions,market-watch}, ui/src/shell
 P-7   | Day cycle | in progress | agent (day cycle thread) | 2026-12-28 | 2026-12-29 | .agent/briefs/P-7_DAY_CYCLE.txt |
         branch claude/project-thread-pc03i9, decision 0070
 P-7.1 | Closed days: rows, results, commands | done | agent | 2026-12-29 | 2026-12-29 | pull request 20

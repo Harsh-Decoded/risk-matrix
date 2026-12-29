@@ -28,8 +28,8 @@ export function SeverityBadge({ severity }: { severity: string | null }) {
   return <StatusBadge tone={OF_SEVERITY[severity ?? ''] ?? 'success'}>{severityName(severity)}</StatusBadge>
 }
 
-/** The small round count over an icon button's top-right corner (alerts, notifications): a solid fill. */
-export function CountBadge({ count, tone }: { count: number; tone: 'destructive' | 'warning' }) {
+/** The small round count over an icon button's top-right corner (the alerts): a solid fill. null = not known. */
+export function CountBadge({ count, tone }: { count: number | null; tone: 'destructive' | 'warning' }) {
   return (
     <Badge
       aria-hidden="true"
@@ -38,7 +38,7 @@ export function CountBadge({ count, tone }: { count: number; tone: 'destructive'
         tone === 'destructive' ? 'bg-destructive text-card' : 'bg-warning text-card',
       )}
     >
-      {count > 99 ? '99+' : count}
+      {count === null ? '?' : count > 99 ? '99+' : count}
     </Badge>
   )
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Book } from '@/lib/live/book'
 import { margin, news, state, whole } from '@/lib/live/live.fixtures'
-import { allSchema, portfolioSchema } from './schema'
+import { addsUp } from '@/grid/core/levels'
+import { allSchema, portfolioSchema, underlyingSchema } from './schema'
 
 const peak = { margin: 95_000_00, at: 0, complete: true }
 const book = new Book()
@@ -30,9 +31,10 @@ const row = (key: string) => book.picture().positions.find((r) => r.key === key)
 const value = (id: string, key: string) => portfolioSchema.find((c) => c.id === id)?.value?.(row(key))
 
 describe('the columns of the pages of positions', () => {
-  it('are the same on both pages, each with a name of its own', () => {
+  it('are the same on every page, each with a name of its own', () => {
     const ids = (schema: typeof allSchema) => schema.map((c) => c.id).sort()
     expect(ids(allSchema)).toEqual(ids(portfolioSchema))
+    expect(ids(underlyingSchema)).toEqual(ids(portfolioSchema))
     expect(new Set(allSchema.map((c) => c.id)).size).toBe(allSchema.length)
     expect(new Set(allSchema.map((c) => c.header)).size).toBe(allSchema.length)
   })
@@ -44,6 +46,12 @@ describe('the columns of the pages of positions', () => {
     expect(['margin', 'underlying_margin', 'hedge', 'alone', 'peak', 'nsefo_peak'].map((id) => value(id, 'C1|1'))).toEqual([90_000, 70_000, 5_000, 40_000, 95_000, 95_000])
     expect(value('alone', 'C1|2')).toBeNull()
     expect(value('mcx_peak', 'C1|1')).toBeNull()
+  })
+  it('add the Greeks up, and count the open options that have none', () => {
+    const column = (id: string) => underlyingSchema.find((c) => c.id === id)!
+    expect(['delta', 'gamma', 'theta', 'vega', 'delta_value', 'no_greeks'].map((id) => addsUp(column(id)))).toEqual([true, true, true, true, true, true])
+    const without = (key: string, more = {}) => column('no_greeks').value?.({ ...row(key), ...more })
+    expect([without('C1|1'), without('C1|1', { delta: null }), without('C1|1', { delta: null, net: 0 }), without('C1|2', { delta: null })]).toEqual([0, 1, null, null])
   })
   it('show an amount of trades only when there were any', () => {
     expect([value('buy_value', 'C1|1'), value('buy_value', 'C1|2')]).toEqual([0, null])

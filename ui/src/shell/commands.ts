@@ -2,7 +2,7 @@
 // command, its keys and its words are written once.
 import { useSidebar } from '@/components/ui/sidebar'
 import { session } from '@/lib/server/api'
-import { isBool, useDensity, usePref } from '@/lib/prefs'
+import { isBool, useAlertMessages, useDensity, usePref } from '@/lib/prefs'
 import { overlay } from '@/lib/shellState'
 import { theme, useTheme } from '@/lib/theme'
 import { workspace } from '@/workspace/controller'
@@ -32,12 +32,14 @@ export function useCommands(pages: readonly Page[]): Command[] {
   const { resolved } = useTheme()
   const [, setDensity] = useDensity('normal')
   const [statusBar, setStatusBar] = usePref<boolean>('shell.statusbar', true, isBool)
+  const [alertMessages, setAlertMessages] = useAlertMessages()
 
   return [
     { id: 'search', label: 'Search pages and actions', keys: ['Ctrl K'], keyGroup: 'Anywhere', run: () => overlay.open('search') },
     { id: 'refresh', label: 'Read the page again', keys: ['F5'], keyGroup: 'Anywhere', run: () => activeRefresh()?.click(), keywords: 'refresh' },
     { id: 'sidebar', label: 'Show or hide the page list', keys: ['Ctrl B'], keyGroup: 'Anywhere', keysShownOnly: true, run: toggleSidebar, disabled: isMobile ? 'On a phone the pages are in the bottom bar' : undefined },
     { id: 'status-bar', label: statusBar ? 'Hide the status bar' : 'Show the status bar', run: () => setStatusBar(!statusBar) },
+    { id: 'alert-messages', label: alertMessages ? 'Show no messages about new alerts' : 'Show messages about new alerts', run: () => setAlertMessages(!alertMessages), keywords: 'pop-up notifications quiet' },
     { id: 'appearance', label: 'Appearance', run: () => overlay.open('appearance'), keywords: 'theme light dark font text size scale zoom row size sidebar' },
     { id: 'theme', label: 'Switch between light and dark', keys: ['Ctrl Shift L'], keyGroup: 'Anywhere', run: () => theme.set(resolved === 'dark' ? 'light' : 'dark'), keywords: 'theme' },
     { id: 'rows-small', label: 'Small rows', keys: ['Ctrl −'], keyGroup: 'Tables', run: () => setDensity('compact'), keywords: 'density compact' },
