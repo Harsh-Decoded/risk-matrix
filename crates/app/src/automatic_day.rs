@@ -20,6 +20,7 @@ const VALID_FOR: Duration = Duration::from_secs(300);
 pub fn folders(site: &Installation) -> Folders {
     Folders {
         days: site.paths.share("day-files"),
+        downloads: site.paths.downloads(),
         margin_files: site.paths.margin_files(),
         opening: site.paths.settings().join("opening-file.txt"),
     }

@@ -10,6 +10,7 @@ use platform::stop::Stop;
 use tonic::service::Routes;
 
 use crate::automatic_day;
+use crate::downloads;
 use crate::node::{self, Role};
 use crate::order_systems;
 use crate::settings::Installation;
@@ -21,6 +22,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let answers = node::start(site, Role::Intake, Arc::clone(&board), Routes::default(), stop)?;
     order_systems::follow(site, Arc::clone(&board))?;
     automatic_day::start(site, Arc::clone(&board))?;
+    downloads::start(site, Arc::clone(&board))?;
     let watched = site
         .folders
         .0

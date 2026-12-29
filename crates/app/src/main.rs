@@ -9,6 +9,7 @@ mod core;
 mod database;
 mod day;
 mod day_results;
+mod downloads;
 mod intake;
 mod left_out;
 mod limits;
@@ -26,6 +27,7 @@ mod screens;
 mod settings;
 mod settlement;
 mod show_alerts;
+mod show_history;
 mod show_margins;
 mod show_positions;
 mod show_prices;
@@ -76,6 +78,18 @@ enum Command {
         /// Such as 2026-12-29. Without it: the newest day of which a segment is closed
         day: Option<Date>,
         /// The code of one client, for its positions too
+        #[arg(long)]
+        client: Option<String>,
+    },
+    /// Show what every client gained and needed, day by day, with the sums of the month and of the financial year
+    History {
+        /// The first day, such as 2026-12-01. Without it: the first of the month
+        #[arg(long)]
+        from: Option<Date>,
+        /// The last day. Without it: the newest day of which a segment is closed
+        #[arg(long)]
+        to: Option<Date>,
+        /// The code of one client
         #[arg(long)]
         client: Option<String>,
     },
@@ -176,6 +190,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::Positions { code } => show_positions::print(&site, code).await,
         Command::DayResults { day, client } => day_results::print(&site, day, client).await,
+        Command::History { from, to, client } => show_history::print(&site, from, to, client).await,
         Command::CompareOpening { day } => compare_opening::print(&site, day).await,
         Command::OpenFromOwn { day } => compare_opening::open_from_own(&site, day).await,
         Command::Settlement { day } => settlement::print(&site, day).await,

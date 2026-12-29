@@ -65,3 +65,7 @@ K-73 | Bonus shares count from the ex-date on, and the broker may credit them la
       none needed | agent, once a real bonus was seen
 K-74 | The broker's file is taken for new when it holds only a future of a share and its quantity fits the old lot and the
       new one | the position has the old quantity on the ex-date | compare-opening names it; correct the file | agent
+K-75 | The downloads were tried against made-up servers only, because the agent's machine cannot reach the exchanges. Least
+      sure: the address of BSE's SPAN file, the folder of CDSael on NSE's site for members, and whether NSE's website gives
+      its two lists, holidays and company actions, to a program every day | such a file is named as late | place it by hand,
+      see docs/runbooks/loading-a-day.md | agent, on the first day on the server

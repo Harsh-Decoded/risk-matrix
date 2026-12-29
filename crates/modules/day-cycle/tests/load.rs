@@ -5,7 +5,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use day_cycle::{LoadError, Outcome, Report, load_day};
+use day_cycle::{LoadError, Outcome, Places, Report, load_day};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use jiff::civil::{Date, date};
@@ -17,7 +17,7 @@ use sqlx::PgPool;
 
 mod made_up;
 
-use made_up::{Files, OPENING, mcx};
+use made_up::{Files, OPENING, mcx, nse};
 
 const MONDAY: Date = date(2026, 12, 28);
 const TUESDAY: Date = date(2026, 12, 29);
@@ -117,7 +117,7 @@ async fn loading_the_same_day_again_changes_nothing(pool: PgPool) {
 async fn a_missing_file_touches_only_its_own_segment(pool: PgPool) {
     let files = Files::new();
     files.whole_day(TUESDAY, MONDAY);
-    files.remove(TUESDAY, "NSE_FO_contract_29122026.csv");
+    files.remove(TUESDAY, &nse("FO_contract", TUESDAY));
     files.remove(TUESDAY, "BhavCopy_NSE_CM_0_0_0_20261228_F_0000.csv");
     files.remove(TUESDAY, "DailyIndexFile28122026.csv");
     let report = load(&pool, &files, TUESDAY).await;
@@ -176,13 +176,30 @@ async fn the_contract_file_of_an_earlier_day_loads_with_a_warning(pool: PgPool) 
     assert!(about(&report, "MCX contracts").contains("it is the same file as on 28 Dec 2026, so it may be old"));
     assert!(report.warnings.contains(&"MCX contracts: the same file as on 28 Dec 2026".to_string()));
 
-    // a file may be dated a day early, so the date alone does not show that it is Monday's
-    files.nse_fo(MONDAY, 3, 65);
+    // BSE dates its files on the evening before or in the morning, so the date alone does not show that it is Monday's
+    let scrips = "FinInstrmId,TckrSymb,SctySrs,FinInstrmNm,ISIN,NewBrdLotQty,TickSz,Sts\n\
+                  500325,ACME#,A,ACME LTD,INE002A01018,1,0.05,A\n";
+    files.put(MONDAY, "BSE_EQ_SCRIP_28122026.csv", scrips);
     load(&pool, &files, MONDAY).await;
-    let (monday, tuesday) = (files.0.join("2026-12-28"), files.0.join("2026-12-29"));
-    std::fs::copy(monday.join("NSE_FO_contract_28122026.csv"), tuesday.join("NSE_FO_contract_28122026.csv")).unwrap();
+    files.put(TUESDAY, "BSE_EQ_SCRIP_28122026.csv", scrips);
     let report = load(&pool, &files, TUESDAY).await;
-    assert!(report.warnings.contains(&"NSE F&O contracts: the same file as on 28 Dec 2026".to_string()), "{report}");
+    assert!(report.warnings.contains(&"BSE cash contracts: the same file as on 28 Dec 2026".to_string()), "{report}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn contracts_that_nse_made_after_the_close_of_the_day_are_refused_for_it(pool: PgPool) {
+    let files = Files::new();
+    files.nse_fo(TUESDAY, 3, 65);
+    let folder = files.0.join(TUESDAY.to_string());
+    std::fs::rename(folder.join(nse("FO_contract", TUESDAY)), folder.join("NSE_FO_contract_29122026.csv")).unwrap();
+    let report = load(&pool, &files, TUESDAY).await;
+    assert_eq!(state(&report, NseFo), DayState::NotReady);
+    let contracts = about(&report, "NSE F&O contracts");
+    assert!(
+        contracts.contains("NSE made it after the close of 29 Dec 2026, so it is for the trading day after"),
+        "{report}"
+    );
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -190,7 +207,7 @@ async fn the_contract_file_of_an_earlier_day_loads_with_a_warning(pool: PgPool) 
 async fn a_few_bad_lines_do_not_stop_the_rest_and_too_many_do(pool: PgPool) {
     let files = Files::new();
     files.nse_fo(TUESDAY, 199, 65);
-    let path = files.0.join("2026-12-29/NSE_FO_contract_29122026.csv");
+    let path = files.0.join("2026-12-29").join(nse("FO_contract", TUESDAY));
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("{text}9001,1,OPTIDX,NIFTY,1483021800,100,??,65,5\n")).unwrap();
     let report = load(&pool, &files, TUESDAY).await;
@@ -245,7 +262,7 @@ async fn a_corrected_file_replaces_what_the_wrong_one_gave(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
-async fn a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
+async fn e3_a_load_can_be_stopped_anywhere_and_started_again(pool: PgPool) {
     let files = Files::new();
     files.whole_day(MONDAY, date(2026, 12, 25));
     load(&pool, &files, MONDAY).await;
@@ -486,7 +503,7 @@ async fn r28_the_rules_of_the_desk_are_loaded_as_a_whole(pool: PgPool) {
 async fn r25_a_volatility_that_came_before_the_contracts_is_not_lost(pool: PgPool) {
     let files = Files::new();
     files.whole_day(TUESDAY, MONDAY);
-    files.remove(TUESDAY, "NSE_FO_contract_29122026.csv");
+    files.remove(TUESDAY, &nse("FO_contract", TUESDAY));
     load(&pool, &files, TUESDAY).await;
     let symbols = async || {
         let sql = "SELECT symbol FROM limits.volatility ORDER BY symbol";
@@ -637,6 +654,45 @@ async fn e2_a_margin_file_whose_copy_is_gone_or_replaced_is_stored_again(pool: P
     assert!(report.files.iter().all(|f| f.outcome == Outcome::Unchanged), "{report}");
 }
 
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r27_a_file_placed_by_hand_counts_when_it_is_newer_than_the_downloaded_one(pool: PgPool) {
+    let (by_hand, downloaded) = (Files::new(), Files::new());
+    downloaded.holidays("25-Dec-2026");
+    downloaded.whole_day(TUESDAY, MONDAY);
+    downloaded.put(TUESDAY, "readme.txt", "packed beside the others by the exchange");
+    let kept = by_hand.0.join("kept");
+    let places = Places { downloads: &downloaded.0, ..by_hand.places(&kept, None) };
+    let load = async || load_day(&mut pool.acquire().await.unwrap(), &places, TUESDAY, false).await.unwrap();
+    let report = load().await;
+    assert!(report.segments.iter().all(|s| s.state == DayState::Ready), "a download is as good as any file: {report}");
+    assert!(report.unused.is_empty(), "{report}");
+
+    // another price of the share, in a file with the same name
+    let name = "BhavCopy_NSE_CM_0_0_0_20261228_F_0000.csv";
+    let price = |files: &Files, of: u32| {
+        let line = format!("2885,INE002A01018,ACME,EQ,,,,{of},99,,{of},");
+        files.closing(TUESDAY, ("NSE", "CM"), MONDAY, &[&line]);
+    };
+    let minute = |files: &Files, minute: u64| {
+        let file = File::options().write(true).open(files.0.join(TUESDAY.to_string()).join(name)).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_500_000 + minute * 60)).unwrap();
+    };
+    let close = async || {
+        let day = read(&pool, TUESDAY).await;
+        day.days[&NseCash].by_token(2885).unwrap().closing.as_ref().and_then(|c| c.close)
+    };
+    price(&downloaded, 101);
+    price(&by_hand, 102);
+    minute(&downloaded, 0);
+    minute(&by_hand, 1);
+    load().await;
+    assert_eq!(close().await, Some(dec!(102)), "the one placed by hand is newer");
+    minute(&downloaded, 2);
+    load().await;
+    assert_eq!(close().await, Some(dec!(101)), "the exchange has published a corrected one since");
+}
+
 async fn load_with_opening(pool: &PgPool, files: &Files, accept_doubtful: bool) -> Report {
     let layout = Layout::read(OPENING).unwrap();
     let mut db = pool.acquire().await.unwrap();
@@ -748,7 +804,7 @@ async fn o4_a_contract_that_has_expired_is_booked_at_the_prices_of_its_last_day(
     // the option ends on Monday, and Tuesday's load brings the closing prices of that day
     files.put(
         MONDAY,
-        "NSE_FO_contract_28122026.csv",
+        &nse("FO_contract", MONDAY),
         "FinInstrmId,UndrlygFinInstrmId,FinInstrmNm,TckrSymb,XpryDt,StrkPric,OptnTp,MinLot,BidIntrvl\n\
          90,1,OPTIDX,NIFTY,1482935400,2480000,CE,65,5\n",
     );

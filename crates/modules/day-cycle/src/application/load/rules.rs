@@ -2,14 +2,14 @@
 
 use sqlx::Connection;
 
-use super::{LoadError, Run, end};
+use super::{LoadError, Run, end, newest};
 use crate::adapters::folder::FoundFile;
 use crate::domain::input::Input;
 
 impl Run<'_> {
     pub(super) async fn rules(&mut self, files: &[FoundFile]) -> Result<(), LoadError> {
         let input = Input::Rules;
-        let Some(file) = files.iter().find(|f| f.input.is_some_and(|(i, _)| i == input)) else { return Ok(()) };
+        let Some(file) = newest(files, input) else { return Ok(()) };
         if let Some(list) = self.prepare(input, file, false, limits::read_rule_list).await? {
             let mut tx = self.db.begin().await?;
             let lines = list.items.concat();

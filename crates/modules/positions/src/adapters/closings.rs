@@ -155,6 +155,40 @@ pub async fn count_client_days(
     .await
 }
 
+/// What a client gained on a day in all segments that are closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientTotal {
+    pub day: Date,
+    pub client: String,
+    pub mtm: Decimal,
+    /// The part of it from the trades of the day.
+    pub trades: Decimal,
+    pub is_complete: bool,
+}
+
+/// By client and day, of these clients or of everybody.
+pub async fn client_totals(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+    clients: Option<&[String]>,
+) -> Result<Vec<ClientTotal>, sqlx::Error> {
+    let rows: Vec<(String, String, Decimal, Decimal, bool)> = sqlx::query_as(
+        "SELECT trading_day::text, client, sum(day_mtm), sum(trades_mtm), bool_and(is_complete)
+         FROM positions.client_day
+         WHERE trading_day BETWEEN $1::date AND $2::date AND ($3::text[] IS NULL OR client = ANY($3))
+         GROUP BY client, trading_day ORDER BY client, trading_day",
+    )
+    .bind(first.to_string())
+    .bind(last.to_string())
+    .bind(clients)
+    .fetch_all(db)
+    .await?;
+    let total = |(day, client, mtm, trades, is_complete): (String, _, _, _, _)| {
+        Ok(ClientTotal { day: date(&day)?, client, mtm, trades, is_complete })
+    };
+    rows.into_iter().map(total).collect()
+}
+
 /// What everybody gained on a day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DayTotal {

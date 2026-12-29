@@ -15,17 +15,25 @@ limits.workspace = true
 positions.workspace = true
 margin.workspace = true
 reference.workspace = true
+aes.workspace = true
+base64.workspace = true
 flate2.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 jiff.workspace = true
+rustls-pki-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
+tokio-rustls.workspace = true
 tracing.workspace = true
 trades.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
 rust_decimal.workspace = true

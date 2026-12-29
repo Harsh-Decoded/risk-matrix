@@ -19,10 +19,11 @@ const WAITS_FOR: Duration = Duration::from_secs(120);
 const ASKS_EVERY: Duration = Duration::from_millis(200);
 
 pub async fn run(site: &Installation, day: Date, accept_doubtful: bool) -> Result<ExitCode> {
-    let Folders { days: folder, margin_files, opening } = folders(site);
+    let Folders { days: folder, downloads, margin_files, opening } = folders(site);
     let opening = read_layout(&opening).map_err(Error::msg)?;
     let mut db = database::connect(site).await?;
-    let places = Places { folder: &folder, margin_files: &margin_files, opening: opening.as_ref() };
+    let places =
+        Places { folder: &folder, downloads: &downloads, margin_files: &margin_files, opening: opening.as_ref() };
     let report = patiently(async || day_cycle::load_day(&mut db, &places, day, accept_doubtful).await).await?;
     print!("{report}");
     let closed = patiently(async || day_cycle::close_days(&mut db, ist::now().date()).await).await?;

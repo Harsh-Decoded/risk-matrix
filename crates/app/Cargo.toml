@@ -22,6 +22,7 @@ reference.workspace = true
 positions.workspace = true
 trades.workspace = true
 day-cycle.workspace = true
+reports.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 jiff.workspace = true

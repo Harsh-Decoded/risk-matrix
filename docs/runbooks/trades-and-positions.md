@@ -69,6 +69,21 @@ The page Day history shows the same for as many days as are picked.
 | End price | The settlement price. For a share the closing price, or the last known one when nobody traded it. |
 | `something is missing` | A trade can be missing, a line has no contract, or a position has no end price. The result is too small by that. |
 
+### The history of the clients
+
+```sh
+docker compose exec core app history                                        # everybody, since the first of the month
+docker compose exec core app history --from 2026-12-01 --to 2026-12-31 --client C1
+```
+
+| In `history` | Meaning |
+|---|---|
+| Month so far, Year so far | The results of the days added up, since the first of the month and since 1 April |
+| Highest margin | The highest one of the day, whenever it was |
+| Short by | What the funds did not cover at one of the day's random moments or at the close. `not known`: nobody entered funds, or the program missed one of these moments. |
+| Days in a row, Days in month | How many trading days were short, up to this one. The exchanges punish them harder when there are more than three in a row or more than five in a month. |
+| `*` | Something is missing, so the amount or the count can be wrong. The first lines name the segments that are not closed. |
+
 ### Contracts that ended
 
 ```sh

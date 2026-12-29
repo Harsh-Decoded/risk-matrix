@@ -115,6 +115,10 @@ pub struct DayFile {
 const AFTER_CLOSE: u8 = 100;
 
 impl DayFile {
+    pub fn after_close(kind: FileKind) -> Self {
+        Self { kind, edition: AFTER_CLOSE }
+    }
+
     pub fn is_after_close(self) -> bool {
         self.edition == AFTER_CLOSE
     }

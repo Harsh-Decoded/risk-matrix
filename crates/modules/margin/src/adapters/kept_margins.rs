@@ -1,6 +1,6 @@
 //! What was kept of the margins of any day, for people to read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use jiff::civil::Date;
@@ -65,4 +65,84 @@ pub async fn read(db: &mut PgConnection, day: Date, of: PeakOf) -> Result<KeptMa
         out.clients.entry(client).or_default().samples.push(SampledMargin { number, margin, is_complete });
     }
     Ok(out)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Highest {
+    pub margin: Decimal,
+    /// Otherwise something was missing, and the margin was higher.
+    pub is_complete: bool,
+}
+
+/// What a client needed on a day, in all segments together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DayMargin {
+    pub day: Date,
+    pub client: String,
+    /// Whenever it was.
+    pub peak: Option<Highest>,
+    /// Only of the day's moments at which the clearing corporations look.
+    pub at_moments: Option<Highest>,
+}
+
+/// Day, client, and the two margins, each with whether it is complete.
+type DayRow = (String, String, Option<Decimal>, Option<bool>, Option<Decimal>, Option<bool>);
+
+/// From the first to the last day, of these clients or of everybody.
+pub async fn day_margins(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+    clients: Option<&[String]>,
+) -> Result<Vec<DayMargin>, sqlx::Error> {
+    let rows: Vec<DayRow> = sqlx::query_as(
+        // each segment stops at zero for itself, as in every total
+        "WITH peaks AS (
+             SELECT trading_day, client, margin, is_complete FROM margin.peak
+             WHERE segment = $4 AND trading_day BETWEEN $1::date AND $2::date
+                   AND ($3::text[] IS NULL OR client = ANY($3))
+         ), moments AS (
+             SELECT trading_day, client, number, bool_and(is_complete) AS is_complete,
+                    sum(greatest(span, 0) + exposure + additional + tender + cash) AS margin
+             FROM margin.sample_margin
+             WHERE trading_day BETWEEN $1::date AND $2::date AND ($3::text[] IS NULL OR client = ANY($3))
+             GROUP BY trading_day, client, number
+         ), highest AS (
+             SELECT trading_day, client, max(margin) AS margin, bool_and(is_complete) AS is_complete
+             FROM moments GROUP BY trading_day, client
+         )
+         SELECT trading_day::text, client, p.margin, p.is_complete, h.margin, h.is_complete
+         FROM peaks p FULL JOIN highest h USING (trading_day, client)",
+    )
+    .bind(first.to_string())
+    .bind(last.to_string())
+    .bind(clients)
+    .bind(code(PeakOf::Everything))
+    .fetch_all(db)
+    .await?;
+    let highest = |margin: Option<Decimal>, is_complete: Option<bool>| {
+        Some(Highest { margin: margin?, is_complete: is_complete? })
+    };
+    rows.into_iter()
+        .map(|(day, client, peak, peak_is_complete, margin, is_complete)| {
+            let (peak, at_moments) = (highest(peak, peak_is_complete), highest(margin, is_complete));
+            Ok(DayMargin { day: date(&day)?, client, peak, at_moments })
+        })
+        .collect()
+}
+
+/// The days on which the margins were kept at every one of the day's moments.
+pub async fn sampled_days(db: &mut PgConnection, (first, last): (Date, Date)) -> Result<BTreeSet<Date>, sqlx::Error> {
+    let days: Vec<String> = sqlx::query_scalar(
+        "SELECT trading_day::text FROM margin.sample WHERE trading_day BETWEEN $1::date AND $2::date
+         GROUP BY trading_day HAVING bool_and(taken_at IS NOT NULL)",
+    )
+    .bind(first.to_string())
+    .bind(last.to_string())
+    .fetch_all(db)
+    .await?;
+    days.iter().map(|day| date(day)).collect()
+}
+
+fn date(text: &str) -> Result<Date, sqlx::Error> {
+    text.parse().map_err(|_| sqlx::Error::Decode("a date of the database cannot be read".into()))
 }

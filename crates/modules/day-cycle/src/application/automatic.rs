@@ -30,21 +30,28 @@ const CLOSE_EVERY: SignedDuration = SignedDuration::from_secs(60);
 struct Scene {
     /// With the segments that trade on them, because a special session can add one.
     days: Vec<(Date, Vec<Segment>)>,
-    standing: Marks,
-    of_days: Vec<Marks>,
+    /// Of the folder for people and of the one for downloads.
+    standing: [Marks; 2],
+    of_days: Vec<[Marks; 2]>,
     settings: Marks,
 }
 
 impl Scene {
-    fn look(folder: &Path, settings: &Path, calendar: &Calendar, days: &[Date]) -> io::Result<Self> {
+    fn look(folders: &Folders, calendar: &Calendar, days: &[Date]) -> io::Result<Self> {
         let trading = |day: &Date| Segment::ALL.into_iter().filter(|s| calendar.closed(*s, *day).is_none()).collect();
+        let settings = &folders.opening;
         let name = settings.file_name().unwrap_or_default().to_string_lossy();
         let mut beside = marks(settings.parent().unwrap_or(Path::new(".")))?;
         beside.retain(|(file, ..)| *file == name);
         Ok(Self {
             days: days.iter().map(|day| (*day, trading(day))).collect(),
-            standing: marks(folder)?,
-            of_days: days.iter().map(|day| marks(&folder.join(day.to_string()))).collect::<io::Result<_>>()?,
+            standing: [marks(&folders.days)?, marks(&folders.downloads)?],
+            of_days: days
+                .iter()
+                .map(|day| {
+                    Ok([marks(&folders.days.join(day.to_string()))?, marks(&folders.downloads.join(day.to_string()))?])
+                })
+                .collect::<io::Result<_>>()?,
             settings: beside,
         })
     }
@@ -68,6 +75,7 @@ pub fn read_layout(settings: &Path) -> Result<Option<Layout>, String> {
 #[derive(Debug, Clone)]
 pub struct Folders {
     pub days: PathBuf,
+    pub downloads: PathBuf,
     pub margin_files: PathBuf,
     /// The file that says how the broker writes the opening positions.
     pub opening: PathBuf,
@@ -110,7 +118,7 @@ impl Automatic {
         let calendar = reference::calendar(db).await?;
         let days = days_to_load(&calendar, now);
         let mut checks = Vec::new();
-        match Scene::look(&self.folders.days, &self.folders.opening, &calendar, &days) {
+        match Scene::look(&self.folders, &calendar, &days) {
             Ok(scene) => self.load_when_new(db, now, scene).await?,
             Err(e) => checks.push(Check::new("Files of the days", State::Failed, format!("cannot be looked at: {e}"))),
         }
@@ -119,7 +127,7 @@ impl Automatic {
         }
         let today = ist::from_utc(now).date();
         if is_time_to_clean_up(now) && self.cleaned != Some(today) {
-            let run = clean_up(db, &self.folders.margin_files, today).await;
+            let run = clean_up(db, &self.folders.margin_files, &self.folders.downloads, today).await;
             if self.note(db, Job::CleanUp, None, run.as_ref().err()).await? {
                 self.cleaned = Some(today);
             }
@@ -175,8 +183,8 @@ impl Automatic {
     ) -> Result<String, LoadError> {
         // the status page names a mistake in the settings, and everything but the opening positions can still be loaded
         let layout = read_layout(&self.folders.opening).unwrap_or_default();
-        let (folder, margin_files) = (&self.folders.days, &self.folders.margin_files);
-        let places = Places { folder, margin_files, opening: layout.as_ref() };
+        let Folders { days: folder, downloads, margin_files, .. } = &self.folders;
+        let places = Places { folder, downloads, margin_files, opening: layout.as_ref() };
         let reports = load_days(db, &places, days, accept_doubtful, now).await?;
         Ok(reports.iter().map(|r| r.in_one_line()).collect::<Vec<_>>().join("; "))
     }
