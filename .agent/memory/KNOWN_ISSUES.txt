@@ -82,3 +82,8 @@ K-77 | An option that ended in the money and was delivered is booked at its wort
 K-78 | Nobody knows at which hours MCX publishes the editions of its SPAN file, so a late one is no warning | the margins of MCX
       can stay on an earlier edition | the status line "Downloads" names the newest one: compare it with MCX's site | agent,
       after the first week on the server
+K-79 | What the backup cannot do: a damaged place in the last file with changes cannot be told from its end; while an older
+      folder of copies cannot be read, no old copy is deleted; a receiver of changes that ends during the nightly copy or the
+      weekly test starts again after it; a kept file older than 90 days that was lost here goes from the copies after about a
+      week | the last minutes before a loss can be missing, and the folder of the copies grows | the restore says when the last
+      job in the database ended, and the status page names the folder: docs/runbooks/backup.md | agent, if one of them happens

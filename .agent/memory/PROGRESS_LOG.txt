@@ -1,5 +1,18 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.9
+DONE: An independent review of the whole day cycle found about 50 faults, 9 of them serious. They are repaired: closed days and
+  the history of the clients, loading, status lines, the start of the next day, instructions (pull request 37), downloads
+  (38), backup and restore (the one with this entry). What cannot be repaired here stands in K-76 to K-79.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-7.8, five trading days on the server.
+BLOCKERS / WAITING ON: the server, the logins of the desk, and real files (Q-1, Q-20, Q-30).
+DECISIONS MADE: 0076 to 0078.
+NOTES: Contracts can be loaded for the latest day only. So after a standstill or a restore the days between are loaded first,
+  oldest first, before anything starts: docs/runbooks/loading-a-day.md. What intake notes for itself in the folder of the
+  kept files needs a name that begins with a dot, or the backup takes it for a lost file. scripts/smoke-backup.sh takes a
+  minute and a half. After a change in infra/backup the server needs docker compose restart backup.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.15, P-6
 DONE: Day history shows the history of the clients: MTM with the sums of the month and of the financial year, highest margin,
   funds, what they did not cover, short days. A trading day that nobody closed is named as soon as a later one is loaded. All
