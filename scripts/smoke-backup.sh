@@ -98,6 +98,8 @@ sql "DELETE FROM day_cycle.run"
 today=$(TZ=Asia/Kolkata date +%F)
 in_files "mkdir -p downloads/2026-09-01 margin/$today && echo losses > margin/$today/1234.gz && echo contracts > downloads/2026-09-01/SCRIP.zip"
 in_files 'chmod 600 downloads/2026-09-01/SCRIP.zip'
+# what intake notes for itself and deletes when it is over
+in_files 'echo refused > downloads/.refused-nse'
 in_backups 'cd 20*; mv 20* 2026-01-01_020000'
 start backup
 expect "f|t" "$(newest backup "SCRIP.zip")"
@@ -106,6 +108,7 @@ expect 1 "$(runs restore_test)"
 in_files 'chmod 644 downloads/2026-09-01/SCRIP.zip'
 expect "t|t" "$(newest backup "2 copies are kept")"
 in_backups 'grep -q contracts files/downloads/2026-09-01/SCRIP.zip'
+if in_backups 'ls files/downloads/.refused-nse' 2>/dev/null; then echo "a note of intake counts as a kept file"; exit 1; fi
 [ "$(copies)" -eq 2 ] || { echo "another full copy was made"; exit 1; }
 
 step "r30 seven copies are kept, and the changes that they need"

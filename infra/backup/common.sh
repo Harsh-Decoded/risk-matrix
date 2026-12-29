@@ -47,9 +47,10 @@ database_of() {
     grep -hsm 1 -o '"System-Identifier": [0-9]*' "/backups/$1"/20*/backup_manifest | head -1 | cut -d' ' -f2
 }
 
-# The kept files in a folder as SIZE TIME NAME, without those that are still being written.
+# The kept files in a folder as SIZE TIME NAME. Those that intake is still writing, and what it notes for itself and deletes
+# again, have a name that begins with a dot.
 list_files() {
-    (cd "$1" && find . -type f ! -name '.*.part' ! -name '*.unfinished' -printf '%s %Ts %P\n') | LC_ALL=C sort
+    (cd "$1" && find . -type f ! -name '.*' ! -name '*.unfinished' -printf '%s %Ts %P\n') | LC_ALL=C sort
 }
 
 # bring FROM TO NAME: under its name there is either the whole file or none, also after a stop in the middle.
