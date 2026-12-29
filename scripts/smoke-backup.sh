@@ -244,15 +244,19 @@ in_backups 'chmod 555 $(ls -d 20* | tail -1)/changes'
 sql "SELECT pg_switch_wal()" >/dev/null
 expect f "$FOLLOWS"
 sleep 3
-in_backups 'chmod 755 $(ls -d 20* | tail -1)/changes'
+# and a series that begins now gets its full copy at once, because its changes are worth nothing without
+made=$(sql "$(runs backup)")
+until sql "SELECT pg_drop_replication_slot('backup')" >/dev/null 2>&1; do sleep 0.2; done
+expect $((made + 1)) "$(runs backup)"
 expect t "$FOLLOWS"
+in_backups 'chmod 755 20*/changes'
 times=$(compose logs backup | grep "backup.interrupted" | grep -c "Permission denied")
 [ "$times" -eq 1 ] || { echo "the log says the same fault $times times"; exit 1; }
 sed -i 's/^readonly TRY_AGAIN_AFTER=.*/readonly TRY_AGAIN_AFTER=2/' "$work/scripts/backup.sh"
 
 step "the old database comes back although an empty one was started, and the kept files with it"
 compose stop >/dev/null 2>&1
-started_by_mistake=$(in_backups 'ls -d 20* | tail -1')
+started_by_mistake=$(in_backups 'ls -d 20* | tail -2 | paste -sd " " | sed "s/ /, /"')
 if text=$(compose run --rm restore 2>/dev/null); then echo "should have failed: $text"; exit 1; fi
 older=$(grep -m 1 'run --rm restore "' <<<"$text" | cut -d'"' -f2) || { echo "no command in: $text"; exit 1; }
 text=$(compose run --rm restore "$older" 2>&1) || { echo "$text"; exit 1; }
@@ -269,7 +273,7 @@ made=$(sql "$(runs backup)")
 start backup
 expect $((made + 1)) "$(runs backup)"
 # here the copies of the other database are the later ones
-expect "t|t" "$(newest backup "; 1 copies of another database stay in $started_by_mistake until somebody deletes them")"
+expect "t|t" "$(newest backup "; 2 copies of another database stay in $started_by_mistake until somebody deletes them")"
 compose stop backup >/dev/null 2>&1
 in_backups 'cd $(ls -d 20* | tail -1); mv 20* 2026-01-11_020000'
 start backup

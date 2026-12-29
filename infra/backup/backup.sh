@@ -91,6 +91,8 @@ follow() {
     if [ -z "$state" ]; then
         now=$(name_now)
         mkdir -p "/backups/$now/changes" && quietly pg_receivewal --create-slot --slot=$SLOT || return 1
+        # nothing in a series can be restored before it has a full copy, so that does not wait
+        not_before=0
     fi
     pg_receivewal --directory="/backups/$now/changes" --slot=$SLOT --synchronous --no-loop --no-password \
         > /tmp/receiver 2>&1 &
