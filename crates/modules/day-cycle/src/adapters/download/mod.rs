@@ -27,8 +27,15 @@ pub enum Fault {
         /// The login is wrong, so waiting does not help.
         is_wrong: bool,
     },
+    /// No answer, or one that makes no sense. It says nothing about the file.
     #[error("{0}")]
     Broken(String),
+    /// Something has come, and it is not the file or not a whole one.
+    #[error("{0}")]
+    Unusable(String),
+    /// Its turn did not come, because the connection broke at another file.
+    #[error("{0}")]
+    NotAsked(String),
 }
 
 impl Fault {

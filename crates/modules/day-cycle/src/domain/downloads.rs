@@ -49,6 +49,10 @@ const EDITIONS: [(u8, i8, i8); 4] = [(2, 11, 0), (3, 12, 30), (4, 14, 0), (5, 15
 const LAST_OF_CURRENCIES: (u8, i8, i8) = (6, 17, 0);
 const AFTER_CLOSE: (i8, i8) = (18, 0);
 
+/// How people call the sites that want a login.
+pub const NSE_MEMBERS: &str = "NSE's site for members";
+pub const MCX_MEMBERS: &str = "MCX's file server";
+
 const NSE: &str = "https://nsearchives.nseindia.com";
 const BSE: &str = "https://www.bseindia.com";
 
@@ -57,10 +61,22 @@ const ACTIONS_BEFORE: i32 = 7;
 const ACTIONS_AFTER: i32 = 30;
 
 /// What is known of a file that lies there already.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
+    pub name: String,
     pub date: Option<Date>,
     pub by_hand: bool,
+}
+
+impl Source {
+    /// The site that it lies on. Files of one site are fetched one after the other, and no site waits for another one.
+    pub fn site(&self) -> &str {
+        match self {
+            Self::Web(url) => url.split('/').nth(2).unwrap_or_default(),
+            Self::NseMembers { .. } => NSE_MEMBERS,
+            Self::McxMembers { .. } => MCX_MEMBERS,
+        }
+    }
 }
 
 impl Wanted {
@@ -89,7 +105,7 @@ impl Wanted {
     }
 
     /// Whether nothing better can come. A file that somebody put there is not doubted.
-    pub fn is_done_with(&self, kept: Kept, now: Timestamp) -> bool {
+    pub fn is_done_with(&self, kept: &Kept, now: Timestamp) -> bool {
         if self.has_several() {
             return false;
         }
@@ -442,19 +458,21 @@ mod tests {
     #[test]
     fn r24_a_file_that_can_still_be_yesterdays_is_asked_for_until_the_morning_is_over() {
         let calendar = Calendar::default();
-        let kept = |date, by_hand| Kept { date, by_hand };
+        let is_done = |wanted: &Wanted, date, by_hand, now| {
+            wanted.is_done_with(&Kept { name: String::new(), date, by_hand }, now)
+        };
         let (early, late) = (ist::at(TUESDAY, 7, 0), ist::at(TUESDAY, 8, 30));
 
         let bse = one(&calendar, TUESDAY, "SCRIP.zip");
-        assert!(bse.is_done_with(kept(Some(TUESDAY), false), early));
-        assert!(!bse.is_done_with(kept(Some(MONDAY), false), early));
-        assert!(bse.is_done_with(kept(Some(MONDAY), false), late));
-        assert!(!bse.is_done_with(kept(Some(date(2026, 12, 25)), false), late), "too old for any hour");
+        assert!(is_done(&bse, Some(TUESDAY), false, early));
+        assert!(!is_done(&bse, Some(MONDAY), false, early));
+        assert!(is_done(&bse, Some(MONDAY), false, late));
+        assert!(!is_done(&bse, Some(date(2026, 12, 25)), false, late), "too old for any hour");
         assert!(!bse.takes(Some(date(2026, 12, 25))));
 
         let mcx = one(&calendar, TUESDAY, "MCXScrips.bcp");
-        assert!(!mcx.is_done_with(kept(None, false), early) && mcx.is_done_with(kept(None, false), late));
-        assert!(mcx.is_done_with(kept(None, true), early), "somebody put it there");
+        assert!(!is_done(&mcx, None, false, early) && is_done(&mcx, None, false, late));
+        assert!(is_done(&mcx, None, true, early), "somebody put it there");
     }
 
     #[test]

@@ -57,6 +57,8 @@ struct Shared {
     broken: Mutex<Vec<String>>,
     /// What the file server says to a wrong password instead of the usual. After an empty text it is gone.
     refusal: Mutex<Option<&'static str>>,
+    /// Web servers that take a request and never answer.
+    silent: Mutex<Vec<String>>,
 }
 
 pub struct Exchanges {
@@ -167,6 +169,11 @@ impl Exchanges {
         *self.shared.refusal.lock().unwrap() = Some(refusal);
     }
 
+    /// This web server takes a request and never answers.
+    pub fn never_answers(&self, host: &str) {
+        self.shared.silent.lock().unwrap().push(host.into());
+    }
+
     /// What was asked for since the last look.
     pub fn heard(&self) -> Vec<String> {
         std::mem::take(&mut *self.shared.heard.lock().unwrap())
@@ -263,6 +270,10 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, shared: &Shared) {
     stream.read_exact(&mut body).await.unwrap();
     let address = format!("{host}{path}");
     shared.heard.lock().unwrap().push(address.clone());
+
+    if shared.silent.lock().unwrap().contains(&host) {
+        std::future::pending::<()>().await;
+    }
 
     let json = |text: &str| (200, "application/json", text.as_bytes().to_vec());
     let found = shared.shelf.lock().unwrap().get(&address).cloned();

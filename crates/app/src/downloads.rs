@@ -15,8 +15,8 @@ use crate::settings::Installation;
 
 const PART: &str = "Downloads";
 const EVERY: Duration = Duration::from_secs(30);
-/// NSE's site for members has taken three minutes for one file.
-const VALID_FOR: Duration = Duration::from_secs(45 * 60);
+/// A round waits half a minute at most for the sites, and never for a file that takes longer.
+const VALID_FOR: Duration = Duration::from_secs(5 * 60);
 /// The certificates that the system believes. The image brings them.
 const ROOTS: &str = "/etc/ssl/certs/ca-certificates.crt";
 

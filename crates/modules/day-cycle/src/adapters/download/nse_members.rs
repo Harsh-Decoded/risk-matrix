@@ -1,6 +1,7 @@
 //! NSE's site for its members: sign in, fetch, sign out. Only one session at a time is allowed for a login.
 
 use std::path::Path;
+use std::time::Duration;
 
 use aes::Aes256;
 use aes::cipher::{Array, BlockCipherEncrypt, KeyInit};
@@ -15,6 +16,8 @@ use crate::domain::logins::NseLogin;
 
 const SITE: &str = "https://www.connect2nse.com/extranet-api";
 const LONGEST_ANSWER: u64 = 1 << 20;
+/// It can take minutes before the site begins to send a file.
+const ANSWER_WITHIN: Duration = Duration::from_secs(300);
 
 /// Wrong login, login closed, member not entitled, too many tries.
 const WRONG_LOGIN: [i64; 5] = [701, 702, 703, 704, 956];
@@ -33,7 +36,7 @@ impl<'a> Session<'a> {
             encrypted(&login.password, &login.key).map_err(|why| Fault::Refused { why: why.into(), is_wrong: true })?;
         let body = json!({ "memberCode": login.member, "loginId": login.login, "password": password });
         let url = format!("{SITE}/login/2.0");
-        let request = Request { url: &url, token: None, json: Some(body.to_string()) };
+        let request = Request { url: &url, token: None, json: Some(body.to_string()), answer_within: ANSWER_WITHIN };
         let answer = http::ask(secured, request).await?;
         let status = answer.status();
         let said = said(http::read(answer, LONGEST_ANSWER).await?);
@@ -48,7 +51,7 @@ impl<'a> Session<'a> {
     pub async fn fetch(&self, segment: &str, folder: &str, file: &str, to: &Path) -> Result<(), Fault> {
         let [segment, folder, file] = [segment, folder, file].map(in_address);
         let url = format!("{SITE}/common/file/download/2.0?segment={segment}&folderPath={folder}&filename={file}");
-        let request = Request { url: &url, token: Some(&self.token), json: None };
+        let request = Request { url: &url, token: Some(&self.token), json: None, answer_within: ANSWER_WITHIN };
         let answer = http::ask(self.secured, request).await?;
         let status = answer.status();
         let kind = answer.headers().get(hyper::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default();
@@ -66,7 +69,8 @@ impl<'a> Session<'a> {
     pub async fn sign_out(self) {
         let body = json!({ "memberCode": self.login.member, "loginId": self.login.login });
         let url = format!("{SITE}/logout/2.0");
-        let request = Request { url: &url, token: Some(&self.token), json: Some(body.to_string()) };
+        let (token, json) = (Some(&self.token[..]), Some(body.to_string()));
+        let request = Request { url: &url, token, json, answer_within: ANSWER_WITHIN };
         if let Err(problem) = http::ask(self.secured, request).await {
             tracing::warn!(event = "download.not_signed_out", %problem, "the session at NSE stays open until it ends");
         }

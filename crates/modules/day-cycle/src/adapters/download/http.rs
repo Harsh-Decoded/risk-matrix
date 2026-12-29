@@ -15,8 +15,7 @@ use super::{Fault, Secured};
 
 /// Says that a program asks, and nothing about who runs it.
 const WHO_ASKS: &str = "Mozilla/5.0 (compatible; day-files/1.0)";
-/// NSE's site for members can take minutes before it begins to send a file.
-const ANSWER_WITHIN: Duration = Duration::from_secs(300);
+const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 /// Between two parts of a file.
 const SILENCE: Duration = Duration::from_secs(60);
 const MOST_REDIRECTS: usize = 5;
@@ -27,11 +26,13 @@ pub struct Request<'a> {
     pub token: Option<&'a str>,
     /// Sent instead of only asking.
     pub json: Option<String>,
+    /// So long the server may think before it begins to answer.
+    pub answer_within: Duration,
 }
 
 impl<'a> Request<'a> {
     pub fn get(url: &'a str) -> Self {
-        Self { url, token: None, json: None }
+        Self { url, token: None, json: None, answer_within: ANSWER_WITHIN }
     }
 }
 
@@ -109,7 +110,7 @@ where
         tokio::spawn(connection);
         sender.send_request(send).await
     };
-    match tokio::time::timeout(ANSWER_WITHIN, asking).await {
+    match tokio::time::timeout(request.answer_within, asking).await {
         Ok(Ok(answer)) => Ok(answer),
         Ok(Err(e)) => Err(Fault::broken(host, format!("no answer: {}", with_cause(&e)))),
         Err(_) => Err(Fault::broken(host, "no answer")),
