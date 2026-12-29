@@ -27,4 +27,7 @@ export function useBook(): Picture {
   return useStore(live.picture)
 }
 
+/** Every alert that has not ended; nothing before the server has said it. */
+export const useOpenAlerts = () => useStore(live.alerts)
+
 export const useLink = (): Link => useStore(live.link)

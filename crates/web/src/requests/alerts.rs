@@ -32,6 +32,7 @@ pub struct AlertLine {
     pub number: i64,
     /// The code of a client, or of a broker account whose clients count as one.
     pub who: String,
+    pub is_account: bool,
     pub name: Option<String>,
     pub kind: &'static str,
     pub severity: &'static str,
@@ -68,9 +69,12 @@ impl AlertLine {
             Some(seen) => (Some(seen.at), Some(seen.by), Some(seen.comment).filter(|c| !c.is_empty())),
             None => (None, None, None),
         };
+        let client = names.clients.get(&*alert.subject.who);
+        let account = names.accounts.get(&*alert.subject.who).filter(|_| client.is_none());
         Self {
             number: alert.number,
-            name: names.clients.get(&*alert.subject.who).cloned(),
+            is_account: account.is_some(),
+            name: client.or(account).cloned(),
             who: alert.subject.who.to_string(),
             kind: kind(alert.subject.reason),
             severity: alert.severity.code(),
@@ -93,6 +97,7 @@ impl AlertLine {
 #[derive(Default)]
 pub struct Names {
     pub clients: HashMap<String, String>,
+    pub accounts: HashMap<String, String>,
     pub underlyings: HashMap<i64, String>,
     pub contracts: HashMap<i64, ContractName>,
 }
@@ -111,6 +116,7 @@ impl Names {
         }
         Ok(Self {
             clients: reference::client_names(db, &codes).await?.into_iter().collect(),
+            accounts: reference::broker_account_names(db).await?.into_iter().collect(),
             underlyings: reference::underlying_names(db, &underlyings.into_iter().collect::<Vec<_>>()).await?,
             contracts: reference::contract_names(db, &contracts.into_iter().collect::<Vec<_>>()).await?,
         })

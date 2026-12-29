@@ -192,6 +192,18 @@ alerts=$(compose exec -T web app alerts)
 grep -Eq "C1 +breach +NSE F&O NIFTY 29 Dec 2026 future: 35 bought, limit 30" <<<"$alerts" ||
     { echo "no alert of C1 in: $alerts"; exit 1; }
 
+step "a limit that is set on the pages has its alert at once, and the change is written down"
+pages=http://127.0.0.1:18080/api
+line='{"client": "C1", "open_interest": "10", "warn_percent": "80"}'
+ask -X PUT --json "{\"was\": null, \"now\": $line}" "$pages/limits" | grep -qx '{}'
+found=""
+for _ in $(seq 20); do
+    if ask "$pages/alerts" | grep -q '"kind":"Open interest in one underlying","severity":"breach"'; then found=yes; break; fi
+    sleep 0.1
+done
+[ -n "$found" ] || { echo "no alert of the new limit in: $(ask "$pages/alerts")"; exit 1; }
+ask "$pages/audit?action=limits." | grep -q '"action":"limits.set","action_name":"Limits set","subject":"C1"'
+
 step "a stock that the desk bans is watched"
 printf 'symbol\nNIFTY\n' > "$work/shares/day-files/own-bans.csv"
 refuses "Stocks banned by the desk .*loaded" compose exec -T intake app load-day 2026-12-24

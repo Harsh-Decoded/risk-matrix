@@ -190,6 +190,7 @@ export const dayAlerts = {
     {
       "number": 9,
       "who": "C001",
+      "is_account": false,
       "name": "A client",
       "kind": "Loss of the day",
       "severity": "breach",

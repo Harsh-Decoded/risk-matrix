@@ -1,0 +1,29 @@
+DECISION 0062: Alerts and risk control on the pages
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. Administrators and risk managers set limits and ad hoc funds and acknowledge alerts. Operations sees both, and a trader
+   sees the alerts of the own clients.
+2. A limit that is set on the page counts until it is changed again. A limits.csv with other content than the last one takes
+   the place of all of them, as before.
+3. Ad hoc funds that are set on the page count for one day and in place of the amount in the list.
+4. Whoever saves sends along what the page showed. When that is not true any more, nothing is saved, the person sees what is
+   there now, and can save once more.
+5. The page Alerts begins with what nobody has acknowledged, also when it has ended. An acknowledgement cannot be taken back,
+   and one comment can be for many alerts.
+6. An alert about a broker account is for those who see all clients.
+
+OPTIONS CONSIDERED:
+Limits only by list or only on the page; a mark on each limit that says where it comes from, so that a list leaves those of
+the page alone; the last one to save wins; taking an acknowledgement back; alerts of an account for every trader with a client
+in it.
+
+WHY:
+The desk has its limits in a list today and changes single ones during the day. Both ways are needed until the list is not.
+A mark for the origin would need a rule for a client that stands in both places, which nobody can see in the list.
+The audit record says who saw what. An acknowledgement that disappears again would make it hard to read.
+
+REVISIT WHEN:
+The office no longer keeps the list, or traders shall see that their client's account is in the ban period.

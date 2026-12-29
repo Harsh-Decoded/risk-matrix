@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtClock, fmtDate, fmtTime, istToday } from './format'
+import { fmtClock, fmtDate, fmtTime, istDate, istTime, istToday } from './format'
 
 describe('times in India', () => {
   it('formats instants in IST whatever the browser zone', () => {
@@ -8,6 +8,8 @@ describe('times in India', () => {
     expect(fmtClock('2026-10-19T09:02:07Z')).toBe('14:32:07 IST')
     // crossing midnight: 20:00 UTC on the 19th is 01:30 IST on the 20th
     expect(fmtTime(Date.UTC(2026, 9, 19, 20, 0, 0))).toBe('20-Oct-2026 01:30:00 IST')
+    expect(istDate('2030-01-08T19:00:00Z')).toBe('2030-01-09')
+    expect(istTime('2030-01-08T19:00:05Z')).toBe('00:30:05')
     expect(istToday(new Date(Date.UTC(2026, 9, 19, 20, 0, 0)))).toBe('2026-10-20')
   })
 

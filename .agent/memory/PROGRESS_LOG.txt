@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.5
+DONE: The pages Alerts and Risk control with limits, their use and ad hoc funds, and the requests behind them. A change names
+  what the person saw, and the second of two people is told what is there now. Tried in a browser with the keyboard, also
+  with two people at the same line. scripts/smoke.sh sets a limit through the pages and waits for its alert.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-6.6, the pages for trades and order systems.
+BLOCKERS / WAITING ON: P-5.4 and P-5.5 for the parts index limits and own rules (P-6.8).
+DECISIONS MADE: 0062.
+NOTES: useChange in ui/src/lib/server/change.ts is the one way to change something and read it again. The names of the kinds of
+  alerts stand in crates/web/src/requests/alerts.rs.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.4
 DONE: Core tells web every second what changed in positions, margins and limits (rpc live/v1), web passes it on over one
   connection for each page, and the page keeps the figures. Pages: client portfolio, all positions, window of one client;

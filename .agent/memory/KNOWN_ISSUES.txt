@@ -52,5 +52,8 @@ K-60 | HTTPS uses the library ring, which has no key exchange that is safe again
       will be dropped one day. The other library, aws-lc-rs, has parts under a licence that is not on our list | none today;
       traffic inside the office could be read by somebody who records it now and has such a computer later | none needed |
       owner decides on the licence
+K-62 | A trader does not see an alert about a broker account whose clients count as one, because it tells about clients of others |
+      the trader may add to a position that the account is not allowed to add to | the desk sees the alert and calls | owner
+      decides whether the trader sees it without the figures
 K-61 | Nothing warns before the certificate of the pages ends | browsers then refuse the pages until a new one is made |
       `openssl x509 -enddate -noout -in infra/https/certificate.pem` | agent, with the health of phase 7

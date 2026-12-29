@@ -117,6 +117,7 @@ export type DayAlert = {
   number: number
   /** the code of a client, or of a broker account whose clients count as one */
   who: string
+  is_account: boolean
   name: string | null
   /** what was checked, as a heading */
   kind: string
