@@ -55,6 +55,9 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - One pull request a week with newer versions of libraries, images and actions.
 - A licence file (all rights reserved), editor settings, and a check of format and lints before each commit.
 - How to stop, go back to the version before and restore the database, in `docs/runbooks/server.md`.
+- A day is closed when its closing prices are there: what everybody held, the price it ended at and the result of the day,
+  of its trades and of the month are stored for each segment. A corrected file or a late trade closes it again.
+- `day-results` prints the results of a closed day, and with `--client` what a client held at its end.
 
 ### Changed
 - The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in

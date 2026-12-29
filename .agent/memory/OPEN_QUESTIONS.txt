@@ -1,5 +1,5 @@
 OPEN QUESTIONS
-Updated: 2026-12-28
+Updated: 2026-12-29
 Q-ID | ASKED | QUESTION | OPTIONS (recommended first) | STATUS | ANSWER | ANSWERED | DECISION
 
 OPEN
@@ -15,6 +15,8 @@ Q-40 | 2026-12-28 | The margin files of one real trading day, and the clearing c
        clients of that day | - | open, blocks P-4.7 | - | - | -
 
 ANSWERED
+Q-70 | 2026-12-29 | May the sign-in to NSE's member site use the library aes (licence MIT or Apache-2.0)? NSE wants the
+       password encrypted that way | yes; no, place those four files by hand | answered | yes | 2026-12-29 | 0070
 Q-31 | 2026-12-28 | May one trade ID belong to two clients when they use it in different segments? Rule R13 of the brief of
        phase 1 refused it | yes; no, as R13 says | taken as recommended, the owner can still change it | yes, and still
        refused within one segment | 2026-12-28 | 0031

@@ -78,7 +78,7 @@ fn position(view: &PositionView<'_>) -> Position {
     }
 }
 
-fn full_name(identity: &Identity) -> String {
+pub fn full_name(identity: &Identity) -> String {
     let expiry = identity.expiry().map_or_else(String::new, |day| format!(" {}", in_words(day)));
     format!("{}{expiry} {}", identity.symbol(), contract_in_words(identity))
 }

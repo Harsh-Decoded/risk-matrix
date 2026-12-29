@@ -1,6 +1,6 @@
 //! Holidays, the state of each trading day, and the number that tells the programs there is something newer.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use jiff::civil::Date;
 use kernel::Segment;
@@ -87,6 +87,16 @@ pub async fn finish_day(db: &mut PgConnection, date: Date, states: &[(Segment, D
     }
     sqlx::query("UPDATE reference.data_version SET version = version + 1, updated_at = now()").execute(db).await?;
     Ok(())
+}
+
+/// The state of every segment that a load has judged for `date`.
+pub async fn states_of(db: &mut PgConnection, date: Date) -> Result<HashMap<Segment, DayState>, sqlx::Error> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT segment::text, state::text FROM reference.trading_day WHERE date = $1::date")
+            .bind(date.to_string())
+            .fetch_all(db)
+            .await?;
+    rows.iter().map(|(segment, state)| Ok((codes::segment(segment)?, DayState::from_code(state)?))).collect()
 }
 
 /// Whether the contracts of `date` are loaded.

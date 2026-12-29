@@ -7,7 +7,7 @@ use kernel::{Exchange, Segment};
 use rust_decimal::Decimal;
 use sqlx::PgConnection;
 
-use super::codes::Code;
+use super::codes::{self, Code};
 use super::days::set_state;
 use super::{StoreError, to_date, unexpected};
 use crate::domain::changes::{Changes, Known, compare};
@@ -54,6 +54,28 @@ impl ContractRow {
             _ => Err(unexpected("a contract", &self.kind)),
         }
     }
+}
+
+/// What the contracts with these ids are, whether they still trade or not.
+pub async fn identities(
+    db: &mut PgConnection,
+    contracts: &[i64],
+) -> Result<HashMap<i64, (Segment, Identity)>, sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        segment: String,
+        #[sqlx(flatten)]
+        contract: ContractRow,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT segment::text, id, kind::text, underlying_id, symbol, series, expiry::text, strike, side::text
+         FROM reference.contract WHERE id = ANY($1)",
+    )
+    .bind(contracts)
+    .fetch_all(db)
+    .await?;
+    let identity = |mut r: Row| Ok((r.contract.id, (codes::segment(&r.segment)?, r.contract.identity()?)));
+    rows.into_iter().map(identity).collect()
 }
 
 /// The symbols of all indices that have futures or options.

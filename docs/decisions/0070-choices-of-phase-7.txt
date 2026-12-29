@@ -1,0 +1,33 @@
+DECISION 0070: The choices of phase 7, the day cycle
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. A closed day is worked out by intake from stored rows: opening positions, trades and the closing prices of that day. Core
+   does not save positions.
+2. The end price of a day is the start price of the next one. Until the closing prices of a segment are loaded, its day is
+   not closed. There is no closing at last prices.
+3. Every segment is closed by itself, and again when something of the day changes afterwards.
+4. Days are loaded whenever their files change, without fixed hours: today, and from the first close on the next trading day.
+5. Settlement and the comparison with the broker's opening file are worked out when they are asked for. They have no tables.
+6. The broker's file always opens the day. Our own positions open it only when a person says so.
+7. Rows with a possible legal duty are not deleted until Q-2 is answered.
+8. The backup runs in a container of its own, with a login that can copy the database and write its own entries, nothing
+   else.
+
+OPTIONS CONSIDERED:
+Core saving positions at the close and EOD correcting them; closing at last prices after a deadline; a planner with fixed
+hours for BOD and EOD; tables for settlement and differences; a backup by a job on the server instead of a container.
+
+WHY:
+What is stored is enough to work out a closed day at any time, so a second writer would only add states in which the two
+disagree. A day at last prices has a result that does not add up with the next day, and it looks final. Fixed hours need
+rules for every way of missing them; following the files needs none. Tables that can be worked out from other tables get old.
+
+CONSEQUENCES:
+Results of a day appear in the evening when the exchanges publish the closing prices, and not at the close; until then the
+live pages show the day. A price file that never comes leaves a day open, and somebody must place the file.
+
+REVISIT WHEN:
+The desk needs results at the last price right after the close, or one intake is not enough.
