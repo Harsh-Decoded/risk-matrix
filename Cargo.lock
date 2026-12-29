@@ -3318,6 +3318,7 @@ dependencies = [
  "anyhow",
  "axum",
  "day-cycle",
+ "flate2",
  "jiff",
  "kernel",
  "limits",

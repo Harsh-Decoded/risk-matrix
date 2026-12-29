@@ -1,8 +1,11 @@
+use std::io::Read;
+
 use access::{Person, Role};
+use flate2::read::DeflateDecoder;
 use rpc::live::{Account, Accounts, Alert, Client, Contract, Mark, Position, State, Underlying};
 use serde_json::{Value, json};
 
-use super::page::{Page, Wants};
+use super::page::{Page, Told, Wants};
 use super::*;
 
 fn person(role: Role, clients: &[&str]) -> Arc<Person> {
@@ -56,7 +59,11 @@ fn heard(live: &Live, page: &mut Page, change: impl FnOnce()) -> Vec<Value> {
     change();
     let mut out = Vec::new();
     while let Ok(news) = news.try_recv() {
-        out.extend(page.read(&news, live).map(|text| serde_json::from_str::<Value>(&text).unwrap()));
+        out.extend(match page.read(&news, live) {
+            Told::Nothing => None,
+            Told::Everything => Some(serde_json::to_value(&*news.message).unwrap()),
+            Told::Part(message) => Some(serde_json::to_value(message).unwrap()),
+        });
     }
     out
 }
@@ -152,4 +159,18 @@ fn e2_a_core_that_is_gone_is_told_once_and_the_last_figures_stay() {
     assert_eq!((&told[0], &told[2]["day"]), (&why, &json!("2026-12-29")));
     let told = heard(&live, &mut page, || live.take(first()));
     assert_eq!(told[0], json!({ "type": "problem", "message": null }));
+}
+
+#[test]
+fn x4_a_long_message_goes_packed_and_a_short_one_as_it_is() {
+    let ws::Message::Text(short) = Message::Alive.written() else { panic!("it is short") };
+    assert_eq!(short.as_str(), r#"{"type":"alive"}"#);
+
+    let positions = (1..=2_000).map(|contract| position(contract, 50)).collect();
+    let long = Message::Book(Update { clients: vec![client("C1", positions)], ..Update::default() }.into());
+    let ws::Message::Binary(packed) = long.written() else { panic!("it is long") };
+    let mut text = String::new();
+    DeflateDecoder::new(&packed[..]).read_to_string(&mut text).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), serde_json::to_value(&long).unwrap());
+    assert!(packed.len() * 4 < text.len(), "{} of {} bytes", packed.len(), text.len());
 }

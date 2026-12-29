@@ -6,13 +6,17 @@ pub mod socket;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::io::Write;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use axum::extract::ws::Utf8Bytes;
+use axum::extract::ws;
+use flate2::Compression;
+use flate2::write::DeflateEncoder;
 use rpc::live::{Alerts, Bans, IndexOptions, Update};
 use serde::Serialize;
-use tokio::sync::broadcast;
+use tokio::sync::{OnceCell, broadcast};
+use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
 
 use self::book::Book;
@@ -23,6 +27,8 @@ const SILENT: Duration = Duration::from_secs(20);
 const AGAIN_AFTER: Duration = Duration::from_secs(1);
 /// A page that is further behind gets everything again.
 const MAY_BE_BEHIND: usize = 16;
+/// In bytes. Packing a shorter message saves nothing that anybody would notice.
+const PACKED_FROM: usize = 16 * 1024;
 
 /// What a browser is told. The screens know the names in it.
 #[derive(Debug, Serialize)]
@@ -41,20 +47,34 @@ pub enum Message {
 }
 
 impl Message {
-    fn text(&self) -> Utf8Bytes {
-        serde_json::to_string(self).expect("figures and words can always be written").into()
+    /// As it goes to a page: a text, or a packed one when it is long. All positions of a large broker are nine megabytes, and
+    /// twenty pages that get them every second would fill the network of an office.
+    fn written(&self) -> ws::Message {
+        let text = serde_json::to_string(self).expect("figures and words can always be written");
+        if text.len() < PACKED_FROM {
+            return ws::Message::Text(text.into());
+        }
+        // on the news of 50,000 positions a level less leaves a third more to send, and higher ones take longer for little
+        let mut packed = DeflateEncoder::new(Vec::with_capacity(text.len() / 3), Compression::new(3));
+        packed.write_all(text.as_bytes()).expect("memory takes everything");
+        ws::Message::Binary(packed.finish().expect("memory takes everything").into())
     }
+}
+
+/// Away from the threads that serve everybody else, because a long message takes a tenth of a second.
+async fn write(message: Arc<Message>) -> ws::Message {
+    spawn_blocking(move || message.written()).await.expect("writing a message does not fail")
 }
 
 /// A message to every page, written only once.
 struct News {
-    message: Message,
-    text: OnceLock<Utf8Bytes>,
+    message: Arc<Message>,
+    written: OnceCell<ws::Message>,
 }
 
 impl News {
-    fn text(&self) -> Utf8Bytes {
-        self.text.get_or_init(|| self.message.text()).clone()
+    async fn written(&self) -> ws::Message {
+        self.written.get_or_init(|| write(self.message.clone())).await.clone()
     }
 }
 
@@ -94,7 +114,7 @@ impl Live {
 
     fn tell(&self, message: Message) {
         // nobody listens while no page is open
-        let _ = self.news.send(Arc::new(News { message, text: OnceLock::new() }));
+        let _ = self.news.send(Arc::new(News { message: Arc::new(message), written: OnceCell::new() }));
     }
 
     pub(crate) fn take(&self, mut update: Update) {

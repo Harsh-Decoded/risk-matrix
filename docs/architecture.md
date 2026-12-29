@@ -314,8 +314,10 @@ flowchart LR
 
 - **Core tells only what changed**, over `crates/rpc/proto/live/v1/live.proto`. `crates/app/src/live_figures` keeps what each
   reader was told, so a client whose figures stand still costs nothing.
-- **Web holds the figures once** and sends the same text to everybody who may see all clients. The page of a trader gets the
+- **Web holds the figures once** and sends the same message to everybody who may see all clients. The page of a trader gets the
   own clients only: the others never reach that browser.
+- **Long messages go packed** (deflate), so twenty pages do not fill the network of an office. The page unpacks them in the
+  order in which they came.
 - **A page asks for positions only while it shows them.** Alerts and the state of the connection come always.
 - **Trades come from the database, not from core.** The page asks every two seconds and names the last change that it knows,
   so the answer has only what is new. A new day or another list of clients begins the list again.
@@ -327,7 +329,7 @@ flowchart LR
   in the same way as the examples of the answers.
 
 With 10,000 positions that all change every second, no step in the page takes 50 milliseconds. With 50,000 a second's news
-takes 300 to 600 (measured with `made_up_figures` in Chromium).
+takes 300 to 600, and twenty such pages need 0.4 Gbit/s together (measured with `made_up_figures` in Chromium).
 
 ## Rules the build enforces
 
