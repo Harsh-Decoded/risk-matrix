@@ -14,6 +14,10 @@ readonly PERCENT_LEFT_BY_A_TEST=5
 # Intake deletes kept files of earlier days than this, and no others.
 readonly DAYS_OF_KEPT_FILES=90
 
+# What the database answers when the newest series ends with changes that it does not have any more, or never had: the folder
+# is another one or an older state of it, or the database is.
+readonly CANNOT_GO_ON="has already been removed|is not present in the server|is not in this server's history|is ahead of the WAL flush position"
+
 export PGHOST=/var/run/postgresql PGUSER=app_backup PGDATABASE=app PGCONNECT_TIMEOUT=5
 PGPASSWORD=$(cat /run/secrets/db_backup_password)
 export PGPASSWORD
@@ -58,15 +62,18 @@ seconds_since() { echo $(($(date +%s) - $(date -d "$1" +%s))); }
 
 # Keeps the changes coming. The database holds back what has not been copied, up to the limit in compose.yaml.
 follow() {
-    local state now
+    local state now this its
     [ -z "$receiver" ] || ! kill -0 "$receiver" 2>/dev/null || return 0
+    now=$(series | tail -1) || return 1
     if [ -n "$receiver" ]; then
-        log WARN backup.interrupted "the changes were not copied for a moment: $(tail -1 /tmp/receiver)"
+        log WARN backup.interrupted "the changes were not copied for a moment: $(grep -v ': disconnected$' /tmp/receiver | tail -1)"
         receiver=""
+        ! grep -Eq "$CANNOT_GO_ON" /tmp/receiver || now=""
     fi
     state=$(ask -c "SELECT wal_status FROM pg_catalog.pg_replication_slots WHERE slot_name = '$SLOT'" 2>/dev/null) || return 1
-    now=$(series | tail -1)
-    if [ -n "$state" ] && { [ "$state" = lost ] || [ -z "$now" ]; }; then
+    this=$(ask -c "SELECT system_identifier FROM pg_catalog.pg_control_system()" 2>/dev/null) || return 1
+    its=$(database_of "$now")
+    if [ -n "$state" ] && { [ "$state" = lost ] || [ -z "$now" ] || [ "${its:-$this}" != "$this" ]; }; then
         log WARN backup.gap "changes are missing, so a new series begins with a full copy"
         quietly pg_receivewal --drop-slot --slot=$SLOT || return 1
         state=""
@@ -155,7 +162,7 @@ copy_files() {
         bring /files /backups/files "$file" || [ ! -e "/files/$file" ] || problem=1
     done < <(LC_ALL=C comm -23 /tmp/here /tmp/copied)
     if [ $lost -gt 0 ]; then
-        echo "$lost kept files are gone here and stand in the copies only, such as $example"
+        echo "$lost kept files are gone on this server and stand in the copies only, such as $example"
         problem=1
     fi
     return $problem

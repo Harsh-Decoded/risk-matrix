@@ -154,6 +154,31 @@ start backup
 expect 5 "$(runs backup)"
 [ "$(in_backups 'ls -d 20* | wc -l')" -eq 2 ] || { echo "no second series"; exit 1; }
 
+step "changes that cannot be added to those in the folder begin a new series too"
+# the backup goes to another folder for a while and comes back
+compose stop backup >/dev/null 2>&1
+in_backups 'mkdir away; mv 20* away'
+start backup
+expect 6 "$(runs backup)"
+sql "SELECT pg_switch_wal()" >/dev/null
+sql "CREATE TABLE public.x (n int); SELECT pg_switch_wal()" >/dev/null
+sql "DROP TABLE public.x; SELECT pg_switch_wal()" >/dev/null
+sql "CHECKPOINT"
+compose stop backup >/dev/null 2>&1
+in_backups 'rm -r 20*; mv away/* .; rmdir away'
+sql "CHECKPOINT"
+start backup
+expect 7 "$(runs backup)"
+expect t "$FOLLOWS"
+[ "$(in_backups 'ls -d 20* | wc -l')" -eq 3 ] || { echo "no third series"; exit 1; }
+# the same with the copies of another database, and a slot in this one
+compose stop backup >/dev/null 2>&1
+in_backups 'cd $(ls -d 20* | tail -1); sed -i "s/\(System-Identifier\": \)[0-9]*/\15/" 20*/backup_manifest'
+start backup
+expect 8 "$(runs backup)"
+[ "$(in_backups 'ls -d 20* | wc -l')" -eq 4 ] || { echo "the copies of two databases are in one series"; exit 1; }
+in_backups 'rm -r $(ls -d 20* | tail -2 | head -1)'
+
 step "the database comes back as it was at a moment"
 sql "CREATE TABLE public.before_it (n int)"
 sleep 1
@@ -187,7 +212,7 @@ start backup
 expect 1 "$(runs backup)"
 kept_files='cat files/margin/*/1234.gz $(find . -name SCRIP.zip) | grep -c -e losses -e contracts'
 [ "$(in_backups "$kept_files")" -eq 2 ] || { echo "the only copies of the kept files were deleted"; exit 1; }
-expect "f|t" "$(newest backup "1 kept files are gone here")"
+expect "f|t" "$(newest backup "1 kept files are gone on this server")"
 [ "$(in_backups "$kept_files")" -eq 2 ] || { echo "the only copies of the kept files were deleted"; exit 1; }
 expect 1 "SELECT count(*) FROM day_cycle.run WHERE summary LIKE '%copies of another database%'"
 compose stop >/dev/null 2>&1
