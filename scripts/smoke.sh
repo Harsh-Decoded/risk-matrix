@@ -209,7 +209,7 @@ name,figure,condition,severity,clients,broker_accounts,underlyings,message
 Too many futures,position_quantity,>= 65,breach,C2 C9,,NIFTY,Call the client
 E
 refuses "Rules of the desk .*loaded 1 of 1 lines" compose exec -T intake app load-day 2026-12-24
-expect web core "warning +Rules +they name 1 things that nobody knows, first C9"
+expect web core "warning +Rules +they name 2 things that nobody knows, first client C2"
 expect web core "warning +Trades between clients +0 today; 2 trades have no number of the exchange"
 expect web core "ok +Alerts +4 breaches and 3 warnings are open"
 alerts=$(compose exec -T web app alerts)

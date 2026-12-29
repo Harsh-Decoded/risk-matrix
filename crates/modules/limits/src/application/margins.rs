@@ -49,7 +49,8 @@ impl MarginsInUse {
         self.margins.as_ref()?;
         match self.peaks(client).iter().find(|(of, _)| *of == PeakOf::Everything) {
             Some((_, peak)) => Some(MarginInUse { total: peak.margin, is_complete: self.are_sure && peak.is_complete }),
-            None => (!has_positions).then(MarginInUse::none),
+            // a peak is kept from the first margin above zero
+            None => self.of_client(client, has_positions).filter(|margin| margin.total.is_zero()),
         }
     }
 
@@ -122,6 +123,15 @@ mod tests {
         assert_eq!(known(margins(&[], vec![]), DAY, 0), None, "it has positions and is not in the margins yet");
         let now = MarginsInUse::new(of(vec![]), DAY, ist::at(DAY, 10, 0));
         assert_eq!(now.of_client("C2", false).map(|m| (m.total, m.is_complete)), Some((Decimal::ZERO, true)));
+    }
+
+    #[test]
+    fn e3_a_client_who_never_needed_a_margin_has_a_peak_of_zero() {
+        let nothing = Arc::new(ClientMargin { has_all_positions: true, ..ClientMargin::default() });
+        let now = MarginsInUse::new(margins(&[("C1", &nothing)], vec![]), DAY, ist::at(DAY, 10, 0));
+        let peak = |client| now.peak_of(client, true).map(|m| (m.total, m.is_complete));
+        assert_eq!(peak("C1"), Some((Decimal::ZERO, true)));
+        assert_eq!(peak("C2"), None, "it is not in the margins yet");
     }
 
     #[test]

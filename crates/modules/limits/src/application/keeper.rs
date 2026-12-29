@@ -242,9 +242,8 @@ impl Keeper {
         }
         if let Some(everybody) = round.everybody {
             // whose code is gone holds nothing any more
-            let gone = self.tracker.who_has(Area::Client).filter(|who| !everybody.contains(*who)).cloned();
-            for who in gone.collect::<Vec<_>>() {
-                self.tracker.see(Area::Client, &who, Checked::default(), now);
+            for who in self.tracker.knows(Area::Client).difference(&everybody) {
+                self.tracker.see(Area::Client, who, Checked::default(), now);
             }
         }
         let mut checks = Vec::new();

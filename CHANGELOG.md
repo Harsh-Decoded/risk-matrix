@@ -62,3 +62,5 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - Lines of libraries have the event `library.message`. No log shows a statement of the database's owner, whatever its level.
 - What the exchange lines repeat before 09:00 no longer counts as traded today.
 - The product's name stands in `brand/` only. Settings start with `APP_`, and the program is called `app`.
+- A line of a list that people write is refused when it has more fields than the first line has names. Before, `1,50,000`
+  without quotation marks was read as 1.

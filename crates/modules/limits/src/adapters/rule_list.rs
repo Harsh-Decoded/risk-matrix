@@ -10,7 +10,7 @@ use crate::domain::rule::line::RuleLine;
 
 /// It counts as one line: nobody would notice that a rule is not there.
 pub fn read(bytes: &[u8]) -> Result<Lines<Vec<RuleLine>>, FileProblem> {
-    let t = Table::named(bytes)?;
+    let t = Table::by_hand(bytes)?;
     let mut columns = Vec::new();
     for name in RuleLine::FIELDS {
         columns.push((name, t.column(name)?));
@@ -44,6 +44,7 @@ mod tests {
         for (lines, reason) in [
             ("Loss,mtm,< 0,,,,,\nLOSS,mtm,< 1,,,,,\n", "line 3: an earlier line has the same name"),
             ("Loss,mtm,0,,,,,\n", "line 2: condition: write it like"),
+            ("Loss,mtm,< 0,,,,,Call, then wait\n", "line 2: it has more fields than"),
         ] {
             let problem = read(lines).unwrap_err().to_string();
             assert!(problem.contains(reason), "{problem}");

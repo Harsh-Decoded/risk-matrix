@@ -7,7 +7,7 @@ use positions::{Figures, Kind, Live, Money, PositionView, Sensitivity, TotalOf, 
 use rust_decimal::Decimal;
 
 use crate::application::margins::MarginsInUse;
-use crate::domain::alert::About;
+use crate::domain::alert::{About, Reason};
 use crate::domain::client::{Checked, ClientFigures, MarginInUse, OfUnderlying};
 use crate::domain::open_interest::MarketWide;
 use crate::domain::rule::InUse;
@@ -26,6 +26,13 @@ pub struct Known<'a> {
 
 impl Known<'_> {
     pub fn check(&self, rules: &[&InUse], out: &mut Checked) {
+        if self.figures.misses_positions {
+            // what is missing can be all that a rule goes by, and then it has no figure to look at. The exchange's own
+            // count is whole
+            let is_theirs = |in_use: &InUse| in_use.rule.line.figure.needs_delta_open_interest();
+            let in_doubt = rules.iter().filter(|in_use| self.positions.is_empty() || !is_theirs(in_use));
+            out.unsure.extend(in_doubt.map(|in_use| Reason::Rule(in_use.rule.id)));
+        }
         if self.positions.is_empty() {
             return;
         }
@@ -59,11 +66,6 @@ impl Known<'_> {
             About::Underlying(id) => in_use.looks_at(id),
             _ => true,
         });
-        // the exchange's own count does not go by our positions
-        let is_theirs = matches!(figure.measure, Measure::DeltaOpenInterest | Measure::DeltaOpenInterestPercent);
-        if self.figures.misses_positions && !is_theirs {
-            values.iter_mut().for_each(|value| value.is_certain = false);
-        }
         values
     }
 
@@ -109,6 +111,8 @@ impl Known<'_> {
         match measure {
             Measure::MtmPercent => self.share_of_funds(about, sum.amount, sum.is_certain),
             Measure::LossPercent => self.share_of_funds(about, (-sum.amount).max(Decimal::ZERO), sum.is_certain),
+            // options without a delta can be what covers the others, so the rest of them says nothing
+            Measure::Delta => Value { about, amount: sum.is_certain.then_some(sum.amount), is_certain: sum.is_certain },
             _ => Value { about, amount: Some(sum.amount), is_certain: sum.is_certain },
         }
     }
@@ -277,11 +281,14 @@ mod tests {
         live: Live,
         basis: Basis,
         margins: MarginsInUse,
-        misses_positions: bool,
     }
 
     impl Desk {
         fn new() -> Self {
+            Self::with_greeks(true)
+        }
+
+        fn with_greeks(has_greeks: bool) -> Self {
             let expiry = date(2027, 1, 28);
             let future = Identity::Future { symbol: "ALPHA".into(), expiry };
             let call = Identity::Option { symbol: "ALPHA".into(), expiry, strike: dec!(100), side: Side::Call };
@@ -328,7 +335,7 @@ mod tests {
             let quote = |last| Quote { last: Some(last), traded_today: true, ..Quote::default() };
             let quotes = [
                 (FUTURE, quote(dec!(80))),
-                (CALL, Quote { greeks: Some(greeks), ..quote(dec!(12)) }),
+                (CALL, Quote { greeks: has_greeks.then_some(greeks), ..quote(dec!(12)) }),
                 (SHARE, quote(dec!(210))),
             ];
             live.revalue(&Market::made_up(Arc::clone(&snapshot), quotes));
@@ -345,14 +352,13 @@ mod tests {
                 ..Basis::empty(&snapshot, DAY)
             };
             let margins = MarginsInUse::new(Some(margins(snapshot)), DAY, ist::at(DAY, 10, 0));
-            Self { live, basis, margins, misses_positions: false }
+            Self { live, basis, margins }
         }
 
         /// By the place that an alert names.
         fn values(&self, figure: &str, underlyings: &'static str) -> Vec<(String, Option<Decimal>, bool)> {
             let client = Arc::from("C1");
-            let incomplete = self.misses_positions.then(|| Arc::clone(&client)).into_iter().collect();
-            let now = Seen { margins: self.margins.clone(), incomplete, ..Seen::default() };
+            let now = Seen { margins: self.margins.clone(), ..Seen::default() };
             let positions = held_or_traded(&self.live, &client);
             let figures = figures(&self.live, &self.basis, &client, &positions, &now);
             let known = Known {
@@ -499,9 +505,47 @@ mod tests {
         let mut desk = Desk::new();
         desk.basis.market_wide = MarketWide::default();
         assert_eq!(desk.values("underlying_open_interest_percent", ""), unknown(""));
+    }
 
-        let desk = Desk { misses_positions: true, ..Desk::new() };
-        assert!(!desk.values("mtm", "")[0].2 && !desk.values("position_quantity", "")[0].2);
-        assert!(desk.values("underlying_delta_open_interest", "")[0].2, "the exchange counts by itself");
+    #[test]
+    fn e3_a_delta_is_not_known_while_an_option_that_can_cover_the_rest_has_none() {
+        let desk = Desk::with_greeks(false);
+        let known = |figure| desk.values(figure, "").into_iter().map(|v| v.1).collect::<Vec<_>>();
+        assert_eq!(known("underlying_delta"), [None, Some(dec!(10))]);
+        assert_eq!(known("position_delta"), [Some(dec!(100)), None, Some(dec!(10))]);
+        assert!(known("underlying_mtm").iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn e3_while_a_position_is_missing_no_rule_that_goes_by_positions_ends_its_alert() {
+        let desk = Desk::new();
+        let client = Arc::from("C1");
+        let all = held_or_traded(&desk.live, &client);
+        let unsure = |positions: &[PositionView<'_>], misses_positions| {
+            let incomplete = [Arc::clone(&client)].into_iter().filter(|_| misses_positions).collect();
+            let now = Seen { margins: desk.margins.clone(), incomplete, ..Seen::default() };
+            let known = Known {
+                live: &desk.live,
+                figures: &figures(&desk.live, &desk.basis, &client, positions, &now),
+                positions,
+                margins: &desk.margins,
+                market_wide: &desk.basis.market_wide,
+            };
+            let rule = |(id, figure): (i64, &'static str)| {
+                let fields = [("name", figure), ("figure", figure), ("condition", "< -99999")];
+                let field = |name: &str| fields.iter().find(|(f, _)| *f == name).map(|(_, text)| *text);
+                Rule { id, line: RuleLine::read(field).unwrap() }
+            };
+            let rules = [(1, "mtm"), (2, "position_quantity"), (3, "underlying_delta_open_interest")].map(rule);
+            let rules = Rules::new(rules.into(), desk.live.snapshot());
+            let mut out = Checked::default();
+            known.check(&rules.of_client("C1", None), &mut out);
+            assert_eq!(out.findings, []);
+            out.unsure
+        };
+        assert_eq!(unsure(&all, false), []);
+        assert_eq!(unsure(&all, true), [1, 2].map(Reason::Rule), "the exchange counts by itself");
+        assert_eq!(unsure(&[], true), [1, 2, 3].map(Reason::Rule));
+        assert_eq!(unsure(&[], false), []);
     }
 }

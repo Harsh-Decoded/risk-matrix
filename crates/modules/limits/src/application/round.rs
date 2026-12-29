@@ -39,7 +39,7 @@ pub struct Basis {
 impl Basis {
     /// How the lists stand, for the status page.
     pub fn checks(&self) -> Vec<Check> {
-        let mut out = vec![summary::of_limits(&self.limits, &self.snapshot)];
+        let mut out = vec![summary::of_limits(&self.limits, &self.rules, &self.snapshot)];
         out.extend((!self.rules.is_empty()).then(|| summary::of_rules(&self.rules)));
         let need_funds = self.limits.need_funds() || self.rules.need(Figure::needs_funds);
         out.extend(need_funds.then(|| summary::of_funds(&self.funds, self.day)));
@@ -109,8 +109,12 @@ pub fn check_changed(
             || now.margins.differ_for(client, &before.margins)
             || now.incomplete.contains(client) != before.incomplete.contains(client)
     };
-    let mut clients = Vec::new();
-    for (client, account) in live.changed_since(0).filter(|(client, _)| is_new(client)) {
+    let (mut clients, mut are_all) = (Vec::new(), true);
+    for (client, account) in live.changed_since(0) {
+        if !is_new(client) {
+            are_all = false;
+            continue;
+        }
         let account = account.map(|a| &**a);
         let (limits, rules) = (basis.limits.of_client(client, account), basis.rules.of_client(client, account));
         let positions = held_or_traded(live, client);
@@ -131,7 +135,7 @@ pub fn check_changed(
         }
         clients.push((Arc::clone(client), checked));
     }
-    let everybody = (seen == 0).then(|| clients.iter().map(|(who, _)| Arc::clone(who)).collect());
+    let everybody = are_all.then(|| clients.iter().map(|(who, _)| Arc::clone(who)).collect());
     Some(Round { clients, everybody, seen: now })
 }
 
@@ -363,6 +367,23 @@ mod tests {
         assert_eq!(second.clients[0].1.findings.len(), 1);
         basis.day = DAY.tomorrow().unwrap();
         assert!(look(&live, &basis, &Seen::default()).is_none(), "the positions are of another day");
+    }
+
+    #[test]
+    fn r12_other_opening_positions_show_who_is_no_longer_there() {
+        let (_, _, basis) = desk(2, 100, 4);
+        let with = |codes: &[&str], before| {
+            let line = |code: &&str| OpeningLine { client: code.to_string(), contract: 1, quantity: 75, cost: dec!(0) };
+            let lines = codes.iter().map(line).collect();
+            let opening = Opening { day: DAY, lines, booked: vec![], unrecognised: vec![] };
+            Live::new(Arc::clone(&basis.snapshot), &opening, &[], &Default::default(), before)
+        };
+        let wrong = with(&["C0", "X9"], None);
+        let first = look(&wrong, &basis, &Seen::default()).unwrap();
+        assert_eq!(codes(&first), ["C0", "C1", "X9"]);
+        let right = with(&["C0"], Some(&wrong));
+        let everybody = look(&right, &basis, &first.seen).unwrap().everybody.unwrap();
+        assert_eq!((everybody.len(), everybody.contains("X9")), (2, false));
     }
 
     #[test]

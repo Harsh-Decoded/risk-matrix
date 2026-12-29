@@ -10,7 +10,7 @@ use crate::domain::index_options::limits::IndexLimitLine;
 
 /// The desk's list. It counts as one line: without one of its limits a position could be larger than the desk wants.
 pub fn index_limits(bytes: &[u8]) -> Result<Lines<Vec<IndexLimitLine>>, FileProblem> {
-    let t = Table::named(bytes)?;
+    let t = Table::by_hand(bytes)?;
     let mut columns = Vec::new();
     for name in ["client", "broker_account", "index"].into_iter().chain(IndexLimitLine::FIELDS) {
         columns.push((name, t.column(name)?));

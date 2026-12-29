@@ -106,10 +106,15 @@ fn comparison(text: &str) -> Result<Comparison, String> {
     }
 }
 
-/// `5,00,000` as `500000`. A comma that stands elsewhere stays, and then it is no number.
+/// `5,00,000` and `500,000` as `500000`. A comma that stands elsewhere stays, and then it is no number: in `5,00,00` a
+/// digit is missing, and `1,50` is meant as one and a half.
 fn without_groups(number: &str) -> String {
-    let whole = number.split('.').next().unwrap_or_default();
-    let is_grouped = whole.split(',').skip(1).all(|group| (2..=3).contains(&group.len()));
+    let whole = number.split('.').next().unwrap_or_default().trim_start_matches(['-', '+']);
+    let sizes: Vec<usize> = whole.split(',').map(str::len).collect();
+    let is_grouped = match &sizes[..] {
+        [first, between @ .., 3] => [2, 3].iter().any(|n| (1..=*n).contains(first) && between.iter().all(|b| b == n)),
+        _ => false,
+    };
     if is_grouped { number.replace(',', "") } else { number.to_string() }
 }
 
@@ -143,6 +148,8 @@ mod tests {
             (">=10  AND <20.50", ">= 10 and < 20.5"),
             ("<-50 or >5,00,000", "< -50 or > 500000"),
             ("= 0", "= 0"),
+            ("> 12,34,567.5", "> 1234567.5"),
+            ("< -1,234,567 or > 1,000", "< -1234567 or > 1000"),
         ] {
             let condition: Condition = text.parse().unwrap();
             assert_eq!(condition.to_string(), kept);
@@ -157,6 +164,12 @@ mod tests {
             ("80", "write it like"),
             ("> ten", "\"ten\" is not a number"),
             ("> 1,5", "\"1,5\" is not a number"),
+            ("> 1,50", "\"1,50\" is not a number"),
+            ("< -5,00,00", "\"-5,00,00\" is not a number"),
+            ("> 1,234,56", "is not a number"),
+            ("> 1,23,4567", "is not a number"),
+            ("> 1234,567", "is not a number"),
+            ("> ,500", "is not a number"),
             ("> 5 or", "\"5 or\" is not a number"),
             ("> 1.234", "more than 2 decimal places"),
             ("> 1E20", "too large"),

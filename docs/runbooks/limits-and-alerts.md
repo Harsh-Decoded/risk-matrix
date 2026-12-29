@@ -26,6 +26,8 @@ docker compose exec web app alerts 2026-12-29
 | `delta_open_interest` | The same in futures, as the clearing corporation counted it. It needs a file, see below. |
 | `warn_percent` | The share of the limit from which there is a warning. Empty: 80. `0`: no warnings. |
 
+- A number or a text with a comma in it needs quotation marks, in this list as in all others: `"5,00,000"`. A line with more
+  fields than the first line has names is refused.
 - An empty field sets no limit. For each figure the closest line that sets it counts: the client's own, then that of the
   broker account, then that for everyone.
 - A line with a segment limits the loss and the exposure in that segment. Lines without one limit the client as a whole. For
@@ -113,7 +115,7 @@ derivatives and goes into the folder of the next day. Without it our own deltas 
 |---|---|
 | `name` | Stands in the alert. Each rule needs its own. |
 | `figure` | What is looked at, see below. |
-| `condition` | `> 80`, `>= 10 and < 20`, `< -50000 or > 50000`. The signs are `<`, `<=`, `>`, `>=` and `=`. Numbers can have commas. |
+| `condition` | `> 80`, `>= 10 and < 20`, `< -50000 or > 50000`. The signs are `<`, `<=`, `>`, `>=` and `=`. A number can have commas, `"< -5,00,000"`, and then the field needs quotation marks. |
 | `severity` | `warning` or `breach`. Empty: `warning`. |
 | `clients`, `broker_accounts` | Codes with a space between them. The rule is for these clients and for those of these broker accounts, with neither for everyone. |
 | `underlyings` | Symbols with a space between them, only for a figure that begins with `underlying_` or `position_`. Empty: all. |
@@ -154,7 +156,9 @@ A figure without a beginning is of the whole client. With one, each part is look
 
 - Amounts are in rupees. Figures are rounded to two places before they are compared.
 - A rule looks only at clients who hold something or traded today.
-- When a figure cannot be told, for example without funds, the rule finds nothing new, and its open alerts stay.
+- When a price or a position is missing, the rule goes by what is known, as the limits do. When a figure cannot be told at
+  all, for example without funds, or a delta while an option has none, the rule finds nothing new. Open alerts stay in both
+  cases.
 - The list always takes the place of the whole earlier one, and one line that cannot be read refuses it. A rule that keeps its
   name keeps its alerts.
 
@@ -165,7 +169,7 @@ These need no entry:
 | Alert | Reason |
 |---|---|
 | Traded for delivery only | A client traded or holds a share of the series `BE`, `BZ`, `ST` or `SZ` of NSE. Buying and selling on one day do not cancel out there. BSE's groups of this kind are not known yet. |
-| Sold below what it is worth when exercised | An option brought in less than what its buyer would gain by exercising it now. |
+| Sold below what it is worth when exercised | The buyer of a sold option gains more by exercising it now than the price at which the position breaks even. That price is what came in this month less what was paid for buying back, for each unit that is still sold. |
 | No client has the ID | A trade or a position came under an ID that is not in `clients.csv`. |
 | Closed client | A client who is closed in `clients.csv` has positions or trades. |
 | Both sides of a trade | The same client, or two clients of one broker account, bought from each other. It is found by the exchange's trade number, so a file of an order system needs that column. |
@@ -183,10 +187,10 @@ The last two stay for the rest of the day, because what happened cannot be undon
 
 | Line | Meaning |
 |---|---|
-| `Limits … none are entered` | Nobody is checked. Load `limits.csv`. |
+| `Limits … none are entered, and no rules` | Only the warnings that need no entry are given. Load `limits.csv`. |
 | `Limits … somebody who is not in the client list` | A code in the list is wrong, or the client is missing in `clients.csv`. |
 | `Funds … those of … are in use` | The day has no `funds.csv` yet. |
-| `Checks of limits … a position, a price, a margin or funds missing` | These clients can be over a limit or a rule without an alert. `app status core` says at `Margins` and `Positions` what is missing. Their open alerts stay until it is there. |
+| `Checks of limits … a position, a price, a delta, a margin or funds missing` | These clients can be over a limit or a rule without an alert. `app status core` says at `Margins` and `Positions` what is missing. Their open alerts stay until it is there. |
 | `Banned stocks … the list of … is in use` | The day has no `fo_secban` file yet. |
 | `Banned stocks nobody knows` | The desk's or the exchange's list has a stock without futures. Look for a typing error in `own-bans.csv`. |
 | `Ban period … cannot be judged` | The SPAN files of the day before were not loaded. Put them into the folder of the day and load it again. |

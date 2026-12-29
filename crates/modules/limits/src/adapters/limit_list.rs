@@ -9,7 +9,7 @@ use crate::domain::limit::Limited;
 use crate::domain::limit_line::LimitLine;
 
 pub fn read(bytes: &[u8]) -> Result<Lines<LimitLine>, FileProblem> {
-    let t = Table::named(bytes)?;
+    let t = Table::by_hand(bytes)?;
     let mut columns = Vec::new();
     for name in
         ["client", "broker_account", "segment", "warn_percent"].into_iter().chain(Limited::ALL.map(Limited::field))

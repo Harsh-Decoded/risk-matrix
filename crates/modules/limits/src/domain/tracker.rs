@@ -135,6 +135,12 @@ impl Tracker {
         })
     }
 
+    /// Who has an open alert of this area or something missing in it.
+    pub fn knows(&self, area: Area) -> HashSet<Arc<str>> {
+        let unsure = self.unsure.keys().filter(|(of, _)| *of == area).map(|(_, who)| who);
+        self.who_has(area).chain(unsure).cloned().collect()
+    }
+
     pub fn open(&self) -> impl Iterator<Item = &Alert> {
         self.open.values().map(|o| &o.alert)
     }
@@ -269,6 +275,16 @@ mod tests {
         assert_eq!(tracker.unsure(Area::Client), 0);
         tracker.settle(at(501));
         assert_eq!(tracker.settle(at(531)).len(), 1);
+    }
+
+    #[test]
+    fn it_knows_who_has_an_alert_or_something_missing() {
+        let mut tracker = Tracker::default();
+        tracker.see(Area::Client, &who("C1"), loss(Severity::Breach), at(0));
+        tracker.see(Area::Client, &who("C2"), Checked { unsure: vec![MARGIN], ..Checked::default() }, at(0));
+        tracker.see(Area::Client, &who("C3"), Checked::default(), at(0));
+        assert_eq!(tracker.knows(Area::Client), [who("C1"), who("C2")].into());
+        assert_eq!(tracker.knows(Area::Bans), [].into());
     }
 
     #[test]

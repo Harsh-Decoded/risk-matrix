@@ -87,8 +87,8 @@ fn trade_for_trade(seen: &Seen<'_>) -> Option<String> {
 
 struct NoPrice;
 
-/// Whoever bought the option can exercise it. When that is worth more than what came in, the seller has lost already,
-/// whatever its price is.
+/// Whoever bought the option can exercise it. When that is worth more than where the position breaks even, the seller has
+/// lost already, whatever its price is. What was bought back before counts with it.
 fn below_worth(seen: &Seen<'_>) -> Result<Option<String>, NoPrice> {
     let HeldPosition { segment, contract, net } = seen.held;
     let Identity::Option { strike, side, .. } = &contract.identity else { return Ok(None) };
@@ -104,10 +104,11 @@ fn below_worth(seen: &Seen<'_>) -> Result<Option<String>, NoPrice> {
     }
     let [average, worth, price] = [average, worth, price].map(|p| number(p.round_dp(2)));
     let in_all = seen.rupees.map(|rate| short * Decimal::from(net.unsigned_abs()) * contract.terms.multiplier * rate);
-    let in_all = in_all.map(|amount| format!(", {} in all", rupees(amount))).unwrap_or_default();
+    let in_all = in_all.map(|amount| format!(", {} lost in all", rupees(amount))).unwrap_or_default();
     let (name, count) = (&contract.identity, quantity(net.saturating_abs()));
     Ok(Some(format!(
-        "{segment} {name}: {count} sold at {average} on average, and each is worth {worth} when exercised at {price}{in_all}"
+        "{segment} {name}: {count} sold, which break even at {average}, and each is worth {worth} when exercised at \
+         {price}{in_all}"
     )))
 }
 
@@ -174,8 +175,8 @@ mod tests {
             contract(Identity::Option { symbol: "INDEX".into(), expiry, strike, side }, dec!(10))
         };
         let of = |side, strike, net| found(Standing::Client, &[seen(&option(side, strike), net)]);
-        let message = "NSE F&O INDEX 29 Dec 2026 25000 call: 75 sold at 95 on average, and each is worth 120 when \
-                       exercised at 25,120, ₹18,750 in all";
+        let message = "NSE F&O INDEX 29 Dec 2026 25000 call: 75 sold, which break even at 95, and each is worth 120 when \
+                       exercised at 25,120, ₹18,750 lost in all";
         assert_eq!(of(Side::Call, dec!(25000), -75), [(Reason::SoldBelowWorth, message.to_string())]);
         assert_eq!(of(Side::Call, dec!(25025), -75), [], "what came in is just enough");
         assert_eq!(of(Side::Call, dec!(25000), 75), [], "it was bought");

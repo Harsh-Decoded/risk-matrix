@@ -17,7 +17,7 @@ pub struct ListedPosition {
 
 /// Columns `segment,symbol,series,expiry,strike,side,quantity`. What a contract does not have stays empty.
 pub fn position_list(bytes: &[u8]) -> Result<Lines<ListedPosition>, FileProblem> {
-    let table = Table::named(bytes)?;
+    let table = Table::by_hand(bytes)?;
     let (segment, symbol) = (table.column("segment")?, table.column("symbol")?);
     let (series, expiry) = (table.optional("series"), table.optional("expiry"));
     let (strike, side) = (table.optional("strike"), table.optional("side"));
