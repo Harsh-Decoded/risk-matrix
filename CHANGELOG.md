@@ -112,3 +112,5 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - The product's name stands in `brand/` only. Settings start with `APP_`, and the program is called `app`.
 - A line of a list that people write is refused when it has more fields than the first line has names. Before, `1,50,000`
   without quotation marks was read as 1.
+- Live figures go to the browser packed, about a quarter of what they were. Twenty pages with 50,000 positions fit into an
+  ordinary office network.

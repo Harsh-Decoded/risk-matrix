@@ -5,15 +5,15 @@ use std::time::Duration;
 
 use access::Token;
 use axum::extract::State;
-use axum::extract::ws::{self, Utf8Bytes, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{self, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use jiff::Timestamp;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
-use super::page::{Page, Wants};
-use super::{Message, News};
+use super::page::{Page, Told, Wants};
+use super::{Message, News, write};
 use crate::Shared;
 use crate::guard::Asker;
 
@@ -59,11 +59,11 @@ impl Connection {
                     Some(Ok(_)) => {}
                 },
                 news = self.news.recv() => match news {
-                    Ok(news) => {
-                        if let Some(text) = self.page.read(&news, &self.web.live) {
-                            self.send(text).await?;
-                        }
-                    }
+                    Ok(news) => match self.page.read(&news, &self.web.live) {
+                        Told::Nothing => {}
+                        Told::Everything => self.send(news.written().await).await?,
+                        Told::Part(message) => self.send(write(Arc::new(message)).await).await?,
+                    },
                     Err(RecvError::Lagged(_)) => self.start_again().await?,
                     Err(RecvError::Closed) => return Err(Over),
                 },
@@ -74,13 +74,13 @@ impl Connection {
                     }
                 }
                 _ = ask_who.tick() => self.ask_who(token).await?,
-                _ = alive.tick() => self.send(Message::Alive.text()).await?,
+                _ = alive.tick() => self.send(Message::Alive.written()).await?,
             }
         }
     }
 
-    async fn send(&mut self, text: Utf8Bytes) -> Result<(), Over> {
-        match timeout(TAKES_WITHIN, self.socket.send(ws::Message::Text(text))).await {
+    async fn send(&mut self, message: ws::Message) -> Result<(), Over> {
+        match timeout(TAKES_WITHIN, self.socket.send(message)).await {
             Ok(Ok(())) => Ok(()),
             _ => Err(Over),
         }
@@ -94,7 +94,7 @@ impl Connection {
             self.page.whole(&known)
         };
         for message in messages {
-            self.send(message.text()).await?;
+            self.send(write(Arc::new(message)).await).await?;
         }
         Ok(())
     }
@@ -113,7 +113,7 @@ impl Connection {
                 self.start_again().await
             }
             Ok(None) => {
-                self.send(Message::SignedOut.text()).await?;
+                self.send(Message::SignedOut.written()).await?;
                 Err(Over)
             }
             Err(_) => Err(Over),

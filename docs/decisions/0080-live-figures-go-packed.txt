@@ -1,0 +1,31 @@
+DECISION 0080: Long messages with live figures go to the browser packed
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. Web packs every message of more than 16 KB with deflate, level 3, before it sends it. Shorter ones stay text.
+2. A message that goes to everybody who may see all clients is packed once, not once for each page.
+3. The browser unpacks with its own function, away from the thread that draws. What comes meanwhile waits, so no message
+   overtakes another. A damaged message ends the connection, and the page connects again.
+
+MEASURED (20 pages, 50,000 positions that all change every second, one computer with 4 cores for everything):
+                                      before        after
+  one second's news                   9.4 MB        2.4 MB
+  to 20 pages that see all clients    1.4 Gbit/s    0.4 Gbit/s
+  web program                         13 % of a core, 540 MB    13 % of a core, 470 MB
+  longest wait between two updates    1.4 s         1.3 s
+  calculation program                 2 %           2 %
+
+OPTIONS CONSIDERED:
+Leaving it as it was; the compression that belongs to the connection itself (permessage-deflate); a binary format in place of
+JSON; sending each page only the rows that it shows.
+
+WHY:
+Before, twenty pages could need more than the 1 Gbit/s of an ordinary office network. The library for the connection does not
+offer permessage-deflate, and that would pack the same text again for every page. A binary format needs another library on
+both sides and saves little once the text is packed. Rows that a page does not show still count in its sums and filters.
+No library is new: the workspace already packs with flate2.
+
+REVISIT WHEN:
+Pages are used over slow lines, or the broker has more than 50,000 positions.

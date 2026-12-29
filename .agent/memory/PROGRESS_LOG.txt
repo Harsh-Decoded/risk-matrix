@@ -1,5 +1,15 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.12
+DONE: Rule X4 is measured: 20 pages and 50,000 positions that all change every second. Updates arrive about once a second, and
+  core does not notice. Each page received nine megabytes a second, so long messages now go packed.
+IN PROGRESS: nothing half done.
+NEXT STEP: pages for closed days, company actions and backups.
+BLOCKERS / WAITING ON: nothing.
+DECISIONS MADE: 0080.
+NOTES: Everything ran on one computer with 4 cores. A page needs 0.3 to 0.4 seconds of every second for such news, which is
+  the worst case: on a real day only a part of the positions changes within a second.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.11
 DONE: The page Day load compares the broker's opening file with our own closing positions, shows what became of contracts that
   ended, and opens a day from our own positions. Tried in a browser with made-up positions and a running intake.
