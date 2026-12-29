@@ -1,63 +1,41 @@
 // Lines of limits as the form has them and as the server has them, and how much of its limits each client uses. Pure.
+import { amountFields, plainAmount, whomFields, whomInWords, whomOf, type Whom } from '@/lib/deskLines'
 import { fmtInt } from '@/lib/format'
 import type { ClientRow } from '@/lib/live/rows'
-import type { LimitFields, LiveUsage } from '@/lib/server/types'
+import type { DeskLine, LiveUsage } from '@/lib/server/types'
 import { LIMITS } from '@/lib/server/words.gen'
 import { limitedAmount, segmentName } from '@/lib/words'
 
 export const EVERY_SEGMENT = 'All segments'
 
-export type Scope = 'client' | 'broker_account' | 'everyone'
-export const SCOPES: readonly { value: Scope; label: string }[] = [
-  { value: 'client', label: 'One client' },
-  { value: 'broker_account', label: 'Every client of a broker account' },
-  { value: 'everyone', label: 'Every client' },
-]
-
-export const scopeOf = (line: LimitFields): Scope => (line.client ? 'client' : line.broker_account ? 'broker_account' : 'everyone')
-export const codeOf = (line: LimitFields) => line.client ?? line.broker_account ?? null
-
 /** Whom a line is for. There is one line for each. */
-export const lineKey = (line: LimitFields) => [scopeOf(line), codeOf(line) ?? '', line.segment ?? ''].join(' ')
+export const lineKey = (line: DeskLine) => `${whomInWords(line)}, ${line.segment ?? ''}`
 
-/** `C001, NSE F&O` */
-export function whomInWords(line: LimitFields): string {
-  const scope = scopeOf(line)
-  const who = scope === 'everyone' ? 'every client' : scope === 'client' ? codeOf(line) : `broker account ${codeOf(line)}`
-  return `${who}, ${line.segment ? segmentName(line.segment) : EVERY_SEGMENT.toLowerCase()}`
-}
+/** `the line for C001, NSE F&O` */
+export const lineName = (line: DeskLine) => `the line for ${whomInWords(line)}, ${line.segment ? segmentName(line.segment) : EVERY_SEGMENT.toLowerCase()}`
 
-export function limitsInWords(line: LimitFields): string {
+export function limitsInWords(line: DeskLine): string {
   const set = LIMITS.filter((l) => line[l.field]).map((l) => `${l.name} ${limitedAmount(l.code, Number(line[l.field]))}`)
   return `${set.join(', ')}. Warning from ${line.warn_percent} % of a limit.`
 }
 
-export type Draft = { scope: Scope; code: string; segment: string; amounts: Record<string, string> }
+export type Draft = { whom: Whom; segment: string; amounts: DeskLine }
 
-export const NEW_LINE: Draft = { scope: 'client', code: '', segment: '', amounts: { warn_percent: '80' } }
+export const NEW_LINE: Draft = { whom: { scope: 'client', code: '' }, segment: '', amounts: { warn_percent: '80' } }
 
-export function draftOf(line: LimitFields): Draft {
-  const { client, broker_account, segment, ...amounts } = line
-  return { scope: scopeOf(line), code: client ?? broker_account ?? '', segment: segment ?? '', amounts: amounts as Record<string, string> }
+export function draftOf(line: DeskLine): Draft {
+  const { client: _, broker_account: __, segment = '', ...amounts } = line
+  return { whom: whomOf(line), segment, amounts }
 }
 
 /** The limits that a line can set. */
 export const limitsFor = (segment: string) => LIMITS.filter((l) => segment === '' || l.isForSegments)
 
-/** People write amounts with commas. */
-export const plainAmount = (typed: string) => typed.replaceAll(/[\s,₹]/g, '')
-
-export function lineOf({ scope, code, segment, amounts }: Draft): LimitFields {
-  const fields = ['warn_percent', ...limitsFor(segment).map((l) => l.field)]
-  const line: LimitFields = {}
-  if (scope !== 'everyone') line[scope] = code
-  if (segment !== '') line.segment = segment
-  for (const field of fields) {
-    const amount = plainAmount(amounts[field] ?? '')
-    if (amount !== '') line[field] = amount
-  }
-  return line
-}
+export const lineOf = ({ whom, segment, amounts }: Draft): DeskLine => ({
+  ...whomFields(whom),
+  ...(segment === '' ? {} : { segment }),
+  ...amountFields(amounts, ['warn_percent', ...limitsFor(segment).map((l) => l.field)]),
+})
 
 const UNITS = { percent: 'In % of the funds', rupees: 'In rupees', quantity: 'As the exchange counts: shares, lots on MCX' }
 

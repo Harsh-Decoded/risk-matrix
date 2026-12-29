@@ -403,6 +403,23 @@ async fn contracts_have_a_name_after_they_have_left_the_file_too(pool: PgPool) {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn what_has_futures_or_options_is_listed_until_the_last_one_ends(pool: PgPool) {
+    load(&pool, NseFo, THURSDAY, &[future("NIFTY", 7, 65), option(8, dec!(26000), Side::Call)]).await;
+    load(&pool, NseFo, MONDAY, &[future("NIFTY", 7, 65)]).await;
+    load(&pool, NseCash, MONDAY, &[share("ONE", None, ISIN, 500)]).await;
+    let mut db = pool.acquire().await.unwrap();
+    let mut traded = async |day| traded_underlyings(&mut db, day).await.unwrap();
+    let nifty = TradedUnderlying { symbol: "NIFTY".into(), kind: UnderlyingKind::Index, segments: vec![NseFo] };
+    assert_eq!(traded(MONDAY).await, [nifty], "a share by itself is not in the list");
+    assert_eq!(traded(date(2027, 1, 6)).await, []);
+    let wanted = ["NIFTY", "ONE", "GONE"].map(String::from);
+    let mut known = underlyings_among(&mut db, &wanted).await.unwrap();
+    known.sort_unstable();
+    assert_eq!(known, ["NIFTY", "ONE"]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn contracts_of_a_day_are_found_by_what_somebody_types(pool: PgPool) {
     let call = option(8, dec!(26000), Side::Call);
     let put = option(9, dec!(26000), Side::Put);

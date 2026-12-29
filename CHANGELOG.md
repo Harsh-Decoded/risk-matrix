@@ -59,6 +59,10 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   that first shows what it would change. IDs that no client has can be given to one there.
 - The pages Contracts and Market calendar: every contract of any loaded day by symbol, expiry, strike, token or ISIN, and the
   holidays of all exchanges.
+- The page Ban period: who holds a banned stock, how much is too much and the likely penalty, the stocks near a ban, and the
+  desk's own bans, which are set there.
+- The page Index options: every position against the limits of the exchanges and of the desk, and the desk's limits.
+- The desk's own rules are set on the page Risk control, with every figure they can look at and its meaning.
 - HTTPS for the pages, with the office's certificate or one that `infra/certificate.sh` makes. Without one the pages can only
   be opened on the server itself.
 - One pull request a week with newer versions of libraries, images and actions.

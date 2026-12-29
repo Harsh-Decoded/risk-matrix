@@ -7,7 +7,7 @@ use access::{Layout, Recorded, Role, User};
 use jiff::Timestamp;
 use jiff::civil::{Date, date};
 use kernel::{Check, NodeStatus, Segment, State};
-use limits::{About, Acknowledgement, Limited, Reason, Severity, Subject, Unit};
+use limits::{About, Acknowledgement, Counted, Figure, INDEX_FIGURES, Limited, Part, Reason, Severity, Subject, Unit};
 use reference::{ContractName, Identity};
 use rpc::live::{
     self, Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, Mark, Money,
@@ -18,8 +18,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::{
-    alerts, audit, calendar, client_list, clients, contracts, funds, health, order_systems, saved, session, trades,
-    users,
+    alerts, audit, bans, calendar, client_list, clients, contracts, funds, health, holders, index_options,
+    order_systems, saved, session, trades, underlyings, users,
 };
 use crate::live::Message;
 use crate::problem::ProblemBody;
@@ -99,7 +99,8 @@ fn samples() -> String {
     client_list_samples(&mut out);
     let line = [("client", "C001"), ("segment", "NSEFO"), ("loss_percent", "5"), ("warn_percent", "80")];
     let line = line.map(|(field, text)| (field.to_string(), text.to_string())).into();
-    out.add("Limits", super::limits::Limits { lines: vec![line] });
+    out.add("DeskLines", super::entered::Lines { lines: vec![line] });
+    live_samples(&mut out);
     let funds = funds::ClientFunds {
         code: "C001".into(),
         name: "A client".into(),
@@ -330,6 +331,8 @@ fn live_messages() -> Vec<Message> {
         clients: vec![Client { code: "C001".into(), positions: vec![position], gone: vec![2], state: Some(state) }],
         accounts: Some(Accounts { all: vec![account] }),
         alerts: None,
+        bans: None,
+        index_options: None,
     };
     let alert = Alert {
         number: 1,
@@ -342,12 +345,57 @@ fn live_messages() -> Vec<Message> {
         breached_at: Some(1),
     };
     vec![
-        Message::Book(book),
+        Message::Book(book.into()),
         Message::Alerts(Alerts { open: vec![alert] }),
         Message::Problem { message: Some("The calculation program is not running".into()) },
         Message::Alive,
         Message::SignedOut,
     ]
+}
+
+fn live_samples(out: &mut Samples) {
+    let holder = |who: &str, is_account| holders::Holder { who: who.into(), is_account, name: Some("A name".into()) };
+    let of_ban = live::BanHolder {
+        who: "C001".into(),
+        allowed: 100.0,
+        now: -50.5,
+        over: 50.5,
+        changed_side: true,
+        value: Some(5_050_050),
+        penalty: Some(500_000),
+        estimated: 1,
+        unknown: 1,
+    };
+    let within = live::BanHolder { value: None, penalty: None, ..of_ban.clone() };
+    let holders = vec![
+        bans::BanHolder::new(of_ban, holder("C001", false)),
+        bans::BanHolder::new(within, holders::Holder { name: None, ..holder("B01", true) }),
+    ];
+    let stocks = vec![bans::BannedStock { symbol: "ONE".into(), is_own: false, holders }];
+    let near = vec![bans::NearBan { symbol: "TWO".into(), share: 91.5 }];
+    out.add("Bans", bans::Bans { is_known: true, stocks, near, own: vec!["ONE".into()] });
+    let usage = |severity: &str| live::IndexUsage {
+        side: "net".into(),
+        value: 100,
+        limit: 200,
+        value_at_the_end: 0,
+        limit_at_the_end: 150,
+        severity: severity.into(),
+    };
+    let of_index = live::IndexPosition {
+        who: "C001".into(),
+        symbol: "NIFTY".into(),
+        price: Some(240_000_000),
+        long: 100.5,
+        short: 0.0,
+        is_estimate: false,
+        sides: ["net", "long", "short"].map(|side| live::IndexUsage { side: side.into(), ..usage("breach") }).into(),
+    };
+    let without_price = live::IndexPosition { price: None, sides: vec![usage("")], ..of_index.clone() };
+    let positions = [of_index, without_price].map(|of| index_options::Position::new(of, holder("C001", false))).into();
+    out.add("IndexOptions", index_options::IndexOptions { is_known: true, positions });
+    let index = underlyings::Underlying { symbol: "NIFTY".into(), kind: "index", segments: vec!["NSEFO"] };
+    out.add("Underlyings", underlyings::Underlyings { underlyings: vec![index] });
 }
 
 fn client_list_samples(out: &mut Samples) {
@@ -409,12 +457,35 @@ fn words() -> String {
             })
         })
         .collect();
+    let index_limits: Vec<_> = INDEX_FIGURES
+        .iter()
+        .map(|f| json!({ "field": f.field, "name": f.name, "most": f.most.normalize().to_string() }))
+        .collect();
+    let figures: Vec<_> = Figure::all()
+        .map(|f| {
+            json!({
+                "code": f.code(),
+                "name": f.name(),
+                "meaning": f.stands_for(),
+                "unit": match f.measure.counted() {
+                    Counted::Percent => "percent",
+                    Counted::Rupees => "rupees",
+                    Counted::Number => "quantity",
+                },
+                "isOfUnderlyings": matches!(f.part, Part::Underlying | Part::Position),
+            })
+        })
+        .collect();
     let list = |all: &[serde_json::Value]| serde_json::to_string_pretty(all).unwrap();
     format!(
         "{WORDS_HEAD}\n/** The parts of the exchanges. */\nexport const SEGMENTS = {} as const\n\n/** The figures that can have \
-         a limit. */\nexport const LIMITS = {} as const\n",
+         a limit. */\nexport const LIMITS = {} as const\n\n/** The limits on index options, with what the exchanges allow in \
+         crore. */\nexport const INDEX_LIMITS = {} as const\n\n/** The figures that a rule of the desk can look at. */\n\
+         export const FIGURES = {} as const\n",
         list(&segments),
-        list(&limits)
+        list(&limits),
+        list(&index_limits),
+        list(&figures)
     )
 }
 

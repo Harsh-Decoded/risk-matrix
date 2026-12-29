@@ -52,7 +52,7 @@ impl Page {
         let Some(book) = &known.book else { return out };
         out.push(Message::Alerts(self.own_alerts(book.alerts())));
         if self.wants.book {
-            out.push(Message::Book(self.own_part(&book.whole(), book)));
+            out.push(Message::Book(self.own_part(&book.whole(), book).into()));
         }
         out
     }
@@ -63,7 +63,7 @@ impl Page {
             Message::Book(_) if !self.wants.book => None,
             Message::Book(update) if !self.sees_everybody() => {
                 let known = live.known();
-                Some(Message::Book(self.own_part(update, known.book.as_ref()?)).text())
+                Some(Message::Book(self.own_part(update, known.book.as_ref()?).into()).text())
             }
             Message::Alerts(alerts) if !self.sees_everybody() => Some(Message::Alerts(self.own_alerts(alerts)).text()),
             _ => Some(news.text()),

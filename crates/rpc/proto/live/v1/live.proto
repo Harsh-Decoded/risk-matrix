@@ -30,6 +30,10 @@ message Update {
   optional Accounts accounts = 9;
   // Those that are open. Nothing when they are the same as before.
   optional Alerts alerts = 10;
+  // Nothing when they are the same as before.
+  optional Bans bans = 11;
+  // Nothing when they are the same as before.
+  optional IndexOptions index_options = 12;
 }
 
 message Underlying {
@@ -239,4 +243,84 @@ message Alert {
   string message = 6;
   int64 raised_at = 7;
   optional int64 breached_at = 8;
+}
+
+message Bans {
+  // Otherwise nobody has looked at the lists of the day yet.
+  bool known = 1;
+  repeated BannedStock stocks = 2;
+  // Not banned, but close to it.
+  repeated NearBan near = 3;
+}
+
+message BannedStock {
+  string symbol = 1;
+  // Otherwise the exchange has banned it.
+  bool by_the_desk = 2;
+  // Everybody who has a position in its futures and options.
+  repeated BanHolder holders = 3;
+}
+
+// Positions are counted in futures, below zero when sold.
+message BanHolder {
+  // The code of a client, or of a broker account whose clients count as one.
+  string who = 1;
+  // What may be held.
+  double allowed = 2;
+  double now = 3;
+  // Zero is no violation.
+  double over = 4;
+  // From bought to sold or back, so all of it is too much.
+  bool changed_side = 5;
+  // What is too much, in paise. Nothing while nobody knows a price.
+  optional sint64 value = 6;
+  // What the clearing corporation is likely to charge.
+  optional sint64 penalty = 7;
+  // Contracts that count with our own delta, because the exchange has none for them.
+  int64 estimated = 8;
+  // Contracts that are left out, because nobody has a delta for them.
+  int64 unknown = 9;
+}
+
+message NearBan {
+  string symbol = 1;
+  // In % of the market-wide limit.
+  double share = 2;
+}
+
+message IndexOptions {
+  // Otherwise nobody has looked at the positions of the day yet.
+  bool known = 1;
+  repeated IndexPosition all = 2;
+}
+
+// What somebody has in the options of one index.
+message IndexPosition {
+  // The code of a client, or of a broker account whose clients count as one.
+  string who = 1;
+  string symbol = 2;
+  // Of the index. Nothing until it has a value today.
+  optional sint64 price = 3;
+  // Calls bought and puts sold, in futures.
+  double long = 4;
+  // Calls sold and puts bought, in futures. Not below zero.
+  double short = 5;
+  // Our own deltas count, because the exchange has no volatility for the index.
+  bool is_estimate = 6;
+  // Nothing without a value of the index.
+  repeated IndexUsage sides = 7;
+}
+
+// How much of a limit it uses.
+message IndexUsage {
+  // net, long or short.
+  string side = 1;
+  sint64 value = 2;
+  // At any moment of the day.
+  sint64 limit = 3;
+  // Without the options that end today.
+  sint64 value_at_the_end = 4;
+  sint64 limit_at_the_end = 5;
+  // warning, breach or nothing.
+  string severity = 6;
 }

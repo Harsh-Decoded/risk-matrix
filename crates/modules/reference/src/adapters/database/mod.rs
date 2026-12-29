@@ -19,7 +19,8 @@ pub use days::{
 };
 pub use funds::{change_ad_hoc_funds, funds_version, read_ad_hoc_funds, read_funds, set_ad_hoc_funds, store_funds};
 pub use names::{
-    ContractName, all_client_names, broker_account_names, client_names, contract_names, multipliers, underlying_names,
+    ContractName, TradedUnderlying, all_client_names, broker_account_names, client_names, contract_names, multipliers,
+    traded_underlyings, underlying_names, underlyings_among,
 };
 pub use other_names::{OtherName, store_other_names};
 pub use prices::{

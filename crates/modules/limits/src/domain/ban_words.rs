@@ -14,6 +14,23 @@ pub enum BannedBy {
     Desk,
 }
 
+/// What a violation comes to, in rupees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cost {
+    /// Of the futures that are too much.
+    pub value: Decimal,
+    /// What the clearing corporation is likely to charge. Nothing for a stock that only the desk bans.
+    pub penalty: Option<Decimal>,
+}
+
+impl Cost {
+    /// `None` while nobody knows a price of the stock.
+    pub fn of(by: BannedBy, result: &Judgement, price: Option<Decimal>) -> Option<Self> {
+        let value = result.over.checked_mul(price?)?;
+        Some(Self { value, penalty: (by == BannedBy::Exchange).then(|| penalty(value)) })
+    }
+}
+
 /// `1,500 bought`
 fn side(position: Decimal) -> String {
     let side = if position < Decimal::ZERO { "sold" } else { "bought" };
@@ -46,9 +63,9 @@ pub fn violation(symbol: &str, by: BannedBy, result: &Judgement, price: Option<D
         format!("{} in futures, {over} more than the {base} allowed", side(result.now))
     };
     let when = on.map(|day| format!(", at the end of {}", in_words(day))).unwrap_or_default();
-    let cost = price.and_then(|p| result.over.checked_mul(p)).map(|value| match by {
-        BannedBy::Exchange => format!("; worth {}, likely penalty {}", rupees(value), rupees(penalty(value))),
-        BannedBy::Desk => format!("; worth {}", rupees(value)),
+    let cost = Cost::of(by, result, price).map(|Cost { value, penalty }| match penalty {
+        Some(penalty) => format!("; worth {}, likely penalty {}", rupees(value), rupees(penalty)),
+        None => format!("; worth {}", rupees(value)),
     });
     format!("{}: {what}{when}{}{}", title(symbol, by), cost.unwrap_or_default(), doubt(result))
 }

@@ -13,7 +13,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tonic_prost_build::configure()
         .type_attribute(".live.v1", "#[derive(serde::Serialize)]")
         .type_attribute(".live.v1.Position", "#[serde(into = \"super::PositionLine\")]")
+        // pages ask for these by themselves
         .field_attribute(".live.v1.Update.alerts", "#[serde(skip)]")
+        .field_attribute(".live.v1.Update.bans", "#[serde(skip)]")
+        .field_attribute(".live.v1.Update.index_options", "#[serde(skip)]")
         .compile_fds(files)?;
     Ok(())
 }

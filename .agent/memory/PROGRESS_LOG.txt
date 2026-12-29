@@ -13,6 +13,16 @@ NOTES: For the pages: day_cycle::standing (a day and its files), runs, requests,
   save_special_session, remove_special_session. A failed line of intake makes its container unhealthy for Docker, so missing
   files are only a warning until a first day has been loaded; otherwise a new installation could never start cleanly.
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.8
+DONE: The pages Ban period and Index options, the part Rules of Risk control, and the requests behind them. Core tells web both
+  standings when they change. Tried in a browser with the keyboard, also with two people at the same rule.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-6.9, the margin pages.
+BLOCKERS / WAITING ON: P-7.2 for the page Day load.
+DECISIONS MADE: 0065.
+NOTES: Lines that the desk enters have one home on both sides: entered.rs in crates/web, DeskLinesTab and lib/deskLines in ui.
+  made_up_figures has bans and index options too, for looking at the pages.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.7
 DONE: The pages Clients, Contracts and Market calendar, and the requests behind them. Tried in a browser with the keyboard and
   127 000 made-up contracts: a search takes 60 to 440 milliseconds.

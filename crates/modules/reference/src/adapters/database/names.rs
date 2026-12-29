@@ -7,9 +7,9 @@ use kernel::Segment;
 use rust_decimal::Decimal;
 use sqlx::PgConnection;
 
-use super::codes;
+use super::codes::{self, Code};
 use super::contracts::ContractRow;
-use crate::domain::contract::Identity;
+use crate::domain::contract::{Identity, UnderlyingKind};
 
 /// Code and name of each of these clients that the list has, by code.
 pub async fn client_names(db: &mut PgConnection, codes: &[String]) -> Result<Vec<(String, String)>, sqlx::Error> {
@@ -36,6 +36,40 @@ pub async fn underlying_names(db: &mut PgConnection, ids: &[i64]) -> Result<Hash
         .fetch_all(db)
         .await?;
     Ok(rows.into_iter().collect())
+}
+
+/// Those of `symbols` that something trades or has traded in.
+pub async fn underlyings_among(db: &mut PgConnection, symbols: &[String]) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT DISTINCT symbol FROM reference.underlying WHERE symbol = ANY ($1)")
+        .bind(symbols)
+        .fetch_all(db)
+        .await
+}
+
+/// Something with futures or options.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TradedUnderlying {
+    pub symbol: String,
+    pub kind: UnderlyingKind,
+    /// Where they trade.
+    pub segments: Vec<Segment>,
+}
+
+/// Everything that has futures or options on `day` or later, by symbol.
+pub async fn traded_underlyings(db: &mut PgConnection, day: Date) -> Result<Vec<TradedUnderlying>, sqlx::Error> {
+    let rows: Vec<(String, String, Vec<String>)> = sqlx::query_as(
+        "SELECT u.symbol, u.kind::text, array_agg(DISTINCT c.segment::text)
+         FROM reference.contract c JOIN reference.underlying u ON u.id = c.underlying_id
+         WHERE c.expiry >= $1::date GROUP BY u.id ORDER BY u.symbol",
+    )
+    .bind(day.to_string())
+    .fetch_all(db)
+    .await?;
+    let underlying = |(symbol, kind, segments): (String, String, Vec<String>)| {
+        let segments = segments.iter().map(|s| codes::segment(s)).collect::<Result<_, _>>()?;
+        Ok(TradedUnderlying { symbol, kind: UnderlyingKind::from_code(&kind)?, segments })
+    };
+    rows.into_iter().map(underlying).collect()
 }
 
 /// How a contract is shown, whether it is still traded or not.

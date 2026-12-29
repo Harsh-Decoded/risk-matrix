@@ -180,9 +180,10 @@ export type Holiday = { date: string; segment: string; occasion: string; closure
 export type Calendar = { holidays: Holiday[] }
 
 // ───────────────────────────── limits, funds and alerts ─────────────────────────────
-/** What stands in the fields of a line, by name: whom it is for, the limits and `warn_percent`. Nothing empty is in it. */
-export type LimitFields = Partial<Record<string, string>>
-export type Limits = { lines: LimitFields[] }
+/** What stands in the fields of a line that the desk enters, by name. Nothing empty is in it. */
+export type DeskLine = Partial<Record<string, string>>
+/** Limits, limits on index options, or rules. */
+export type DeskLines = { lines: DeskLine[] }
 
 /** Amounts are in rupees. */
 export type ClientFunds = {
@@ -232,6 +233,73 @@ export type Acknowledged = {
   /** somebody else was faster */
   already: number
 }
+
+// ───────────────────────────── ban period and index options ─────────────────────────────
+/** Whose a figure is. */
+export type Holder = {
+  /** the code of a client, or of a broker account whose clients count as one */
+  who: string
+  is_account: boolean
+  name: string | null
+}
+/** What somebody has in a banned stock, counted in futures, below zero when sold. */
+export type BanHolder = Holder & {
+  allowed: number
+  now: number
+  /** zero is no violation */
+  over: number
+  /** from bought to sold or back, so all of it is too much */
+  changed_side: boolean
+  /** of what is too much, in rupees; empty while nobody knows a price */
+  value: string | null
+  /** what the clearing corporation is likely to charge */
+  penalty: string | null
+  /** contracts that count with our own delta */
+  estimated: number
+  /** contracts that are left out, because nobody has a delta for them */
+  unknown: number
+}
+/** `is_own`: the desk has banned it, otherwise the exchange */
+export type BannedStock = { symbol: string; is_own: boolean; holders: BanHolder[] }
+/** `share` in % of the market-wide limit */
+export type NearBan = { symbol: string; share: number }
+export type Bans = {
+  /** nobody has looked at the lists of the day before */
+  is_known: boolean
+  stocks: BannedStock[]
+  near: NearBan[]
+  /** those that the desk has banned, as they were entered */
+  own: string[]
+}
+
+/** How much of a limit somebody uses, in rupees, now and without the options that end today. */
+export type IndexUse = {
+  value: string
+  limit: string
+  value_at_the_end: string
+  limit_at_the_end: string
+  severity: Severity | null
+}
+/** What somebody has in the options of one index. */
+export type IndexPosition = Holder & {
+  index: string
+  /** empty until the index has a value today, and then nothing is known of the limits either */
+  price: string | null
+  /** in futures: calls bought and puts sold */
+  long: number
+  /** in futures: calls sold and puts bought, not below zero */
+  short: number
+  /** our own deltas count */
+  is_estimate: boolean
+  net_use: IndexUse | null
+  long_use: IndexUse | null
+  short_use: IndexUse | null
+}
+export type IndexOptions = { is_known: boolean; positions: IndexPosition[] }
+
+/** Something that has futures or options now. */
+export type Underlying = { symbol: string; kind: 'index' | 'share' | 'commodity' | 'currency'; segments: string[] }
+export type Underlyings = { underlyings: Underlying[] }
 
 // ───────────────────────────── trades and order systems ─────────────────────────────
 export type TradedContract = {

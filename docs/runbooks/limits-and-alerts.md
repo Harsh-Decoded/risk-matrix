@@ -70,7 +70,8 @@ a position in its futures and options. These files go into the folder of the day
 | `F_CM_DELOI_….csv`, `F_TM_DELOI_….csv` | the trading day before | Only for a limit on `delta_open_interest`: what the clearing corporation counts for each client. NSE gives them only to its members. When both are there, that of the clearing member (`CM`) counts. |
 
 `shares/day-files/own-bans.csv` bans stocks for the broker's clients alone, until they are taken off that list. Template:
-`docs/templates/own-bans.csv`.
+`docs/templates/own-bans.csv`. The page Ban period can do the same, and shows who holds which banned stock. **A new list takes
+the place of the bans that were set there.**
 
 - Who holds a banned stock has a warning. Beyond what was held when the ban began, or on the other side, it is a breach.
   The alert says how much is too much, what it is worth and what the exchange is likely to charge.
@@ -107,7 +108,8 @@ Calls bought and puts sold are the long side, calls sold and puts bought the sho
 derivatives and goes into the folder of the next day. Without it our own deltas count, and the alerts say so.
 
 `shares/day-files/index-limits.csv` sets lower limits than those of the exchanges, in crores of rupees. Template:
-`docs/templates/index-limits.csv`.
+`docs/templates/index-limits.csv`. They can also be set on the page Index options, which shows every position against its
+limits. **A new list takes the place of what was set there.**
 
 - A line is for a `client`, for a `broker_account` whose clients count as one, or with neither for everyone, and for one
   `index` or with an empty field for all of them.
@@ -117,6 +119,8 @@ derivatives and goes into the folder of the next day. Without it our own deltas 
 ## Rules of the desk
 
 `shares/day-files/rules.csv` has whatever else the desk wants to be warned of. Template: `docs/templates/rules.csv`.
+Rules can also be set on the page Risk control, which names every figure and says what it means. **A new list takes the place
+of the rules that were set there**, and a rule that keeps its name keeps its alerts.
 
 | Column | Meaning |
 |---|---|

@@ -1,5 +1,4 @@
 // Which alerts a view shows, and what is said about them. Pure.
-import type { Tone } from '@/components/app/badges'
 import { fmtInt } from '@/lib/format'
 import type { DayAlert, Severity } from '@/lib/server/types'
 
@@ -17,11 +16,6 @@ export const VIEWS: readonly { value: View; label: string }[] = [
 export function isIn(view: View, alert: DayAlert): boolean {
   if (view === 'review') return alert.is_unseen
   return view === 'all' || alert.ended_at === null
-}
-
-export const SEVERITY: Record<Severity, { name: string; tone: Tone }> = {
-  breach: { name: 'Breach', tone: 'destructive' },
-  warning: { name: 'Warning', tone: 'warning' },
 }
 
 export const stateOf = (alert: DayAlert) => (alert.ended_at === null ? 'Open' : 'Ended')

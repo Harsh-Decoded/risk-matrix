@@ -9,6 +9,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, ORIGIN, SET_COOKIE};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use jiff::Timestamp;
+use rpc::live;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -300,6 +301,137 @@ async fn e2_a_limit_changes_only_as_long_as_it_is_what_the_person_saw(db: PgPool
     assert_eq!(actions, ["Limits removed", "Limits set", "Limits set"], "a1, a2: only what was changed");
     assert_eq!(audit["entries"][1]["before"]["Loss of the day"], "5 % of the funds");
     assert_eq!(audit["entries"][1]["after"]["Position in one contract"], "100");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_the_limits_on_index_options_change_as_the_other_limits_do(db: PgPool) {
+    let office = with_clients(db).await;
+    let desk = office.with_role(Role::RiskManager).await;
+    let change = async |was: &Value, now: &Value| {
+        desk.ask(Method::PUT, "/api/index-limits", Some(json!({ "was": was, "now": now }))).await
+    };
+    let first = json!({ "client": "C1", "index": "NIFTY", "net_crore": "100" });
+    let second = json!({ "client": "C1", "index": "NIFTY", "net_crore": "100", "end_of_day_gross_crore": "50.5" });
+    assert_eq!(change(&Value::Null, &first).await.status, StatusCode::OK);
+    let twice = change(&Value::Null, &second).await.json();
+    assert_eq!(twice["message"], "There is a line for C1, NIFTY already. Change that one.");
+    assert_eq!(change(&first, &second).await.status, StatusCode::OK);
+    assert_eq!(change(&first, &Value::Null).await.code(), "changed_meanwhile");
+    assert_eq!(desk.get("/api/index-limits").await.json(), json!({ "lines": [second] }));
+    let too_much = change(&second, &json!({ "client": "C1", "net_crore": "5001" })).await.json();
+    assert_eq!(too_much["field"], "net_crore", "{too_much}");
+    assert_eq!(change(&second, &Value::Null).await.status, StatusCode::OK);
+    let audit = office.signed_in("boss").await.get("/api/audit?action=index_limits.").await.json();
+    let entry = &audit["entries"][1];
+    assert_eq!((&entry["before"]["Net"], &entry["after"]["For"]), (&json!("₹100 crore"), &json!("C1, NIFTY")));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_rule_changes_with_its_name_and_names_only_what_there_is(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    sqlx::raw_sql(TRADES).execute(&db).await.unwrap();
+    let desk = office.with_role(Role::RiskManager).await;
+    let change = async |was: &Value, now: &Value| {
+        desk.ask(Method::PUT, "/api/rules", Some(json!({ "was": was, "now": now }))).await
+    };
+    let number = async || sqlx::query_scalar::<_, i64>("SELECT id FROM limits.rule").fetch_one(&db).await.unwrap();
+    let first = json!({ "name": "Big loss", "figure": "mtm", "condition": "< -100000", "severity": "warning" });
+    let second = json!({ "name": "Loss", "figure": "mtm", "condition": "< -50000", "severity": "breach",
+        "clients": "C1 C2", "message": "Call the client" });
+    assert_eq!(change(&Value::Null, &first).await.status, StatusCode::OK);
+    let before = number().await;
+    let twice = change(&Value::Null, &json!({ "name": "BIG LOSS", "figure": "mtm", "condition": "< 0" })).await.json();
+    assert!(twice["message"].as_str().unwrap().contains("a rule BIG LOSS already"), "{twice}");
+    assert_eq!(change(&first, &second).await.status, StatusCode::OK);
+    assert_eq!(number().await, before, "its alerts stay with it");
+    assert_eq!(desk.get("/api/rules").await.json(), json!({ "lines": [second] }));
+    assert_eq!(change(&first, &Value::Null).await.code(), "changed_meanwhile");
+
+    for (field, wrong) in [("clients", "C1 C9"), ("broker_accounts", "Z1"), ("condition", "much"), ("figure", "x")] {
+        let mut now = second.clone();
+        now[field] = wrong.into();
+        assert_eq!(change(&second, &now).await.json()["field"], field);
+    }
+    let of_one =
+        |symbol| json!({ "name": "A", "figure": "underlying_delta", "condition": "> 1", "underlyings": symbol });
+    assert_eq!(change(&Value::Null, &of_one("XYZ")).await.json()["message"], "Nothing trades in XYZ.");
+    assert_eq!(change(&Value::Null, &of_one("index")).await.status, StatusCode::OK);
+    assert_eq!(change(&second, &Value::Null).await.status, StatusCode::OK);
+    let audit = office.signed_in("boss").await.get("/api/audit?action=rules.").await.json();
+    assert_eq!(audit["entries"].as_array().unwrap().len(), 4);
+    assert_eq!(audit["entries"][2]["before"]["Clients"], "everyone");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn x3_a_trader_sees_only_the_own_clients_in_bans_and_index_options(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    let account = "INSERT INTO reference.broker_account (code, name, pan) VALUES ('A1', 'Account', 'AAAPA1234A')";
+    sqlx::raw_sql(account).execute(&db).await.unwrap();
+    let trader = office.with_role(Role::Trader).await;
+    office.give_clients("one.trader", &["C2"]).await;
+    let desk = office.with_role(Role::Operations).await;
+    let nothing = json!({ "is_known": false, "stocks": [], "near": [], "own": [] });
+    assert_eq!(desk.get("/api/bans").await.json(), nothing);
+
+    let holder = |who: &str| live::BanHolder { who: who.into(), now: 5.0, ..live::BanHolder::default() };
+    let holders = ["A1", "C1", "C2"].map(holder).into();
+    let stocks = vec![live::BannedStock { symbol: "ONE".into(), by_the_desk: false, holders }];
+    let position = |who: &str| live::IndexPosition { who: who.into(), symbol: "INDEX".into(), ..Default::default() };
+    office.shared.live.take(live::Update {
+        whole: true,
+        day: "2026-12-29".into(),
+        bans: Some(live::Bans { known: true, stocks, near: vec![] }),
+        index_options: Some(live::IndexOptions { known: true, all: ["A1", "C1", "C2"].map(position).into() }),
+        ..live::Update::default()
+    });
+    let who = |list: &Value| -> Vec<String> {
+        list.as_array().unwrap().iter().map(|h| h["who"].as_str().unwrap().to_string()).collect()
+    };
+    let (all, own) = (desk.get("/api/bans").await.json(), trader.get("/api/bans").await.json());
+    assert_eq!(
+        (who(&all["stocks"][0]["holders"]), who(&own["stocks"][0]["holders"])),
+        (vec!["A1".into(), "C1".into(), "C2".into()], vec!["C2".into()])
+    );
+    assert_eq!(own["stocks"][0]["holders"][0]["name"], "Second");
+    assert_eq!(all["stocks"][0]["holders"][0]["is_account"], true);
+    let (all, own) = (desk.get("/api/index-options").await.json(), trader.get("/api/index-options").await.json());
+    assert_eq!((who(&all["positions"]).len(), who(&own["positions"])), (3, vec!["C2".into()]));
+    assert_eq!(own["positions"][0]["net_use"], Value::Null, "l5: nothing is known without a price");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_the_desk_bans_a_stock_once_and_only_one_with_futures_and_options(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    sqlx::raw_sql(TRADES).execute(&db).await.unwrap();
+    let stock = "INSERT INTO reference.underlying (id, kind, symbol) VALUES (3, 'share', 'ONE');
+                 INSERT INTO reference.contract (id, segment, kind, underlying_id, symbol, expiry) VALUES
+                    (3, 'NSEFO', 'future', 3, 'ONE', '2026-12-29')";
+    sqlx::raw_sql(stock).execute(&db).await.unwrap();
+    let desk = office.with_role(Role::RiskManager).await;
+    let change = async |symbol: &str, is_banned: bool| {
+        desk.ask(Method::PUT, "/api/bans", Some(json!({ "symbol": symbol, "is_banned": is_banned }))).await
+    };
+    assert_eq!(change(" one ", true).await.status, StatusCode::OK);
+    assert_eq!(desk.get("/api/bans").await.json()["own"], json!(["ONE"]));
+    assert_eq!(change("ONE", true).await.code(), "changed_meanwhile");
+    for unknown in ["INDEX", "TWO"] {
+        assert_eq!(change(unknown, true).await.json()["field"], "symbol", "{unknown}");
+    }
+    assert_eq!(change("ONE", false).await.status, StatusCode::OK);
+    assert_eq!(change("ONE", false).await.code(), "changed_meanwhile");
+    let list = desk.get("/api/underlyings").await.json()["underlyings"].clone();
+    let symbols: Vec<_> = list.as_array().unwrap().iter().map(|u| u["symbol"].as_str().unwrap()).collect();
+    assert_eq!(symbols, ["EURUSD", "INDEX", "ONE"]);
+    let audit = office.signed_in("boss").await.get("/api/audit?action=bans.").await.json();
+    let entries = audit["entries"].as_array().unwrap();
+    assert_eq!(
+        (entries.len(), &entries[0]["action"], &entries[1]["subject"]),
+        (2, &json!("bans.removed"), &json!("ONE"))
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]

@@ -4,7 +4,7 @@ use kernel::Segment;
 use rust_decimal::Decimal;
 use sqlx::PgConnection;
 
-use super::{raise_version, unexpected};
+use super::{LimitChange, raise_version, unexpected};
 use crate::domain::limit::{Limit, Limited, Scope};
 use crate::domain::limit_line::LimitLine;
 
@@ -98,16 +98,6 @@ pub async fn read_limits(db: &mut PgConnection) -> Result<Vec<LimitLine>, sqlx::
     Ok(LimitLine::of(limits.collect::<Result<Vec<_>, sqlx::Error>>()?))
 }
 
-/// What came of a change that somebody made on a page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LimitChange {
-    Done,
-    /// The line is not as the person saw it any more. Nothing was changed.
-    NotAsSeen,
-    /// There is a line for the same already. Nothing was changed.
-    IsTaken,
-}
-
 /// Puts `now` in the place of `was`, if that is still there as somebody saw it. Without `was` the line is new, without
 /// `now` it goes away.
 pub async fn change_limits(
@@ -117,14 +107,10 @@ pub async fn change_limits(
 ) -> Result<LimitChange, sqlx::Error> {
     // until this one is through, another change waits here
     raise_version(db).await?;
-    let lines = read_limits(db).await?;
-    if was.is_some_and(|was| !lines.contains(was)) {
-        return Ok(LimitChange::NotAsSeen);
-    }
     let same_place = |a: &LimitLine, b: &LimitLine| a.scope == b.scope && a.segment == b.segment;
-    let is_moved = |now: &LimitLine| was.is_none_or(|was| !same_place(was, now));
-    if now.is_some_and(|now| is_moved(now) && lines.iter().any(|line| same_place(line, now))) {
-        return Ok(LimitChange::IsTaken);
+    let change = LimitChange::check(&read_limits(db).await?, was, now, same_place);
+    if change != LimitChange::Done {
+        return Ok(change);
     }
     if let Some(was) = was {
         delete(db, &was.scope, was.segment).await?;
@@ -132,5 +118,5 @@ pub async fn change_limits(
     if let Some(now) = now {
         insert(db, std::slice::from_ref(now)).await?;
     }
-    Ok(LimitChange::Done)
+    Ok(change)
 }

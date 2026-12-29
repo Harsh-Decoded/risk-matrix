@@ -5,6 +5,7 @@ import type {
   Added,
   AuditChoices,
   AuditEntries,
+  Bans,
   BrokerAccountNames,
   Calendar,
   Changed,
@@ -16,9 +17,10 @@ import type {
   Contracts,
   DayAlerts,
   DayTrades,
+  DeskLines,
   Health,
+  IndexOptions,
   Layouts,
-  Limits,
   ListResult,
   LiveMessages,
   OrderSystems,
@@ -26,6 +28,7 @@ import type {
   ProblemBody,
   RoleLines,
   SignedInUser,
+  Underlyings,
   UnknownTraders,
   Users,
 } from './types'
@@ -250,7 +253,7 @@ export const unknownTraders = {
   ]
 } satisfies UnknownTraders
 
-export const limits = {
+export const deskLines = {
   "lines": [
     {
       "client": "C001",
@@ -259,7 +262,122 @@ export const limits = {
       "warn_percent": "80"
     }
   ]
-} satisfies Limits
+} satisfies DeskLines
+
+export const bans = {
+  "is_known": true,
+  "stocks": [
+    {
+      "symbol": "ONE",
+      "is_own": false,
+      "holders": [
+        {
+          "who": "C001",
+          "is_account": false,
+          "name": "A name",
+          "allowed": 100.0,
+          "now": -50.5,
+          "over": 50.5,
+          "changed_side": true,
+          "value": "50500.5",
+          "penalty": "5000",
+          "estimated": 1,
+          "unknown": 1
+        },
+        {
+          "who": "B01",
+          "is_account": true,
+          "name": null,
+          "allowed": 100.0,
+          "now": -50.5,
+          "over": 50.5,
+          "changed_side": true,
+          "value": null,
+          "penalty": null,
+          "estimated": 1,
+          "unknown": 1
+        }
+      ]
+    }
+  ],
+  "near": [
+    {
+      "symbol": "TWO",
+      "share": 91.5
+    }
+  ],
+  "own": [
+    "ONE"
+  ]
+} satisfies Bans
+
+export const indexOptions = {
+  "is_known": true,
+  "positions": [
+    {
+      "who": "C001",
+      "is_account": false,
+      "name": "A name",
+      "index": "NIFTY",
+      "price": "24000",
+      "long": 100.5,
+      "short": 0.0,
+      "is_estimate": false,
+      "net_use": {
+        "value": "1",
+        "limit": "2",
+        "value_at_the_end": "0",
+        "limit_at_the_end": "1.5",
+        "severity": "breach"
+      },
+      "long_use": {
+        "value": "1",
+        "limit": "2",
+        "value_at_the_end": "0",
+        "limit_at_the_end": "1.5",
+        "severity": "breach"
+      },
+      "short_use": {
+        "value": "1",
+        "limit": "2",
+        "value_at_the_end": "0",
+        "limit_at_the_end": "1.5",
+        "severity": "breach"
+      }
+    },
+    {
+      "who": "C001",
+      "is_account": false,
+      "name": "A name",
+      "index": "NIFTY",
+      "price": null,
+      "long": 100.5,
+      "short": 0.0,
+      "is_estimate": false,
+      "net_use": {
+        "value": "1",
+        "limit": "2",
+        "value_at_the_end": "0",
+        "limit_at_the_end": "1.5",
+        "severity": null
+      },
+      "long_use": null,
+      "short_use": null
+    }
+  ]
+} satisfies IndexOptions
+
+export const underlyings = {
+  "underlyings": [
+    {
+      "symbol": "NIFTY",
+      "kind": "index",
+      "segments": [
+        "NSEFO"
+      ]
+    }
+  ]
+} satisfies Underlyings
 
 export const clientFundsList = {
   "day": "2026-12-29",

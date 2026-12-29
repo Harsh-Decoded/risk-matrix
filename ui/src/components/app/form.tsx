@@ -2,14 +2,20 @@
 import type { ComponentProps, ReactNode } from 'react'
 import {
   Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
   ComboboxContent,
   ComboboxEmpty,
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
+  ComboboxTrigger,
+  useComboboxAnchor,
 } from '@/components/ui/combobox'
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { InputGroupAddon, InputGroupButton } from '@/components/ui/input-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
@@ -88,6 +94,9 @@ export function SelectField({
 
 export type ComboOption = { value: string; label: string }
 
+/** Codes with their names, as options. */
+export const choicesOf = (names: readonly { code: string; name: string }[] | undefined): ComboOption[] => (names ?? []).map((n) => ({ value: n.code, label: `${n.code} · ${n.name}` }))
+
 /**
  * A searchable pick from a long list, the stock Base UI combobox: type to narrow, arrows to move, Enter to pick, Esc to
  * close. `value` '' = nothing picked; with `resetOnPick` the box empties after each pick (an "Add …" picker). With
@@ -106,8 +115,10 @@ export function ComboField({
   onInputValueChange,
   disabled,
   className,
+  id,
   'aria-label': ariaLabel,
 }: {
+  id?: string
   value: string
   options: readonly ComboOption[]
   onValueChange: (v: string) => void
@@ -137,7 +148,12 @@ export function ComboField({
       itemToStringLabel={(o: ComboOption) => o.label}
       isItemEqualToValue={(a: ComboOption, b: ComboOption) => a.value === b.value}
     >
-      <ComboboxInput placeholder={placeholder} aria-label={ariaLabel} className={className} disabled={disabled} />
+      <ComboboxInput id={id} placeholder={placeholder} aria-label={ariaLabel} className={className} disabled={disabled} showTrigger={false}>
+        {/* for the mouse only: the arrows open the list from the box, so Tab goes on to the next field */}
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton size="icon-xs" variant="ghost" render={<ComboboxTrigger />} tabIndex={-1} aria-label="Show the list" disabled={disabled} />
+        </InputGroupAddon>
+      </ComboboxInput>
       <ComboboxContent>
         <ComboboxEmpty>{empty}</ComboboxEmpty>
         <ComboboxList>
@@ -149,6 +165,53 @@ export function ComboField({
         </ComboboxList>
       </ComboboxContent>
     </Combobox>
+  )
+}
+
+/**
+ * Several picks from a long list, each as a chip in the box. Backspace takes the last one back. Opened by typing, so that
+ * Tab goes past the box without a list over the fields below.
+ */
+export function ManyField({ id, label, hint, fault, values, options, onChange, disabled }: { id: string; label: string; hint?: ReactNode; fault?: string | null; values: readonly string[]; options: readonly ComboOption[]; onChange: (values: string[]) => void; disabled?: boolean }) {
+  const anchor = useComboboxAnchor()
+  const isWrong = Boolean(fault) || undefined
+  // what is picked stays, also while the list is still loading or no longer has it
+  const picked = values.map((value) => options.find((o) => o.value === value) ?? { value, label: value })
+  return (
+    <Field data-invalid={isWrong} data-disabled={disabled || undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Combobox
+        multiple
+        autoHighlight
+        disabled={disabled}
+        items={options as ComboOption[]}
+        value={picked}
+        onValueChange={(now: ComboOption[]) => onChange(now.map((o) => o.value))}
+        itemToStringLabel={(o: ComboOption) => o.label}
+        isItemEqualToValue={(a: ComboOption, b: ComboOption) => a.value === b.value}
+      >
+        <ComboboxChips ref={anchor}>
+          {picked.map((o) => (
+            <ComboboxChip key={o.value} aria-label={o.label}>
+              {o.value}
+            </ComboboxChip>
+          ))}
+          <ComboboxChipsInput id={id} aria-invalid={isWrong} aria-describedby={hint ? `${id}-hint` : undefined} />
+        </ComboboxChips>
+        <ComboboxContent anchor={anchor}>
+          <ComboboxEmpty>Nothing matches</ComboboxEmpty>
+          <ComboboxList>
+            {(o: ComboOption) => (
+              <ComboboxItem key={o.value} value={o}>
+                {o.label}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
+      {hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}
+      {fault && <FieldError>{fault}</FieldError>}
+    </Field>
   )
 }
 

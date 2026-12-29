@@ -1,10 +1,11 @@
 // The columns of the page Alerts, one row for each alert.
-import { StatusBadge } from '@/components/app/badges'
+import { SeverityBadge, StatusBadge } from '@/components/app/badges'
 import type { GridColumn } from '@/grid/core/gridColumn'
 import { ROWS_TABLE, type SheetBody } from '@/grid/core/sheet'
 import { istTime } from '@/lib/format'
 import type { DayAlert } from '@/lib/server/types'
-import { aboutOf, SEVERITY, stateOf } from './rules'
+import { severityName } from '@/lib/words'
+import { aboutOf, stateOf } from './rules'
 
 /** Breaches first. */
 export const alertsLook: Partial<SheetBody> = { tables: { [ROWS_TABLE]: { sorting: [{ id: 'severity', desc: false }] } } }
@@ -17,8 +18,8 @@ export const alertsSchema: GridColumn<DayAlert>[] = [
     id: 'severity',
     header: 'Severity',
     width: 90,
-    value: (r) => SEVERITY[r.severity].name,
-    render: (r) => <StatusBadge tone={SEVERITY[r.severity].tone}>{SEVERITY[r.severity].name}</StatusBadge>,
+    value: (r) => severityName(r.severity),
+    render: (r) => <SeverityBadge severity={r.severity} />,
   },
   { id: 'who', header: 'Client', width: 90, value: (r) => r.who },
   { id: 'name', header: 'Name', width: 150, value: (r) => r.name },

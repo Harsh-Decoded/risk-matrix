@@ -1,6 +1,6 @@
 //! How a figure is written on its way to the screens.
 
-use ::limits::{Alert, Severity, Usage};
+use ::limits::{Alert, BanHolder, BanStanding, BannedBy, IndexPosition, Severity, Usage};
 use jiff::Timestamp;
 use kernel::Segment;
 use positions::{Kind, PositionView};
@@ -138,5 +138,53 @@ pub fn alert(of: &Alert, about: String) -> live::Alert {
         message: of.message.clone(),
         raised_at: of.raised_at.as_millisecond(),
         breached_at: of.breached_at.map(Timestamp::as_millisecond),
+    }
+}
+
+pub fn bans(of: &BanStanding) -> live::Bans {
+    let holder = |BanHolder { who, result, cost }: &BanHolder| live::BanHolder {
+        who: who.to_string(),
+        allowed: round(number(result.base), 100.0),
+        now: round(number(result.now), 100.0),
+        over: round(number(result.over), 100.0),
+        changed_side: result.changed_side(),
+        value: cost.map(|c| paise(c.value)),
+        penalty: cost.and_then(|c| c.penalty).map(paise),
+        estimated: count(result.estimated),
+        unknown: count(result.unknown),
+    };
+    let stocks = of.banned.iter().map(|stock| live::BannedStock {
+        symbol: stock.symbol.to_string(),
+        by_the_desk: stock.by == BannedBy::Desk,
+        holders: stock.holders.iter().map(holder).collect(),
+    });
+    let near = of
+        .near
+        .iter()
+        .map(|(symbol, share)| live::NearBan { symbol: symbol.clone(), share: round(number(*share), 100.0) });
+    live::Bans { known: true, stocks: stocks.collect(), near: near.collect() }
+}
+
+fn count(of: usize) -> i64 {
+    i64::try_from(of).unwrap_or(i64::MAX)
+}
+
+pub fn index_position(of: &IndexPosition) -> live::IndexPosition {
+    let sides = of.sides.iter().map(|usage| live::IndexUsage {
+        side: usage.side.code().into(),
+        value: paise(usage.value),
+        limit: paise(usage.limit),
+        value_at_the_end: paise(usage.value_at_the_end),
+        limit_at_the_end: paise(usage.limit_at_the_end),
+        severity: usage.severity.map(Severity::code).unwrap_or_default().into(),
+    });
+    live::IndexPosition {
+        who: of.who.to_string(),
+        symbol: of.symbol.to_string(),
+        price: of.price.map(price),
+        long: round(number(of.long), 100.0),
+        short: round(number(of.short), 100.0),
+        is_estimate: of.is_estimate,
+        sides: sides.collect(),
     }
 }
