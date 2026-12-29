@@ -202,3 +202,266 @@ const fn certain(about: About, amount: Decimal) -> Value {
 fn of_underlyings(quantities: &[OfUnderlying<'_>]) -> Vec<Value> {
     quantities.iter().map(|of| certain(About::Underlying(of.id), of.quantity)).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use jiff::civil::{Date, date};
+    use kernel::{Segment, ist};
+    use margin::{Choices, ClientMargin, Margin, Margins, Parts, Peak, PeakOf, SegmentMargin, UnderlyingMargin};
+    use market_data::{Greeks, Market, Quote, VolatilityFrom};
+    use positions::{Opening, OpeningLine};
+    use reference::{
+        ClientFunds, ClosingPrices, Contract, DayState, Funds, Identity, SegmentDay, Side, Snapshot, Terms, Underlying,
+        UnderlyingKind,
+    };
+    use rust_decimal::dec;
+
+    use super::*;
+    use crate::application::round::{Basis, Seen, figures, held_or_traded};
+    use crate::domain::open_interest::DeltaOpenInterest;
+    use crate::domain::rule::figure::Figure;
+    use crate::domain::rule::line::RuleLine;
+    use crate::domain::rule::{Rule, Rules};
+
+    const DAY: Date = date(2026, 12, 29);
+    const ALPHA: i64 = 1;
+    const BETA: i64 = 2;
+    const FUTURE: i64 = 11;
+    const CALL: i64 = 12;
+    const SHARE: i64 = 13;
+
+    /// C1 has 100 futures and 50 sold options on one share, and 10 of another share.
+    struct Desk {
+        live: Live,
+        basis: Basis,
+        margins: MarginsInUse,
+        misses_positions: bool,
+    }
+
+    impl Desk {
+        fn new() -> Self {
+            let expiry = date(2027, 1, 28);
+            let future = Identity::Future { symbol: "ALPHA".into(), expiry };
+            let call = Identity::Option { symbol: "ALPHA".into(), expiry, strike: dec!(100), side: Side::Call };
+            let share = Identity::Cash { symbol: "BETA".into(), series: Some("EQ".into()) };
+            let contract = |id, identity, underlying_id, settled| Contract {
+                id,
+                identity,
+                terms: Terms {
+                    token: id,
+                    name: None,
+                    lot_size: 1,
+                    multiplier: Decimal::ONE,
+                    tick_size: None,
+                    units: Decimal::ONE,
+                    asset_code: None,
+                },
+                underlying_id,
+                closing: Some(ClosingPrices { settlement: Some(settled), close: Some(settled), ..Default::default() }),
+            };
+            let of = |contracts| SegmentDay::new(DAY, DayState::Ready, contracts);
+            let derivatives = vec![contract(FUTURE, future, ALPHA, dec!(90)), contract(CALL, call, ALPHA, dec!(10))];
+            let shares = vec![contract(SHARE, share, BETA, dec!(200))];
+            let underlying =
+                |symbol: &str| Underlying { kind: UnderlyingKind::Share, symbol: symbol.into(), isin: None };
+            let snapshot = Arc::new(Snapshot {
+                days: [(Segment::NseFo, of(derivatives)), (Segment::NseCash, of(shares))].into(),
+                underlyings: [(ALPHA, underlying("ALPHA")), (BETA, underlying("BETA"))].into(),
+                ..Snapshot::default()
+            });
+            let line = |contract, quantity, cost| OpeningLine { client: "C1".into(), contract, quantity, cost };
+            let lines = vec![line(FUTURE, 100, dec!(9000)), line(CALL, -50, dec!(-500)), line(SHARE, 10, dec!(1900))];
+            let opening = Opening { day: DAY, lines, booked: vec![], unrecognised: vec![] };
+            let mut live = Live::new(Arc::clone(&snapshot), &opening, &[], &Default::default(), None);
+            let greeks = Greeks {
+                volatility: 0.2,
+                volatility_from: VolatilityFrom::LastTrade,
+                underlying_traded_today: true,
+                delta: 0.4,
+                gamma: 0.0,
+                theta: 0.0,
+                vega: 0.0,
+                theoretical: dec!(12),
+            };
+            let quote = |last| Quote { last: Some(last), traded_today: true, ..Quote::default() };
+            let quotes = [
+                (FUTURE, quote(dec!(80))),
+                (CALL, Quote { greeks: Some(greeks), ..quote(dec!(12)) }),
+                (SHARE, quote(dec!(210))),
+            ];
+            live.revalue(&Market::made_up(Arc::clone(&snapshot), quotes));
+            let funds = ClientFunds { ledger: dec!(10000), ad_hoc: dec!(0) };
+            let basis = Basis {
+                day: DAY,
+                funds: Funds { of: Some(DAY), by_client: [("C1".into(), funds)].into() },
+                delta_open_interest: DeltaOpenInterest {
+                    of: Some(DAY),
+                    clients: [("C1".into(), [(ALPHA, dec!(-300))].into())].into(),
+                    unknown: 0,
+                },
+                market_wide: MarketWide { of: Some(DAY), limits: [(ALPHA, dec!(10000))].into() },
+                ..Basis::empty(&snapshot, DAY)
+            };
+            let margins = MarginsInUse::new(Some(margins(snapshot)), DAY, ist::at(DAY, 10, 0));
+            Self { live, basis, margins, misses_positions: false }
+        }
+
+        /// By the place that an alert names.
+        fn values(&self, figure: &str, underlyings: &'static str) -> Vec<(String, Option<Decimal>, bool)> {
+            let client = Arc::from("C1");
+            let incomplete = self.misses_positions.then(|| Arc::clone(&client)).into_iter().collect();
+            let now = Seen { margins: self.margins.clone(), incomplete, ..Seen::default() };
+            let positions = held_or_traded(&self.live, &client);
+            let figures = figures(&self.live, &self.basis, &client, &positions, &now);
+            let known = Known {
+                live: &self.live,
+                figures: &figures,
+                positions: &positions,
+                margins: &self.margins,
+                market_wide: &self.basis.market_wide,
+            };
+            let fields = [("name", "One"), ("figure", figure), ("condition", "> 0"), ("underlyings", underlyings)];
+            let line = RuleLine::read(|name| fields.iter().find(|(f, _)| *f == name).map(|(_, text)| *text)).unwrap();
+            let rules = Rules::new(vec![Rule { id: 1, line }], self.live.snapshot());
+            let values = known.values(rules.of_client("C1", None)[0]);
+            values.into_iter().map(|v| (known.place(v.about), v.amount, v.is_certain)).collect()
+        }
+
+        fn amounts(&self, figure: &str) -> Vec<(String, Decimal)> {
+            let certain = |(place, amount, is_certain): (String, Option<Decimal>, bool)| {
+                assert!(is_certain, "{figure}{place}");
+                (place, amount.unwrap().normalize())
+            };
+            self.values(figure, "").into_iter().map(certain).collect()
+        }
+
+        /// Of a figure that a client has once.
+        fn amount(&self, figure: &str) -> Decimal {
+            let amounts = self.amounts(figure);
+            assert_eq!((amounts.len(), amounts[0].0.as_str()), (1, ""), "{figure}");
+            amounts[0].1
+        }
+    }
+
+    /// 3000 for the one share and 1000 for the other. It was 12000 before.
+    fn margins(day: Arc<Snapshot>) -> Arc<Margins> {
+        let of = |segment, underlying, amount| SegmentMargin {
+            segment,
+            underlyings: vec![UnderlyingMargin {
+                underlying,
+                spans: vec![],
+                parts: Parts { exposure: amount, ..Parts::default() },
+            }],
+        };
+        let segments = vec![of(Segment::NseFo, ALPHA, dec!(3000)), of(Segment::NseCash, BETA, dec!(1000))];
+        let now = Margin { segments, missing: vec![] };
+        let margin = ClientMargin { now, has_all_positions: true, ..ClientMargin::default() };
+        let peak =
+            Peak { margin: dec!(12000), at: ist::at(DAY, 9, 30), is_complete: true, file: None, file_hash: None };
+        Arc::new(Margins {
+            bases: Arc::new(Choices::default().load(Path::new(""), Arc::clone(&day))),
+            day,
+            at: ist::at(DAY, 10, 0),
+            missing_sources: vec![],
+            clients: [("C1".into(), Arc::new(margin))].into(),
+            accounts: Default::default(),
+            peaks: [("C1".into(), vec![(PeakOf::Everything, peak)])].into(),
+        })
+    }
+
+    fn at(places: &[(&str, Decimal)]) -> Vec<(String, Decimal)> {
+        places.iter().map(|(place, amount)| (place.to_string(), *amount)).collect()
+    }
+
+    #[test]
+    fn r28_the_figures_of_a_client_are_those_of_all_positions_together() {
+        let desk = Desk::new();
+        for (figure, amount) in [
+            // -1000 in futures, -100 in options and 100 in shares
+            ("mtm", dec!(-1000)),
+            ("trades_mtm", dec!(0)),
+            ("gross_exposure", dec!(10700)),
+            ("net_exposure", dec!(9500)),
+            ("cost", dec!(10400)),
+            ("turnover", dec!(0)),
+            ("mtm_percent", dec!(-10)),
+            ("loss_percent", dec!(10)),
+            ("options_mtm", dec!(-100)),
+            ("options_cost", dec!(-500)),
+            ("futures_mtm", dec!(-1000)),
+            ("shares_mtm", dec!(100)),
+            ("margin", dec!(4000)),
+            ("margin_percent", dec!(40)),
+            ("margin_available", dec!(6000)),
+            ("peak_margin", dec!(12000)),
+            ("peak_shortfall", dec!(2000)),
+        ] {
+            assert_eq!(desk.amount(figure), amount, "{figure}");
+        }
+    }
+
+    #[test]
+    fn r28_a_rule_on_a_part_looks_at_each_of_them() {
+        let desk = Desk::new();
+        assert_eq!(desk.amounts("segment_mtm"), at(&[("in NSE cash", dec!(100)), ("in NSE F&O", dec!(-1100))]));
+        assert_eq!(desk.amounts("segment_loss_percent"), at(&[("in NSE cash", dec!(0)), ("in NSE F&O", dec!(11))]));
+        assert_eq!(desk.amounts("underlying_mtm"), at(&[("in ALPHA", dec!(-1100)), ("in BETA", dec!(100))]));
+        assert_eq!(desk.amounts("underlying_delta"), at(&[("in ALPHA", dec!(80)), ("in BETA", dec!(10))]));
+        assert_eq!(desk.amounts("underlying_margin"), at(&[("in ALPHA", dec!(3000)), ("in BETA", dec!(1000))]));
+        assert_eq!(desk.amounts("underlying_margin_percent"), at(&[("in ALPHA", dec!(75)), ("in BETA", dec!(25))]));
+        assert_eq!(desk.amounts("underlying_open_interest"), at(&[("in ALPHA", dec!(150))]));
+        assert_eq!(desk.amounts("underlying_open_interest_percent"), at(&[("in ALPHA", dec!(1.5))]));
+        assert_eq!(desk.amounts("underlying_delta_open_interest"), at(&[("in ALPHA", dec!(-300))]));
+        assert_eq!(desk.amounts("underlying_delta_open_interest_percent"), at(&[("in ALPHA", dec!(3))]));
+        let quantities = [
+            ("in NSE F&O ALPHA 28 Jan 2027 future", dec!(100)),
+            ("in NSE F&O ALPHA 28 Jan 2027 100 call", dec!(-50)),
+            ("in NSE cash BETA EQ", dec!(10)),
+        ];
+        assert_eq!(desk.amounts("position_quantity"), at(&quantities));
+    }
+
+    #[test]
+    fn r28_a_rule_can_name_its_underlyings() {
+        let desk = Desk::new();
+        let places = |figure| desk.values(figure, "BETA").into_iter().map(|v| v.0).collect::<Vec<_>>();
+        assert_eq!(places("underlying_mtm"), ["in BETA"]);
+        assert_eq!(places("underlying_margin"), ["in BETA"]);
+        assert_eq!(places("position_mtm"), ["in NSE cash BETA EQ"]);
+        assert_eq!(places("position_quantity"), ["in NSE cash BETA EQ"]);
+    }
+
+    #[test]
+    fn r28_every_figure_that_the_desk_can_choose_is_known() {
+        let desk = Desk::new();
+        for figure in Figure::all() {
+            assert!(!desk.amounts(&figure.code()).is_empty(), "{}", figure.code());
+        }
+    }
+
+    #[test]
+    fn e3_a_figure_with_something_missing_is_uncertain_and_never_zero() {
+        let unknown = |place: &str| vec![(place.to_string(), None, false)];
+        let mut desk = Desk::new();
+        desk.basis.funds.by_client.clear();
+        assert_eq!(desk.values("loss_percent", "")[0].1, None);
+        assert_eq!(desk.values("margin_available", "")[0].1, None);
+        let in_segments = desk.values("segment_loss_percent", "").into_iter().map(|v| v.1).collect::<Vec<_>>();
+        assert_eq!(in_segments, [Some(dec!(0)), None], "no loss is no share of any funds");
+
+        let desk = Desk { margins: MarginsInUse::default(), ..Desk::new() };
+        for figure in ["margin", "margin_available", "peak_margin", "underlying_margin"] {
+            assert_eq!(desk.values(figure, ""), unknown(""), "{figure}");
+        }
+
+        let mut desk = Desk::new();
+        desk.basis.market_wide = MarketWide::default();
+        assert_eq!(desk.values("underlying_open_interest_percent", ""), unknown(""));
+
+        let desk = Desk { misses_positions: true, ..Desk::new() };
+        assert!(!desk.values("mtm", "")[0].2 && !desk.values("position_quantity", "")[0].2);
+        assert!(desk.values("underlying_delta_open_interest", "")[0].2, "the exchange counts by itself");
+    }
+}

@@ -646,6 +646,32 @@ async fn r25_the_volatilities_of_the_indices_and_the_desk_s_own_limits_are_loade
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r28_the_rules_of_the_desk_are_loaded_as_a_whole(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    let names = "name,figure,condition,severity,clients,broker_accounts,underlyings,message";
+    files.list(
+        "rules.csv",
+        &format!("{names}\nLoss,mtm,< -5000,breach,,,,Call\nDelta,underlying_delta,> 5,,,,NIFTY,\n"),
+    );
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Rules of the desk").contains("2 rules"), "{report}");
+    let stored = async || {
+        let sql = "SELECT count(*) FROM limits.rule";
+        sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap()
+    };
+    files.list("rules.csv", &format!("{names}\nLoss,mtm,< -5000,,,,,\nDelta,delta,> 5,,,,,\n"));
+    let report = load(&pool, &files, TUESDAY).await;
+    let refused = about(&report, "Rules of the desk");
+    assert!(refused.contains("REFUSED") && refused.contains("line 3: figure: there is no such figure"), "{report}");
+    assert_eq!(stored().await, 2, "those from before stay");
+    files.list("rules.csv", &format!("{names}\n"));
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(stored().await, 0);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn r25_a_volatility_that_came_before_the_contracts_is_not_lost(pool: PgPool) {
     let files = Files::new();
     files.whole_day(TUESDAY, MONDAY);

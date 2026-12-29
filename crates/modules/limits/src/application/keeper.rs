@@ -18,6 +18,7 @@ use tokio::task::spawn_blocking;
 use crate::adapters::database::{self, StoredBase};
 use crate::application::ban_watch::BanWatch;
 use crate::application::bans::{BanRound, BanStanding};
+use crate::application::both_sides::{self, ReportedTrades};
 use crate::application::index_options::{IndexOptions, IndexPosition, IndexRound, Windows};
 use crate::application::margins::MarginsInUse;
 use crate::application::round::{Basis, Seen, Versions, check_changed};
@@ -45,11 +46,20 @@ pub struct Standing {
     pub index_options: Vec<IndexPosition>,
 }
 
+/// Where everything comes from that is not in the module's own tables.
+pub struct Sources {
+    pub positions: Arc<Positions>,
+    pub market: CurrentMarket,
+    pub margins: watch::Receiver<Option<Arc<Margins>>>,
+    /// Trades with both sides among ours. `None` until those of the day are read.
+    pub own_trades: watch::Receiver<Option<Arc<ReportedTrades>>>,
+    /// The folder with the SPAN files.
+    pub margin_files: PathBuf,
+}
+
 pub struct Keeper {
     db: PgPool,
-    positions: Arc<Positions>,
-    market: CurrentMarket,
-    margins: watch::Receiver<Option<Arc<Margins>>>,
+    sources: Sources,
     standing: watch::Sender<Option<Arc<Standing>>>,
     basis: Option<Arc<Basis>>,
     /// What the last checks went by.
@@ -61,6 +71,8 @@ pub struct Keeper {
     bases: Bases,
     /// Of the options on indices.
     windows: Windows,
+    /// The trades that were looked at last, with the clients they belonged to.
+    own_trades: Option<(Arc<ReportedTrades>, Arc<Snapshot>)>,
 }
 
 /// What may be held in the banned stocks today.
@@ -82,27 +94,19 @@ impl Bases {
 }
 
 impl Keeper {
-    /// `margin_files` is the folder with the SPAN files.
-    pub fn new(
-        db: PgPool,
-        positions: Arc<Positions>,
-        market: CurrentMarket,
-        margins: watch::Receiver<Option<Arc<Margins>>>,
-        margin_files: PathBuf,
-    ) -> Self {
+    pub fn new(db: PgPool, sources: Sources) -> Self {
         Self {
-            bans: BanWatch::new(db.clone(), margin_files),
+            bans: BanWatch::new(db.clone(), sources.margin_files.clone()),
             bases: Bases::default(),
             db,
-            positions,
-            market,
-            margins,
+            sources,
             standing: watch::Sender::new(None),
             basis: None,
             seen: Seen::default(),
             tracker: Tracker::default(),
             to_store: BTreeMap::new(),
             windows: Windows::default(),
+            own_trades: None,
         }
     }
 
@@ -113,7 +117,8 @@ impl Keeper {
 
     /// Checks what changed since the last call. Says how the limits stand.
     pub async fn step(&mut self, now: Timestamp) -> Vec<Check> {
-        let Some((snapshot, day)) = self.positions.read(|live| (Arc::clone(live.snapshot()), live.day())) else {
+        let Some((snapshot, day)) = self.sources.positions.read(|live| (Arc::clone(live.snapshot()), live.day()))
+        else {
             self.seen = Seen::default();
             self.standing.send_if_modified(|held| held.take().is_some());
             return vec![Check::new("Limits", State::Waiting, "they wait for the positions")];
@@ -179,6 +184,7 @@ impl Keeper {
             self.standing.send_replace(None);
             self.bases = Bases::default();
             self.windows = Windows::default();
+            self.own_trades = None;
         }
         let (count, of_rules) = (limits.len(), rules.len());
         tracing::info!(event = "limits.in_memory", %day, limits = count, rules = of_rules, "the limits are in memory");
@@ -200,20 +206,24 @@ impl Keeper {
 
     /// Says how the banned stocks and the options on indices stand.
     async fn check(&mut self, basis: &Arc<Basis>, now: Timestamp) -> Vec<Check> {
-        let (day, positions) = (basis.day, Arc::clone(&self.positions));
+        let (day, positions) = (basis.day, Arc::clone(&self.sources.positions));
         let basis = Arc::clone(basis);
         let before = std::mem::take(&mut self.seen);
-        let margins = MarginsInUse::new(self.margins.borrow().clone(), day, now);
+        let margins = MarginsInUse::new(self.sources.margins.borrow().clone(), day, now);
+        let own_trades = self.new_own_trades(&basis);
+        let trades = own_trades.as_ref().map(|(trades, _)| Arc::clone(trades));
         let bans = self.bans.bans(day).cloned();
-        let (market, windows) = (self.market.borrow().clone(), self.windows.clone());
+        let (market, windows) = (self.sources.market.borrow().clone(), self.windows.clone());
         let look = move |live: &Live| {
             let round = check_changed(live, &basis, &before, margins, market.as_deref())?;
             let of_index = basis.index_options.look(live, market.as_deref(), now, windows);
-            Some((round, bans.map(|b| b.look(live)), of_index))
+            Some((round, bans.map(|b| b.look(live)), of_index, trades.map(|t| both_sides::look(live, &t))))
         };
         // a check that panics must not end quietly
         let work = move || positions.read(look).flatten();
-        let Some((round, of_bans, of_index)) = spawn_blocking(work).await.expect("the limits can be checked") else {
+        let Some((round, of_bans, of_index, of_trades)) =
+            spawn_blocking(work).await.expect("the limits can be checked")
+        else {
             return Vec::new();
         };
         self.seen = round.seen;
@@ -243,6 +253,10 @@ impl Keeper {
             None => held.and_then(|h| h.bans.clone()),
         };
         let index_options = self.take_index_options(of_index, now, &mut news, &mut checks);
+        if let Some(found) = of_trades {
+            news.extend(self.take(Area::BothSides, found, now));
+            self.own_trades = own_trades;
+        }
         news.iter().for_each(tell);
         let changed = self.tracker.settle(now);
         changed.iter().for_each(tell);
@@ -252,6 +266,16 @@ impl Keeper {
         let alerts = self.tracker.open().cloned().collect();
         self.standing.send_replace(Some(Arc::new(Standing { day, usage, alerts, bans, index_options })));
         checks
+    }
+
+    /// `None` when there is nothing in them that was not looked at.
+    fn new_own_trades(&self, basis: &Basis) -> Option<(Arc<ReportedTrades>, Arc<Snapshot>)> {
+        let newest = self.sources.own_trades.borrow().clone().filter(|t| t.day == basis.day)?;
+        let is_seen = |(trades, of): &(Arc<ReportedTrades>, Arc<Snapshot>)| {
+            Arc::ptr_eq(trades, &newest) && Arc::ptr_eq(of, &basis.snapshot)
+        };
+        let is_new = !self.own_trades.as_ref().is_some_and(is_seen);
+        is_new.then(|| (newest, Arc::clone(&basis.snapshot)))
     }
 
     fn take_bans(

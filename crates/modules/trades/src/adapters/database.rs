@@ -11,7 +11,7 @@ use crate::adapters::file::Place;
 use crate::domain::again::{Before, difference};
 use crate::domain::line::{LeftOut, Reported};
 use crate::domain::once::{Report, who_counts};
-use crate::domain::trade::{Gaps, Side, Standing, TradeChange, WaitingLine};
+use crate::domain::trade::{Gaps, OwnTrade, Side, Standing, TradeChange, WaitingLine};
 
 /// A file as it stands in the database.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -467,6 +467,67 @@ pub async fn changes(db: &mut PgConnection, from: Date, after: i64) -> Result<Ve
             })
         })
         .collect()
+}
+
+/// Whether a trade of `day` stopped counting since the change `after`.
+pub async fn has_replaced(db: &mut PgConnection, day: Date, after: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM trades.trade
+                        WHERE trading_day = $1::date AND change_number > $2 AND standing = 'replaced')",
+    )
+    .bind(day.to_string())
+    .bind(after)
+    .fetch_one(db)
+    .await
+}
+
+/// Trades with both sides among ours of which a side is new since the change `after`, up to the change `until`. With the
+/// number of new trades that cannot be compared, because they have no number of the exchange.
+pub async fn own_trades(
+    db: &mut PgConnection,
+    day: Date,
+    after: i64,
+    until: i64,
+) -> Result<(Vec<OwnTrade>, i64), sqlx::Error> {
+    // Each pair comes up once, with the later one of its sides. OFFSET 0 keeps the database at looking up one trade after
+    // the other: early in a day it does not know yet how many trades the day has, and would compare each with each.
+    let found: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "WITH new AS MATERIALIZED (
+             SELECT DISTINCT contract_id, trade_number FROM trades.trade
+             WHERE trading_day = $1::date AND change_number > $2 AND change_number <= $3 AND standing = 'counts'
+                   AND trade_number IS NOT NULL
+         )
+         SELECT n.contract_id, n.trade_number, pair.buyer, pair.seller
+         FROM new n CROSS JOIN LATERAL (
+             SELECT b.trade_id AS buyer, s.trade_id AS seller,
+                    greatest(b.change_number, s.change_number) AS later,
+                    least(b.change_number, s.change_number) AS earlier
+             FROM trades.trade b, trades.trade s
+             WHERE b.trading_day = $1::date AND b.contract_id = n.contract_id AND b.trade_number = n.trade_number
+                   AND b.side = 'buy' AND b.standing = 'counts'
+                   AND s.trading_day = $1::date AND s.contract_id = n.contract_id AND s.trade_number = n.trade_number
+                   AND s.side = 'sell' AND s.standing = 'counts'
+             OFFSET 0
+         ) pair
+         WHERE pair.later > $2 AND pair.later <= $3 ORDER BY pair.later, pair.earlier",
+    )
+    .bind(day.to_string())
+    .bind(after)
+    .bind(until)
+    .fetch_all(&mut *db)
+    .await?;
+    let without_number = sqlx::query_scalar(
+        "SELECT count(*) FROM trades.trade
+         WHERE trading_day = $1::date AND change_number > $2 AND change_number <= $3 AND standing = 'counts'
+               AND trade_number IS NULL",
+    )
+    .bind(day.to_string())
+    .bind(after)
+    .bind(until)
+    .fetch_one(db)
+    .await?;
+    let trade = |(contract, number, buyer, seller)| OwnTrade { contract, number, buyer, seller };
+    Ok((found.into_iter().map(trade).collect(), without_number))
 }
 
 /// What is known to be missing among the trades from `from` on.

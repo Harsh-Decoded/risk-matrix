@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use anyhow::Result;
 use jiff::Timestamp;
-use limits::Keeper;
+use limits::{Keeper, ReportedTrades, Sources};
 use market_data::CurrentMarket;
 use platform::board::Board;
 use platform::db;
 use positions::Positions;
+use tokio::sync::watch;
 
 use crate::live_margins::CurrentMargins;
 use crate::settings::Installation;
@@ -27,9 +28,11 @@ pub fn watch(
     positions: Arc<Positions>,
     market: CurrentMarket,
     margins: CurrentMargins,
+    own_trades: watch::Receiver<Option<Arc<ReportedTrades>>>,
 ) -> Result<()> {
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
-    let mut keeper = Keeper::new(db::pool(&login, POOL), positions, market, margins, site.paths.margin_files());
+    let sources = Sources { positions, market, margins, own_trades, margin_files: site.paths.margin_files() };
+    let mut keeper = Keeper::new(db::pool(&login, POOL), sources);
     tokio::spawn(async move {
         loop {
             let checks = keeper.step(Timestamp::now()).await;

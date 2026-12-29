@@ -230,6 +230,18 @@ impl Live {
         self.book.client(&self.clients[at].code)
     }
 
+    /// The client whose trades in this contract come under a trade ID.
+    pub fn client_under(&self, trade_id: &str, contract: i64) -> Option<&Arc<str>> {
+        let at = self.owners.of(trade_id, self.segment_of(contract)).or_else(|| self.by_code.get(trade_id).copied())?;
+        Some(&self.clients[at].code)
+    }
+
+    /// Any contract of the day, also one that nobody holds.
+    pub fn contract_of_the_day(&self, id: i64) -> Option<(Segment, &Contract)> {
+        let (segment, place) = *self.places.get(&id)?;
+        Some((segment, &self.snapshot.days[&segment].contracts()[place]))
+    }
+
     /// The positions of a client, sorted by contract.
     pub fn positions_of(&self, client: &str) -> Vec<PositionView<'_>> {
         let Some(at) = self.by_code.get(client) else { return Vec::new() };

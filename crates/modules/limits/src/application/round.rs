@@ -142,7 +142,7 @@ pub fn has_all_positions(book: &Book, client: &str) -> bool {
 }
 
 /// A trade that was taken back leaves an empty position behind.
-fn held_or_traded<'a>(live: &'a Live, client: &str) -> Vec<PositionView<'a>> {
+pub fn held_or_traded<'a>(live: &'a Live, client: &str) -> Vec<PositionView<'a>> {
     let mut positions = live.positions_of(client);
     positions.retain(|p| (p.holding.carried, p.holding.bought, p.holding.sold) != (0, 0, 0));
     positions
@@ -175,7 +175,7 @@ fn as_seen<'a>(view: &PositionView<'a>, market: Option<&Market>) -> unusual::See
     }
 }
 
-fn figures<'a>(
+pub fn figures<'a>(
     live: &'a Live,
     basis: &'a Basis,
     client: &Arc<str>,
@@ -221,6 +221,26 @@ fn sums(totals: &Totals) -> Sums {
 }
 
 #[cfg(test)]
+impl Basis {
+    /// Without anything entered.
+    pub fn empty(snapshot: &Arc<Snapshot>, day: Date) -> Self {
+        let limits = crate::domain::index_options::limits::IndexLimits::default();
+        Self {
+            snapshot: Arc::clone(snapshot),
+            day,
+            limits: Limits::default(),
+            rules: Rules::default(),
+            funds: Funds::default(),
+            delta_open_interest: DeltaOpenInterest::default(),
+            market_wide: MarketWide::default(),
+            closed: HashSet::new(),
+            index_options: IndexOptions::new(snapshot, day, limits, Default::default()),
+            versions: Versions::default(),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
 
@@ -234,9 +254,7 @@ mod tests {
     use rust_decimal::dec;
 
     use super::*;
-    use crate::application::index_options::Volatility;
     use crate::domain::alert::Area;
-    use crate::domain::index_options::limits::IndexLimits;
     use crate::domain::limit::{Limit, Limited, Scope};
     use crate::domain::tracker::Tracker;
 
@@ -294,24 +312,8 @@ mod tests {
             limit(Limited::Position, dec!(1000)),
             limit(Limited::OpenInterest, dec!(100000)),
         ];
-        let index_options = IndexOptions::new(&snapshot, DAY, IndexLimits::default(), Volatility::default());
         let funds = Funds { of: Some(DAY), by_client: (0..clients).map(|c| (format!("C{c}"), funds)).collect() };
-        (
-            live,
-            market,
-            Basis {
-                snapshot,
-                day: DAY,
-                limits: Limits::new(limits),
-                rules: Rules::default(),
-                funds,
-                delta_open_interest: DeltaOpenInterest::default(),
-                market_wide: MarketWide::default(),
-                closed: HashSet::new(),
-                index_options,
-                versions: Versions::default(),
-            },
-        )
+        (live, market, Basis { limits: Limits::new(limits), funds, ..Basis::empty(&snapshot, DAY) })
     }
 
     fn quote(price: Decimal) -> Quote {

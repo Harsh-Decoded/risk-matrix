@@ -38,6 +38,16 @@ pub struct TradeChange {
     pub standing: Standing,
 }
 
+/// A trade of the exchange with a buyer and a seller among ours, by the IDs that the order systems have for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnTrade {
+    pub contract: i64,
+    /// The exchange's.
+    pub number: String,
+    pub buyer: String,
+    pub seller: String,
+}
+
 /// A line whose contract is not known yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WaitingLine {

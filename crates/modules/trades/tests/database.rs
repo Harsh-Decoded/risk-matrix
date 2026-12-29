@@ -426,6 +426,51 @@ async fn a_file_without_a_date_in_its_name_is_read_on_its_day_only(db: PgPool) {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r31_trades_with_both_sides_ours_are_found_once_and_forgotten_with_their_file(db: PgPool) {
+    let mut desk = Desk::new(db).await;
+    let (mut one, mut two) = (desk.one(), desk.two());
+    let mut own = OwnTrades::new(desk.db.clone());
+    let found = |own: &OwnTrades| -> Vec<(String, String, String)> {
+        own.found().iter().map(|t| (t.number.clone(), t.buyer.clone(), t.seller.clone())).collect()
+    };
+    let is = |number: &str, buyer: &str, seller: &str| (number.into(), buyer.into(), seller.into());
+    assert!(own.step(DAY).await.unwrap(), "that there are none is news too");
+    assert!(!own.step(DAY).await.unwrap());
+
+    // the other side can be in the file of another order system, and a number means nothing in another contract
+    let bought = ["1,A,B,50,100,10,", "2,A,B,50,100,10,", "3,A,B,50,100,10,", ",A,B,50,100,10,"];
+    desk.write("one", &bought);
+    desk.write("two", &["1,C,S,50,100,10,", "2,C,S,50,100,20,", "3,A,S,50,100,10,"]);
+    desk.step(&mut one).await;
+    assert!(!own.step(DAY).await.unwrap());
+    desk.step(&mut two).await;
+    assert!(own.step(DAY).await.unwrap());
+    assert_eq!(found(&own), [is("1", "A", "C"), is("3", "A", "A")]);
+    assert_eq!(own.without_number(), 1);
+
+    // one trade of the exchange can be split over several IDs
+    let split = ["1,C,S,50,100,10,", "2,C,S,50,100,20,", "3,A,S,50,100,10,", "1,D,S,50,100,10,"];
+    desk.write("two", &split);
+    desk.step(&mut two).await;
+    assert!(own.step(DAY).await.unwrap());
+    assert_eq!(found(&own), [is("1", "A", "C"), is("3", "A", "A"), is("1", "A", "D")]);
+    let mut restarted = OwnTrades::new(desk.db.clone());
+    assert!(restarted.step(DAY).await.unwrap());
+    assert_eq!(found(&restarted), found(&own));
+
+    // the order system takes everything back but one line
+    desk.write("two", &["1,D,S,50,100,10,"]);
+    desk.step(&mut two).await;
+    desk.now += SignedDuration::from_secs(5);
+    desk.step(&mut two).await;
+    assert!(own.step(DAY).await.unwrap());
+    assert_eq!((found(&own), own.without_number()), (vec![is("1", "A", "D")], 1));
+    assert!(own.step(DAY.tomorrow().unwrap()).await.unwrap());
+    assert_eq!((found(&own), own.without_number()), (vec![], 0));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn a_full_day_is_read_in_a_few_seconds(db: PgPool) {
     let desk = Desk::new(db).await;
     let line = |n: u32| format!("{n},T{},B,1,{},10,09:15:01\n", n % 500, dec!(100) + Decimal::from(n % 100));
@@ -436,4 +481,16 @@ async fn a_full_day_is_read_in_a_few_seconds(db: PgPool) {
     println!("100,000 lines in {:?}", begin.elapsed());
     assert_eq!(desk.changes(0).await.len(), 100_000);
     assert!(begin.elapsed().as_secs() < 20);
+
+    // every tenth one has its other side in another file
+    let other = |n: u32| format!("{n},T{},S,1,100,10,09:15:01\n", n % 300);
+    fs::write(desk.file("two"), (1..=100_000).step_by(10).map(other).collect::<String>()).unwrap();
+    let mut two = desk.two();
+    while two.step(Some(&desk.finder), desk.now).await.more {}
+    let begin = std::time::Instant::now();
+    let mut own = OwnTrades::new(desk.db.clone());
+    own.step(DAY).await.unwrap();
+    println!("both sides of {} trades found in {:?}", own.found().len(), begin.elapsed());
+    assert_eq!(own.found().len(), 10_000);
+    assert!(begin.elapsed().as_secs() < 5);
 }

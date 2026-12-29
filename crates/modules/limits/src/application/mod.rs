@@ -2,6 +2,7 @@
 
 pub mod ban_watch;
 pub mod bans;
+pub mod both_sides;
 pub mod index_options;
 pub mod keeper;
 mod margins;
