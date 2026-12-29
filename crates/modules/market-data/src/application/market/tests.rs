@@ -7,6 +7,7 @@ use reference::{ClosingPrices, Contract, DayState, Identity, SegmentDay, Terms, 
 use rust_decimal::dec;
 
 use super::*;
+use crate::domain::option_price::Shock;
 use crate::domain::quote::{Greeks, NoGreeks, VolatilityFrom};
 
 const TODAY: Date = Date::constant(2026, 12, 29);
@@ -509,6 +510,33 @@ fn a_busy_line_and_many_greeks_are_no_trouble() {
     let start = Instant::now();
     assert_eq!(m.renew_greeks(at(10, 0)).wanted, 5_000);
     assert!(start.elapsed() < Duration::from_millis(50) * slower, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_shock_moves_shares_and_futures_from_their_price_and_options_from_their_worth() {
+    let m = market_with_prices();
+    let down = [Shock { price: -0.1, volatility: 0.0 }, Shock { price: 0.0, volatility: 0.0 }];
+    let gains = |id, price| m.gains(id, price, &down, at(10, 1));
+    assert_eq!(gains(SHARE, Some(1500.0)), Some(vec![-150.0, 0.0]));
+    assert_eq!(gains(FUTURE, Some(24_120.0)), Some(vec![-2412.0, 0.0]));
+    assert_eq!(gains(FUTURE, None), None, "without a price nobody knows, and that is not zero");
+    assert_eq!(gains(CALL, Some(200.0)), None, "nobody asked for its Greeks");
+    m.want_greeks([CALL]);
+    m.renew_greeks(at(10, 1));
+    let call = gains(CALL, None).unwrap();
+    assert!((-200.5..-199.0).contains(&call[0]), "so far below its strike nothing is left of the 200: {call:?}");
+    assert_eq!(call[1], 0.0);
+}
+
+#[test]
+fn a_shock_changes_nothing_after_the_expiry() {
+    let m = market_with_prices();
+    m.want_greeks([CALL]);
+    let evening = ist::at(MONTHLY, 18, 0);
+    m.renew_greeks(evening);
+    let down = [Shock { price: -0.1, volatility: 0.5 }];
+    assert_eq!(m.gains(CALL, None, &down, evening), Some(vec![0.0]));
+    assert_eq!(m.gains(FUTURE, None, &down, evening), Some(vec![0.0]));
 }
 
 #[test]

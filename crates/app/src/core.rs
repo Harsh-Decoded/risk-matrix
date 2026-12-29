@@ -19,7 +19,8 @@ use crate::live_margins::Sources;
 use crate::node::{self, Role};
 use crate::settings::Installation;
 use crate::{
-    day, limits, live_figures, live_margins, margins, own_trades, positions, show_margins, show_positions, show_prices,
+    day, limits, live_figures, live_margins, margins, own_trades, positions, scenario_gains, show_margins,
+    show_positions, show_prices,
 };
 
 const CYCLE: Duration = Duration::from_secs(1);
@@ -60,6 +61,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let services = Routes::new(rpc::prices::server(show_prices::Answers(market.clone())))
         .add_service(rpc::positions::server(show_positions::source(Arc::clone(&positions))))
         .add_service(rpc::margins::server(about_margins))
+        .add_service(rpc::scenarios::server(scenario_gains::source(Arc::clone(&positions), market.clone())))
         .add_service(rpc::live::server(live_figures::source(live)));
     // Fails when another core answers. Nothing may be written before that.
     let answers = node::start(site, Role::Core, Arc::clone(&board), services, stop.clone())?;

@@ -8,3 +8,4 @@ pub mod keeper;
 mod margins;
 mod round;
 mod rule_figures;
+pub mod scenarios;

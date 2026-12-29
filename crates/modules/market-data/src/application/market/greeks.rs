@@ -45,7 +45,7 @@ impl GreeksReport {
 type AtTheMoney = HashMap<usize, Option<f64>>;
 
 impl OptionRole {
-    fn moment(&self, forward: f64, at: Timestamp) -> Moment {
+    pub(super) fn moment(&self, forward: f64, at: Timestamp) -> Moment {
         let years = (self.expiry.as_second() - at.as_second()) as f64 / SECONDS_A_YEAR;
         Moment { side: self.side, strike: self.strike, forward, years }
     }

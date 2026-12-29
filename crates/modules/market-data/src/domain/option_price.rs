@@ -30,6 +30,14 @@ pub struct Moves {
     pub vega: f64,
 }
 
+/// How far prices move at once. -0.1 is 10% down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shock {
+    pub price: f64,
+    /// Of the volatility itself: 0.2 makes 15% of it 18%.
+    pub volatility: f64,
+}
+
 impl Moment {
     /// What exercising it now would bring.
     pub fn exercise_value(&self) -> f64 {
@@ -59,6 +67,12 @@ impl Moment {
             Side::Call => self.forward * normal(d1) - self.strike * normal(d2),
             Side::Put => self.strike * normal(-d2) - self.forward * normal(-d1),
         }
+    }
+
+    /// How much more it would be worth after `shock`.
+    pub fn gain(&self, volatility: f64, shock: Shock) -> f64 {
+        let after = Self { forward: self.forward * (1.0 + shock.price), ..*self };
+        after.price(volatility * (1.0 + shock.volatility)) - self.price(volatility)
     }
 
     pub fn moves(&self, volatility: f64) -> Moves {
@@ -226,6 +240,17 @@ mod tests {
         assert_eq!(call.implied_volatility(30_000.0), None, "above the price of the underlying");
         assert_eq!(Moment { forward: -5.0, ..call }.implied_volatility(10.0), None);
         assert_eq!(Moment { years: 0.0, ..call }.implied_volatility(1_100.0), None);
+    }
+
+    #[test]
+    fn a_shock_moves_the_underlying_and_the_volatility_together() {
+        let (call, volatility) = (at_the_money(Side::Call), 0.13);
+        let shock = |price, volatility| Shock { price, volatility };
+        assert_eq!(call.gain(volatility, shock(0.0, 0.0)), 0.0);
+        let after = Moment { forward: 24_060.0 * 0.9, ..call }.price(0.156);
+        near(call.gain(volatility, shock(-0.1, 0.2)), after - call.price(volatility), 1e-9);
+        // so far in the money the call gains what the underlying gains, less its time value
+        near(call.gain(volatility, shock(0.2, 0.0)), 24_060.0 * 1.2 - 24_000.0 - call.price(volatility), 1e-6);
     }
 
     #[test]

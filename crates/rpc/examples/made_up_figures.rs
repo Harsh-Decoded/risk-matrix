@@ -15,6 +15,7 @@ use rpc::live::{
 };
 use rpc::margins::{Delivery, LotMargin, LotSide, MarginSource};
 use rpc::prices::{self, FindQuotesRequest, FindQuotesResponse, ListedQuote, PriceSource, Quote};
+use rpc::scenarios::{ContractGains, FindGainsRequest, FindGainsResponse, Shock};
 use tokio::sync::mpsc::Sender;
 
 /// Prices are in ten-thousandths of a rupee, and this many are one paisa.
@@ -492,6 +493,28 @@ impl PriceSource for Answers {
 }
 
 impl Desk {
+    /// What the contracts would gain. A few options have no volatility.
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    fn gains(&self, request: &FindGainsRequest) -> FindGainsResponse {
+        let of_one = |contract: &Contract| {
+            let (symbol, _) = SYMBOLS[usize::try_from(contract.underlying - 1).unwrap()];
+            let now = worth(contract, &self.prices).0;
+            let gain = |shock: Shock| {
+                let moved = self.prices.iter().map(|price| price + (*price as f64 * shock.price).round() as i64);
+                let more_volatile = if contract.kind == "option" { now as f64 / 10.0 * shock.volatility } else { 0.0 };
+                ((worth(contract, &moved.collect::<Vec<_>>()).0 - now) as f64 + more_volatile) / 10_000.0
+            };
+            let shock_of = |s: &rpc::scenarios::Scenario| s.own.get(symbol).copied().or(s.usual).unwrap_or_default();
+            let is_known = contract.kind != "option" || contract.id % 31 != 0;
+            let gains = request.scenarios.iter().map(|s| gain(shock_of(s))).collect();
+            ContractGains { contract: contract.id, is_known, gains: if is_known { gains } else { Vec::new() } }
+        };
+        let day = kernel::ist::now().date().to_string();
+        FindGainsResponse { day, all: self.contracts.iter().map(of_one).collect() }
+    }
+}
+
+impl Desk {
     #[allow(clippy::cast_precision_loss)]
     fn quote(&self, contract: &Contract) -> ListedQuote {
         let paise = |price: i64| rupees(price / PRICE_PARTS);
@@ -607,6 +630,8 @@ async fn main() {
     });
     let shared = SharedDesk::default();
     let answers = Answers(Arc::clone(&shared));
+    let asked = answers.clone();
+    let gains = Arc::new(move |request: &FindGainsRequest| asked.ask(|desk| Ok(desk.gains(request))));
     let live = Arc::new(move |updates| {
         tokio::spawn(tell(updates, clients, positions, Arc::clone(&shared)));
     });
@@ -616,6 +641,7 @@ async fn main() {
         .add_service(rpc::live::server(live))
         .add_service(rpc::margins::server(answers.clone()))
         .add_service(rpc::prices::server(answers))
+        .add_service(rpc::scenarios::server(gains))
         .serve_with_incoming(incoming)
         .await
         .expect("the server runs");

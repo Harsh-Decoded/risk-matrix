@@ -23,7 +23,8 @@ use serde_json::json;
 
 use super::{
     alerts, audit, bans, calendar, client_list, clients, company_actions, contracts, day_load, funds, health, holders,
-    index_options, margins, opening, order_systems, quotes, results, saved, session, trades, underlyings, users,
+    index_options, margins, opening, order_systems, quotes, results, saved, scenarios, session, trades, underlyings,
+    users,
 };
 use crate::live::Message;
 use crate::problem::ProblemBody;
@@ -104,6 +105,19 @@ fn samples() -> String {
     let line = [("client", "C001"), ("segment", "NSEFO"), ("loss_percent", "5"), ("warn_percent", "80")];
     let line = line.map(|(field, text)| (field.to_string(), text.to_string())).into();
     out.add("DeskLines", super::entered::Lines { lines: vec![line] });
+    let scenario = [("name", "Large fall"), ("price", "-10"), ("volatility", "0"), ("counts", "yes")];
+    let scenario = super::entered::fields(scenario.map(|(field, text)| (field, Some(text.to_string()))));
+    out.add(
+        "ScenarioGains",
+        scenarios::ScenarioGains {
+            day: "2026-12-29".into(),
+            scenarios: vec![scenario],
+            contracts: vec![
+                scenarios::ContractGains { contract: 1, gains: Some(vec![-8.5]) },
+                scenarios::ContractGains { contract: 2, gains: None },
+            ],
+        },
+    );
     live_samples(&mut out);
     let funds = funds::ClientFunds {
         code: "C001".into(),

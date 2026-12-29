@@ -40,6 +40,7 @@ import type {
   Quotes,
   RoleLines,
   Runs,
+  ScenarioGains,
   SignedInUser,
   Underlyings,
   UnknownTraders,
@@ -281,6 +282,30 @@ export const deskLines = {
     }
   ]
 } satisfies DeskLines
+
+export const scenarioGains = {
+  "day": "2026-12-29",
+  "scenarios": [
+    {
+      "counts": "yes",
+      "name": "Large fall",
+      "price": "-10",
+      "volatility": "0"
+    }
+  ],
+  "contracts": [
+    {
+      "contract": 1,
+      "gains": [
+        -8.5
+      ]
+    },
+    {
+      "contract": 2,
+      "gains": null
+    }
+  ]
+} satisfies ScenarioGains
 
 export const bans = {
   "is_known": true,

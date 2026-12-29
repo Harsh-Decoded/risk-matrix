@@ -456,8 +456,17 @@ export type Runs = { runs: RunLine[] }
 // ───────────────────────────── limits, funds and alerts ─────────────────────────────
 /** What stands in the fields of a line that the desk enters, by name. Nothing empty is in it. */
 export type DeskLine = Partial<Record<string, string>>
-/** Limits, limits on index options, rules, or special sessions. */
+/** Limits, limits on index options, rules, scenarios, or special sessions. */
 export type DeskLines = { lines: DeskLine[] }
+
+/** What positions would gain if each scenario came true now. */
+export type ScenarioGains = {
+  /** YYYY-MM-DD */
+  day: string
+  scenarios: DeskLine[]
+  /** in rupees for quantity 1, in the order of the scenarios; nothing when a price, a volatility or a rate is missing */
+  contracts: { contract: number; gains: number[] | null }[]
+}
 
 /** Amounts are in rupees. */
 export type ClientFunds = {
