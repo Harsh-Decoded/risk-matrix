@@ -57,6 +57,8 @@ struct Shared {
     broken: Mutex<Vec<String>>,
     /// What the file server says to a wrong password instead of the usual. After an empty text it is gone.
     refusal: Mutex<Option<&'static str>>,
+    /// What the file server says to any user, before a password comes.
+    closed: Mutex<Option<&'static str>>,
     /// Web servers that take a request and never answer.
     silent: Mutex<Vec<String>>,
 }
@@ -167,6 +169,11 @@ impl Exchanges {
     /// What the file server says to a wrong password from now on. After an empty text it is gone.
     pub fn refuses_with(&self, refusal: &'static str) {
         *self.shared.refusal.lock().unwrap() = Some(refusal);
+    }
+
+    /// What the file server says to any user from now on, before a password comes.
+    pub fn is_closed_with(&self, words: Option<&'static str>) {
+        *self.shared.closed.lock().unwrap() = words;
     }
 
     /// This web server takes a request and never answers.
@@ -321,7 +328,7 @@ async fn serve_files(stream: impl AsyncRead + AsyncWrite + Unpin, tls: &TlsAccep
             shared.heard.lock().unwrap().push(line.trim_end().to_string());
         }
         say = match command {
-            "USER" => "331 password please".into(),
+            "USER" => shared.closed.lock().unwrap().unwrap_or("331 password please").into(),
             "PASS" if value == password() => "230 signed in".into(),
             "PASS" => match *shared.refusal.lock().unwrap() {
                 Some("") => return,

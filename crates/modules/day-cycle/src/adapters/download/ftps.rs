@@ -53,17 +53,17 @@ impl<'a> Ftps<'a> {
         out.expect(&[220]).await?;
         out.send("USER", user).await?;
         let mut reply = out.reply().await?;
-        let wants_password = reply.code == 331;
-        if wants_password {
+        // before a password was sent, nothing can count against the login
+        if ![230, 331].contains(&reply.code) {
+            return Err(out.unexpected(&reply));
+        }
+        if reply.code == 331 {
             // the server can have counted the password also when nothing comes back
             let refused = |problem: Fault| Fault::Refused { why: problem.to_string(), is_wrong: false };
             out.send("PASS", password).await.map_err(refused)?;
             reply = out.reply().await.map_err(refused)?;
         }
         if reply.code != 230 {
-            if !wants_password && reply.code < 500 {
-                return Err(out.unexpected(&reply));
-            }
             return Err(Fault::Refused { why: out.said(&reply), is_wrong: reply.is_about_the_login() });
         }
         // the connections of the files are secured too, and nothing in a file is changed on its way

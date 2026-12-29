@@ -600,6 +600,22 @@ async fn r25_a_refused_sign_in_at_the_file_server_waits_ten_minutes() {
 }
 
 #[tokio::test]
+async fn r25_a_file_server_that_wants_no_password_has_refused_no_login() {
+    let mut desk = Desk::new(Segment::Mcx).await;
+    desk.write("mcx", &mcx_login());
+    desk.exchanges.is_closed_with(Some("530 Down for maintenance until 08:20."));
+    for hour in [6, 7, 8] {
+        let check = desk.at(TUESDAY, hour, 10).await;
+        assert_eq!((desk.times("USER desk"), check.state), (1, State::Waiting), "{hour}");
+        assert!(check.detail.contains("the server says 530 Down for maintenance until 08:20"), "{check:?}");
+    }
+    desk.exchanges.is_closed_with(None);
+    desk.exchanges.publish("Common/Contract Master/CTCLContractMaster/MCXScrips.bcp", "x");
+    desk.at(TUESDAY, 8, 20).await;
+    assert!(desk.has("2026-12-29/MCXScrips.bcp"));
+}
+
+#[tokio::test]
 async fn r25_a_login_that_the_file_server_calls_wrong_is_tried_once() {
     let mut desk = Desk::new(Segment::Mcx).await;
     desk.write("mcx", &mcx_login_with("other"));
@@ -614,12 +630,15 @@ async fn r25_a_login_that_the_file_server_calls_wrong_is_tried_once() {
 async fn r25_a_site_that_is_down_has_refused_nobody_and_is_asked_every_ten_minutes() {
     let mut desk = Desk::new(Segment::NseFo).await;
     let place = "www.connect2nse.com/extranet-api/login/2.0";
-    desk.exchanges.publish_as(place, 503, "text/html", "<html>");
     desk.write("nse", &nse_login());
-    for minute in [0, 10, 20, 30] {
-        let check = desk.at(MONDAY, 18, minute).await;
-        assert_eq!(desk.times(place), 1, "{minute}");
-        assert!(!check.detail.contains("refused"), "{check:?}");
+    // the last ones come from what stands before the site, and it has looked at no login either
+    for (hour, status) in [(18, 503), (19, 403), (20, 429), (21, 404)] {
+        desk.exchanges.publish_as(place, status, "text/html", "<html>");
+        for minute in [0, 10, 20, 30] {
+            let check = desk.at(MONDAY, hour, minute).await;
+            assert_eq!(desk.times(place), 1, "{status} {minute}");
+            assert!(!check.detail.contains("refused"), "{check:?}");
+        }
     }
 }
 

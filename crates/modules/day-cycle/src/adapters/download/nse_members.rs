@@ -91,8 +91,9 @@ fn codes(said: &Value) -> Vec<i64> {
     }
 }
 
-/// Why there is no token. A site that is out of order has looked at no login, so it has refused none. A number that nobody
-/// knows counts as a refusal, because a few wrong passwords lock the login.
+/// Why there is no token. A site that is out of order has looked at no login, so it has refused none, and neither has what
+/// stands before the site and answers with a page. A number that nobody knows counts as a refusal, because a few wrong
+/// passwords lock the login.
 fn refusal(status: StatusCode, said: &Value) -> Fault {
     let codes = codes(said);
     let is_one_of = |numbers: &[i64]| codes.iter().any(|c| numbers.contains(c));
@@ -103,7 +104,9 @@ fn refusal(status: StatusCode, said: &Value) -> Fault {
     if status == StatusCode::OK && said.is_null() {
         return Fault::Broken("the site sends a page instead of an answer".into());
     }
-    if is_one_of(&OUT_OF_ORDER) || codes.is_empty() && status.is_server_error() {
+    // the one status that is about the login
+    let is_page = said.is_null() && status != StatusCode::UNAUTHORIZED;
+    if is_page || is_one_of(&OUT_OF_ORDER) || codes.is_empty() && status.is_server_error() {
         return Fault::Broken(why);
     }
     Fault::Refused { why, is_wrong: false }
@@ -225,7 +228,10 @@ mod tests {
             (200, "<html>back soon</html>", Fault::Broken("the site sends a page instead of an answer".into())),
             (200, r#"{"responseCode":[607]}"#, refused("somebody else is signed in with this login (607)")),
             (200, r#"{"responseCode":[999]}"#, refused("the site says 200 with code 999")),
-            (403, "", refused("the site says 403")),
+            (403, "<html>no programs</html>", Fault::Broken("the site says 403".into())),
+            (429, "", Fault::Broken("the site says 429".into())),
+            (401, "", refused("the site says 401")),
+            (403, r#"{"responseCode":[999]}"#, refused("the site says 403 with code 999")),
         ] {
             exchanges.publish_as("www.connect2nse.com/extranet-api/login/2.0", status, "", answer);
             let problem = Session::sign_in(&secured, &read(&nse_login())).await.err().unwrap();
