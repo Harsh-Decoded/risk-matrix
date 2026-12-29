@@ -129,3 +129,19 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - A sum in a table is empty when every figure in it is unknown. It was zero.
 - Day history names a trading day that nobody closed as soon as a later day is loaded. It was silent about it until a later
   day was closed.
+
+### Fixed
+- A fetched file that the load refuses is asked for again until a good one comes, and the status page names it. It was kept
+  for the whole day.
+- Contracts of BSE and MCX that come out later in the morning are fetched too. From half past eight on, those of the day
+  before were good enough without a word.
+- One site that does not answer, or one file of MCX that cannot be used, no longer keeps the other files away.
+- A refused login at NSE or MCX is not tried again after a new start, and MCX's server is not asked again with a login that
+  it calls wrong.
+- A file in `infra/settings/certificates` that is no certificate no longer stops intake. The status page names it.
+- The line `Downloads` names the newest SPAN file of MCX, so that an old one is seen.
+
+### Security
+- A certificate that names an address in the own network as the place of its issuer leads nowhere, and what lies at such an
+  address is kept only when it is a certificate.
+- What a server says about a refused login is shown without the user and the password.

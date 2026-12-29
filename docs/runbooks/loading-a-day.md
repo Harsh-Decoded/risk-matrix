@@ -57,16 +57,29 @@ key =
 ```
 
 The key is the one that NSE sends by e-mail when a member registers for the interface of this site, and login and password
-are those of this registration too. The files are read again before each look, so no restart is needed. A login that is left
-empty means that its files are placed by hand. Ask both exchanges whether they must know the server's address in the internet.
+are those of this registration too. A login that is left empty means that its files are placed by hand. Ask both exchanges
+whether they must know the server's address in the internet.
+
+After every change of a login, start intake again. Many editors write a new file, and the running program keeps the old one:
+
+```sh
+docker compose restart intake
+```
 
 | It says | What to do |
 |---|---|
 | `… not there yet` | Nothing. The exchange has not published them. |
 | `late: …` | Look on the exchange's website. If the file is there, place it by hand. |
+| `… is the same as on an earlier day` | BSE or MCX has not replaced its contracts yet. If the website has newer ones, place them by hand. |
+| `in use until a newer one comes: …` | Nothing. BSE's contracts have the date of the day before, and may be the right ones. |
+| `refused by the load, and asked for again: …` | The page Day load says what is wrong with the file. If it stays, get it from the website, or use `Take refused files` when it is right after all. |
+| `the newest MCX SPAN is …` | Compare the time in its name with the clock. Nobody knows when the next one is due, so an old one is no warning. |
+| `the site has not answered yet` | Nothing at first. The other sites go on. |
 | `… refused the sign-in …: tried again at …` | Nothing at first. If it stays, check the login on the website. |
-| `… not tried again until the login is changed` | The password is wrong or has ended. Write the new one into the file. More tries would lock the login. |
+| `… not tried again until the login is changed` | The password is wrong or has ended. Try it on the website, write the right one into the file, and start intake again. Starting alone tries nothing, because more tries would lock the login. If the login was right after all, save the file again before the start. |
 | `nobody we know has signed its certificate` | See below. |
+| `certificate …: …, so it is not used` | The file in `infra/settings/certificates` is no certificate. Often it is a page that was saved instead. |
+| `nothing is fetched, so every file is placed by hand: …` | The program cannot read the certificates that the system knows. Everything else goes on. |
 | `its certificate has ended`, `… is for another server` | The mistake is on the other side. Place the files by hand until it is put right. |
 
 **A certificate that nobody we know has signed.** The program checks that the other side is the exchange. When an exchange
