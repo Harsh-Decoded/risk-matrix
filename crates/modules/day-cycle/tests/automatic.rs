@@ -101,7 +101,7 @@ fn is_complete(checks: &[Check]) -> bool {
 
 /// What the client's day and month came to in a segment.
 async fn gains(db: &mut PgConnection, day: Date, client: &str, segment: Segment) -> (Decimal, Decimal) {
-    let all = client_days(db, (day, day), Some(client)).await.unwrap();
+    let all = client_days(db, (day, day), Some(&[client.into()])).await.unwrap();
     let mine = all.into_iter().find(|d| d.segment == segment).unwrap_or_else(|| panic!("{client} on {day}"));
     assert!(mine.result.is_complete, "{client} on {day}");
     (mine.result.gains.day, mine.result.gains.month)

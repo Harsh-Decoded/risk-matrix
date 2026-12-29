@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Note } from '@/components/app/text'
 import { fmtInt } from '@/lib/format'
 import type { SegmentMtm } from '@/lib/live/sums'
-import type { MoneyUnit } from './money'
+import type { MoneyUnit } from '@/lib/money'
 import { Result } from './Result'
 
 export function SegmentCard({ shares, unit }: { shares: readonly SegmentMtm[]; unit: MoneyUnit }) {

@@ -13,15 +13,18 @@ import type {
   ClientList,
   ClientNames,
   ClientsOfUser,
+  CompanyActions,
   ContractDay,
   Contracts,
   DayAlerts,
+  DayHistory,
   DayLoad,
   DayTrades,
   Deliveries,
   DeskLines,
   Endings,
   Health,
+  HeldAtClose,
   IndexOptions,
   KeptMargins,
   Layouts,
@@ -1092,6 +1095,135 @@ export const monthResults = {
     }
   ]
 } satisfies MonthResults
+
+export const dayHistory = {
+  "first": "2026-12-29",
+  "last": "2026-12-29",
+  "days": [
+    {
+      "day": "2026-12-29",
+      "mtm": "120",
+      "missing": [
+        "MCX"
+      ],
+      "is_complete": false
+    }
+  ],
+  "results": [
+    {
+      "day": "2026-12-29",
+      "client": "C001",
+      "segment": "NSEFO",
+      "mtm": "120",
+      "trades_mtm": "-5.5",
+      "month_mtm": "900",
+      "is_complete": false
+    }
+  ]
+} satisfies DayHistory
+
+export const heldAtClose = {
+  "day": "2026-12-29",
+  "result": {
+    "day": "2026-12-29",
+    "mtm": "120",
+    "missing": [
+      "MCX"
+    ],
+    "is_complete": false
+  },
+  "positions": [
+    {
+      "client": "C001",
+      "segment": "NSEFO",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "underlying": "INDEX",
+      "carried": 0,
+      "bought": 75,
+      "sold": 25,
+      "quantity": 50,
+      "price": "24000.5",
+      "mtm": "120",
+      "trades_mtm": "-5.5",
+      "month_mtm": "900"
+    },
+    {
+      "client": "C001",
+      "segment": "NSEFO",
+      "contract_id": 5,
+      "contract": null,
+      "underlying": null,
+      "carried": 0,
+      "bought": 75,
+      "sold": 25,
+      "quantity": 50,
+      "price": null,
+      "mtm": null,
+      "trades_mtm": null,
+      "month_mtm": null
+    }
+  ]
+} satisfies HeldAtClose
+
+export const companyActions = {
+  "first": "2026-12-29",
+  "last": "2026-12-29",
+  "reach": "2026-12-29",
+  "actions": [
+    {
+      "ex_date": "2026-12-29",
+      "symbol": "ACME",
+      "underlying_id": 7,
+      "purpose": "Bonus 1:1",
+      "taken_as": "2 shares for 1",
+      "changes_share": true,
+      "is_unclear": false
+    },
+    {
+      "ex_date": "2026-12-29",
+      "symbol": "ACME",
+      "underlying_id": 7,
+      "purpose": "Dividend - Rs 5 Per Share",
+      "taken_as": "a dividend of 5",
+      "changes_share": false,
+      "is_unclear": false
+    },
+    {
+      "ex_date": "2026-12-29",
+      "symbol": "ACME",
+      "underlying_id": 7,
+      "purpose": "Demerger",
+      "taken_as": "something that only a person can say",
+      "changes_share": true,
+      "is_unclear": true
+    }
+  ],
+  "changes": [
+    {
+      "day": "2026-12-29",
+      "segment": "NSEFO",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "became_id": 5,
+      "became": "INDEX 29 Dec 2026 future",
+      "lot_before": 50,
+      "lot_after": 100,
+      "lowered": null
+    },
+    {
+      "day": "2026-12-29",
+      "segment": "NSEFO",
+      "contract_id": 5,
+      "contract": "INDEX 29 Dec 2026 future",
+      "became_id": 6,
+      "became": null,
+      "lot_before": 50,
+      "lot_after": 100,
+      "lowered": "2.5"
+    }
+  ]
+} satisfies CompanyActions
 
 export const runs = {
   "runs": [

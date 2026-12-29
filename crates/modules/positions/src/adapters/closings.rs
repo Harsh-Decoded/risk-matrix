@@ -85,6 +85,13 @@ pub async fn newest_closed(db: &mut PgConnection) -> Result<Option<Date>, sqlx::
     day.as_deref().map(date).transpose()
 }
 
+/// The first day that was ever closed. What was before it is not known here.
+pub async fn oldest_closed(db: &mut PgConnection) -> Result<Option<Date>, sqlx::Error> {
+    let day: Option<String> =
+        sqlx::query_scalar("SELECT min(trading_day)::text FROM positions.closing").fetch_one(db).await?;
+    day.as_deref().map(date).transpose()
+}
+
 /// The segments of a day that are closed.
 pub async fn closed_segments(db: &mut PgConnection, day: Date) -> Result<Vec<Segment>, sqlx::Error> {
     let codes: Vec<String> = sqlx::query_scalar("SELECT segment FROM positions.closing WHERE trading_day = $1::date")
@@ -104,22 +111,22 @@ pub struct ClientDay {
     pub result: ClosedClient,
 }
 
-/// The results from `first` to `last`, of one client or of everybody, by day, client and segment.
+/// The results from `first` to `last`, of these clients or of everybody, by day, client and segment.
 pub async fn client_days(
     db: &mut PgConnection,
     (first, last): (Date, Date),
-    client: Option<&str>,
+    clients: Option<&[String]>,
 ) -> Result<Vec<ClientDay>, sqlx::Error> {
     type Row = (String, String, String, Decimal, Decimal, Decimal, bool);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT trading_day::text, segment, client, day_mtm, trades_mtm, month_mtm, is_complete
          FROM positions.client_day
-         WHERE trading_day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR client = $3)
+         WHERE trading_day BETWEEN $1::date AND $2::date AND ($3::text[] IS NULL OR client = ANY($3))
          ORDER BY trading_day, client COLLATE \"C\", segment",
     )
     .bind(first.to_string())
     .bind(last.to_string())
-    .bind(client)
+    .bind(clients)
     .fetch_all(db)
     .await?;
     rows.into_iter()
@@ -129,6 +136,23 @@ pub async fn client_days(
             Ok(ClientDay { day: date(&day)?, segment: segment(&code)?, result })
         })
         .collect()
+}
+
+/// How many results `client_days` would find.
+pub async fn count_client_days(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+    clients: Option<&[String]>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM positions.client_day
+         WHERE trading_day BETWEEN $1::date AND $2::date AND ($3::text[] IS NULL OR client = ANY($3))",
+    )
+    .bind(first.to_string())
+    .bind(last.to_string())
+    .bind(clients)
+    .fetch_one(db)
+    .await
 }
 
 /// What a client gained on a day in all segments that are closed.
@@ -204,11 +228,11 @@ pub async fn day_totals(
         .collect()
 }
 
-/// What was held at the end of a day, by one client or by everybody, by client and contract.
+/// What was held at the end of a day, by these clients or by everybody, by client and contract.
 pub async fn closed_positions(
     db: &mut PgConnection,
     day: Date,
-    client: Option<&str>,
+    clients: Option<&[String]>,
 ) -> Result<Vec<(Segment, ClosedPosition)>, sqlx::Error> {
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -227,11 +251,11 @@ pub async fn closed_positions(
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT segment, client, contract_id, quantity, bought, sold, paid, price, day_mtm, trades_mtm, month_mtm
          FROM positions.closing_line
-         WHERE trading_day = $1::date AND ($2::text IS NULL OR client = $2)
+         WHERE trading_day = $1::date AND ($2::text[] IS NULL OR client = ANY($2))
          ORDER BY client COLLATE \"C\", contract_id",
     )
     .bind(day.to_string())
-    .bind(client)
+    .bind(clients)
     .fetch_all(db)
     .await?;
     rows.into_iter()

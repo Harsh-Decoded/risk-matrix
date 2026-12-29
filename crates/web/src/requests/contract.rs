@@ -22,8 +22,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::{
-    alerts, audit, bans, calendar, client_list, clients, contracts, day_load, funds, health, holders, index_options,
-    margins, opening, order_systems, quotes, results, saved, session, trades, underlyings, users,
+    alerts, audit, bans, calendar, client_list, clients, company_actions, contracts, day_load, funds, health, holders,
+    index_options, margins, opening, order_systems, quotes, results, saved, session, trades, underlyings, users,
 };
 use crate::live::Message;
 use crate::problem::ProblemBody;
@@ -614,11 +614,59 @@ fn day_samples(out: &mut Samples) {
     let result = results::DayResult { day: DAY, mtm: Some("-125.5".into()), missing: vec!["MCX"], is_complete: true };
     let open = results::DayResult { day: DAY, mtm: None, missing: vec!["NSEFO", "MCX"], is_complete: false };
     out.add("MonthResults", results::MonthResults { days: vec![result, open] });
+    history_samples(out);
+    company_action_samples(out);
     let run = |result| {
         let day = (result == RunResult::Fine).then_some(DAY);
         Run { job: Job::Load, day, started: AT, ended: AT, result, summary: "loaded: Funds".into() }.into()
     };
     out.add("Runs", day_load::Runs { runs: RunResult::ALL.map(run).into() });
+}
+
+fn company_action_samples(out: &mut Samples) {
+    use reference::{ActionOf, Change, CompanyAction};
+    let action = |purpose: &str| {
+        let action =
+            CompanyAction { ex_date: DAY, symbol: "ACME".into(), purpose: purpose.into(), face_value: Some(dec!(10)) };
+        ActionOf { underlying: 7, action }.into()
+    };
+    let names = [(5, a_future())].into();
+    let change = |became, lowered| {
+        let of = Change { contract: 5, became, lot_before: 50, lot_after: 100, lowered };
+        company_actions::ContractChange::new(DAY, of, &names)
+    };
+    let actions = company_actions::CompanyActions {
+        first: DAY,
+        last: DAY,
+        reach: Some(DAY),
+        actions: ["Bonus 1:1", "Dividend - Rs 5 Per Share", "Demerger"].map(action).into(),
+        changes: vec![change(5, dec!(0)), change(6, dec!(2.5))],
+    };
+    out.add("CompanyActions", actions);
+}
+
+fn history_samples(out: &mut Samples) {
+    use positions::{ClientDay, ClosedClient, ClosedPosition, Gains};
+    let day = || results::DayResult { day: DAY, mtm: Some("120".into()), missing: vec!["MCX"], is_complete: false };
+    let gains = Gains { day: dec!(120), trades: dec!(-5.5), month: dec!(900) };
+    let result = ClosedClient { client: "C001".into(), gains, is_complete: false };
+    let history = results::DayHistory {
+        first: Some(DAY),
+        last: Some(DAY),
+        days: vec![day()],
+        results: vec![ClientDay { day: DAY, segment: Segment::NseFo, result }.into()],
+    };
+    out.add("DayHistory", history);
+    let name = a_future();
+    let position = |known: bool| {
+        let (price, gains) = (known.then_some(dec!(24000.5)), known.then_some(gains));
+        let client = "C001".into();
+        let of =
+            ClosedPosition { client, contract: 5, quantity: 50, bought: 75, sold: 25, paid: dec!(1000), price, gains };
+        results::HeldPosition::new(Segment::NseFo, of, known.then_some(&name))
+    };
+    let positions = vec![position(true), position(false)];
+    out.add("HeldAtClose", results::HeldAtClose { day: Some(DAY), result: Some(day()), positions });
 }
 
 fn opening_samples(out: &mut Samples) {

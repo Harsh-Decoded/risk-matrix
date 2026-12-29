@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { fmtDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { resultIn, shortResultIn, type MoneyUnit } from './money'
+import { resultIn, shortResultIn, type MoneyUnit } from '@/lib/money'
 import { ticks, type Bar } from './rules'
 
 const HEIGHT = 200

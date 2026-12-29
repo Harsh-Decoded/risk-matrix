@@ -1,5 +1,7 @@
 //! What a company does with its shares, read from the text of the exchange's list.
 
+use std::fmt;
+
 use jiff::civil::Date;
 use rust_decimal::{Decimal, RoundingStrategy};
 
@@ -91,6 +93,27 @@ impl Meaning {
     pub fn price(&self, before: Decimal) -> Decimal {
         let price = self.shares.price(before);
         self.rights.map_or(price, |r| r.price(price)).round_dp(6)
+    }
+}
+
+/// In words, for a person who compares it with the text of the list.
+impl fmt::Display for Meaning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut parts = Vec::new();
+        if !self.shares.is_one() {
+            parts.push(format!("{} shares for {}", self.shares.after.normalize(), self.shares.before.normalize()));
+        }
+        if let Some(Rights { new, held, price }) = self.rights {
+            let [new, held, price] = [new, held, price].map(|n| n.normalize());
+            parts.push(format!("{new} new for {held} held, to buy at {price}"));
+        }
+        if !self.dividend.is_zero() {
+            parts.push(format!("a dividend of {}", self.dividend.normalize()));
+        }
+        if self.is_unclear {
+            parts.push("something that only a person can say".into());
+        }
+        f.write_str(&parts.join(", "))
     }
 }
 

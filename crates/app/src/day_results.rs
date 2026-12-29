@@ -18,14 +18,14 @@ use crate::table::in_columns;
 pub async fn print(site: &Installation, day: Option<Date>, client: Option<String>) -> Result<ExitCode> {
     let mut db = database::connect(site).await?;
     let day = closed_or_newest(&mut db, day).await?;
-    let client = client.map(|c| c.trim().to_uppercase());
+    let picked = client.map(|c| vec![c.trim().to_uppercase()]);
     let closed = closed_segments(&mut db, day).await?;
-    let results = client_days(&mut db, (day, day), client.as_deref()).await?;
+    let results = client_days(&mut db, (day, day), picked.as_deref()).await?;
     let booked = positions::read_opening(&mut db, day).await?.map(|o| o.booked).unwrap_or_default();
-    let booked = booked.into_iter().filter(|b| client.as_ref().is_none_or(|c| b.client == *c)).collect();
+    let booked = booked.into_iter().filter(|b| picked.as_ref().is_none_or(|p| p.contains(&b.client))).collect();
     let mut out = text(day, &closed, &results, booked);
-    if let Some(client) = client {
-        out += &format!("\nHeld at the end\n{}", held(&mut db, day, &client).await?);
+    if let Some(picked) = picked {
+        out += &format!("\nHeld at the end\n{}", held(&mut db, day, &picked).await?);
     }
     print!("{out}");
     Ok(ExitCode::SUCCESS)
@@ -68,8 +68,8 @@ fn text(day: Date, closed: &[Segment], results: &[ClientDay], booked: Vec<Booked
     out
 }
 
-async fn held(db: &mut PgConnection, day: Date, client: &str) -> Result<String> {
-    let all = closed_positions(db, day, Some(client)).await?;
+async fn held(db: &mut PgConnection, day: Date, clients: &[String]) -> Result<String> {
+    let all = closed_positions(db, day, Some(clients)).await?;
     let names = contract_names(db, &all.iter().map(|(_, p)| p.contract).collect::<Vec<_>>()).await?;
     let rows = all.into_iter().map(|(segment, p)| {
         let name = names.get(&p.contract).map_or_else(String::new, |c| full_name(&c.identity));

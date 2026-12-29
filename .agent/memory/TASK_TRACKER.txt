@@ -72,6 +72,7 @@ P-6.9 | Margins, margin report, peak margin, delivery, concentration | done | ag
 P-6.10 | Overview, underlying view, market watch, messages about alerts | done | agent | 2026-12-28 | 2026-12-29 | ui/src/pages/{overview,positions,market-watch}, ui/src/shell
 P-6.11 | Opening file against our own positions, contracts that ended | done | agent | 2026-12-29 | 2026-12-29 | ui/src/pages/day-load, crates/web/src/requests/opening.rs
 P-6.12 | 50,000 positions with 20 pages: measured, live figures packed | done | agent | 2026-12-29 | 2026-12-29 | crates/web/src/live, ui/src/lib/live
+P-6.13 | Pages Day history and Company actions | done | agent | 2026-12-29 | 2026-12-29 | ui/src/pages/{day-history,company-actions}, crates/web/src/requests/{results,company_actions}.rs
 P-7   | Day cycle | in progress | agent (day cycle thread) | 2026-12-28 | 2026-12-29 | .agent/briefs/P-7_DAY_CYCLE.txt |
         branch claude/project-thread-pc03i9, decision 0070
 P-7.1 | Closed days: rows, results, commands | done | agent | 2026-12-29 | 2026-12-29 | pull request 20

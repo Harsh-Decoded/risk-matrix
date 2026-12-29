@@ -1,0 +1,31 @@
+DECISION 0081: The pages Day history and Company actions
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. Day history shows, for the days that are picked (the running month at first), what every client gained on each closed day in
+   each segment, by client, with the sum of the days. A day that is not complete is named with what is missing.
+2. A second part shows the positions at the end of any closed day, with the price they ended at. A result opens it with its day
+   and client.
+3. One look holds at most 100,000 results, about a month of 500 clients in all six segments. More is refused with words, not
+   cut short.
+4. The MTM of the month is what the closing stores: for what is held or was traded. Gains booked earlier in the month in
+   contracts that have expired are not in it, and the column says so.
+5. Company actions shows NSE's list from 30 days back to 60 days ahead, how each line was understood, how many clients hold
+   the share now, and the futures and options that changed. Nothing can be entered there: the list and the exchange's contract
+   files decide.
+6. A person without the right to see all clients sees only the own ones, in the counts too. Company actions are for everybody.
+7. Copies of the database have no page. They stand among the runs on the page Day load and in the check on the page Health.
+8. In every table a sum whose figures are all unknown stays empty. It was zero.
+
+OPTIONS CONSIDERED:
+A running total for each client; a form for company actions that the list lacks; a page for the copies.
+
+WHY:
+The sum of the picked days answers what a running total would, for any start. An entry by hand could contradict the contract
+file of the same day, and the broker's opening file already brings what the list lacks. A page with one line a day would say
+no more than the list of runs.
+
+REVISIT WHEN:
+A real ex-date shows a change that neither the list nor the contract files tell.

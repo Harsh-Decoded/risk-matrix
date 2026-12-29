@@ -1,16 +1,21 @@
 //! What was gained on the days that are over.
 
-use access::Right;
+use access::{Person, Right};
 use axum::Json;
 use axum::extract::State;
 use jiff::civil::Date;
 use kernel::Segment;
-use positions::DayTotal;
-use reference::Calendar;
-use serde::Serialize;
+use positions::{ClientDay, ClosedPosition, DayTotal};
+use reference::{Calendar, ContractName, contract_names};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 
-use super::{Answer, Web, newest_day};
+use super::{Answer, Asked, Web, newest_day};
 use crate::guard::Asker;
+use crate::problem::Problem;
+
+/// More of them would take the browser many seconds.
+const RESULTS_AT_MOST: i64 = 100_000;
 
 #[derive(Serialize)]
 pub struct MonthResults {
@@ -53,8 +58,179 @@ pub async fn month(State(web): Web, asker: Asker) -> Answer<MonthResults> {
     let mut db = web.database.acquire().await?;
     let Some(present) = newest_day(&mut db).await? else { return Ok(Json(MonthResults { days: Vec::new() })) };
     let days = (present.first_of_month(), present.yesterday().unwrap_or(present));
-    let own = (!asker.person.may(Right::SeeAllClients)).then_some(&asker.person.clients[..]);
-    let closed = positions::day_totals(&mut db, days, own).await?;
+    let closed = positions::day_totals(&mut db, days, whose(&asker.person, None).as_deref()).await?;
     let calendar = reference::calendar(&mut db).await?;
     Ok(Json(MonthResults { days: days_of(&calendar, days, &closed) }))
+}
+
+/// The clients whose results a person gets. `None` is everybody.
+fn whose(person: &Person, picked: Option<String>) -> Option<Vec<String>> {
+    match picked {
+        Some(client) => Some(if person.may_see(&client) { vec![client] } else { Vec::new() }),
+        None => (!person.may(Right::SeeAllClients)).then(|| person.clients.clone()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct WhichResults {
+    /// Without them, the month of the newest closed day until that day.
+    first: Option<Date>,
+    last: Option<Date>,
+    /// Without it, all that the person sees.
+    client: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct DayHistory {
+    /// The days that were looked at. Empty while no day is closed.
+    pub first: Option<Date>,
+    pub last: Option<Date>,
+    /// The trading days among them, in order.
+    pub days: Vec<DayResult>,
+    /// By day, client and segment.
+    pub results: Vec<ClientResult>,
+}
+
+/// What a client gained on a day in one segment. Amounts are in rupees, as texts.
+#[derive(Serialize)]
+pub struct ClientResult {
+    pub day: Date,
+    pub client: String,
+    pub segment: &'static str,
+    pub mtm: String,
+    /// Of the day's own trades alone.
+    pub trades_mtm: String,
+    /// Since the start of the month.
+    pub month_mtm: String,
+    /// Otherwise a price, a trade or an opening position is missing.
+    pub is_complete: bool,
+}
+
+impl From<ClientDay> for ClientResult {
+    fn from(of: ClientDay) -> Self {
+        let gains = of.result.gains;
+        Self {
+            day: of.day,
+            client: of.result.client,
+            segment: of.segment.code(),
+            mtm: text(gains.day),
+            trades_mtm: text(gains.trades),
+            month_mtm: text(gains.month),
+            is_complete: of.result.is_complete,
+        }
+    }
+}
+
+fn text(amount: Decimal) -> String {
+    amount.normalize().to_string()
+}
+
+pub async fn history(State(web): Web, asker: Asker, Asked(which): Asked<WhichResults>) -> Answer<DayHistory> {
+    let mut db = web.database.acquire().await?;
+    let known = positions::oldest_closed(&mut db).await?.zip(positions::newest_closed(&mut db).await?);
+    let Some((oldest, newest)) = known else {
+        return Ok(Json(DayHistory { first: None, last: None, days: Vec::new(), results: Vec::new() }));
+    };
+    let last = which.last.unwrap_or(newest);
+    let first = which.first.unwrap_or_else(|| last.first_of_month());
+    if first > last {
+        return Err(Problem::unusable("The first day is after the last one."));
+    }
+    let clients = whose(&asker.person, which.client);
+    let count = positions::count_client_days(&mut db, (first, last), clients.as_deref()).await?;
+    if count > RESULTS_AT_MOST {
+        return Err(Problem::unusable("These days have too many results to show. Choose fewer days or one client."));
+    }
+    let results = positions::client_days(&mut db, (first, last), clients.as_deref()).await?;
+    let closed = positions::day_totals(&mut db, (first, last), clients.as_deref()).await?;
+    let calendar = reference::calendar(&mut db).await?;
+    Ok(Json(DayHistory {
+        first: Some(first),
+        last: Some(last),
+        // nobody counted before the first closed day, and what comes after the newest is not over
+        days: days_of(&calendar, (first.max(oldest), last.min(newest)), &closed),
+        results: results.into_iter().map(ClientResult::from).collect(),
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct WhichHeld {
+    /// Without it, the newest closed one.
+    day: Option<Date>,
+    client: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct HeldAtClose {
+    /// Empty while no day is closed.
+    pub day: Option<Date>,
+    /// Empty when nothing traded on the day.
+    pub result: Option<DayResult>,
+    /// By client and contract.
+    pub positions: Vec<HeldPosition>,
+}
+
+/// One contract of a client at the end of a day. Prices are in the currency of the contract, amounts in rupees.
+#[derive(Serialize)]
+pub struct HeldPosition {
+    pub client: String,
+    pub segment: &'static str,
+    pub contract_id: i64,
+    /// Empty when nobody knows the contract any more.
+    pub contract: Option<String>,
+    pub underlying: Option<String>,
+    /// From the day before.
+    pub carried: i64,
+    pub bought: i64,
+    pub sold: i64,
+    /// At the end. Below zero when sold.
+    pub quantity: i64,
+    pub price: Option<String>,
+    /// Empty when a price or the rate of a currency was missing.
+    pub mtm: Option<String>,
+    pub trades_mtm: Option<String>,
+    pub month_mtm: Option<String>,
+}
+
+impl HeldPosition {
+    pub fn new(segment: Segment, of: ClosedPosition, name: Option<&ContractName>) -> Self {
+        Self {
+            client: of.client,
+            segment: segment.code(),
+            contract_id: of.contract,
+            contract: name.map(|n| n.identity.to_string()),
+            underlying: name.map(|n| n.underlying.clone()),
+            carried: of.quantity - of.bought + of.sold,
+            bought: of.bought,
+            sold: of.sold,
+            quantity: of.quantity,
+            price: of.price.map(text),
+            mtm: of.gains.map(|g| text(g.day)),
+            trades_mtm: of.gains.map(|g| text(g.trades)),
+            month_mtm: of.gains.map(|g| text(g.month)),
+        }
+    }
+}
+
+pub async fn held(State(web): Web, asker: Asker, Asked(which): Asked<WhichHeld>) -> Answer<HeldAtClose> {
+    let mut db = web.database.acquire().await?;
+    let day = match which.day {
+        Some(day) => Some(day),
+        None => positions::newest_closed(&mut db).await?,
+    };
+    let Some(day) = day else { return Ok(Json(HeldAtClose { day: None, result: None, positions: Vec::new() })) };
+    let clients = whose(&asker.person, which.client);
+    let closed = positions::day_totals(&mut db, (day, day), clients.as_deref()).await?;
+    let calendar = reference::calendar(&mut db).await?;
+    let held = positions::closed_positions(&mut db, day, clients.as_deref()).await?;
+    let names = contract_names(&mut db, &held.iter().map(|(_, p)| p.contract).collect::<Vec<_>>()).await?;
+    let line = |(segment, p): (Segment, ClosedPosition)| {
+        let name = names.get(&p.contract);
+        HeldPosition::new(segment, p, name)
+    };
+    Ok(Json(HeldAtClose {
+        day: Some(day),
+        result: days_of(&calendar, (day, day), &closed).pop(),
+        positions: held.into_iter().map(line).collect(),
+    }))
 }

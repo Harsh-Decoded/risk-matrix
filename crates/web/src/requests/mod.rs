@@ -7,6 +7,7 @@ mod bans;
 mod calendar;
 mod client_list;
 mod clients;
+mod company_actions;
 #[cfg(test)]
 mod contract;
 mod contracts;
@@ -127,7 +128,10 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .get("/api/lot-margins", One(&[Right::SeeOwnPositions]), margins::per_lot)
         .get("/api/kept-margins", One(&[Right::SeeOwnPositions]), margins::kept)
         .get("/api/quotes", One(&[Right::SeeOwnPositions]), quotes::list)
+        .get("/api/results", One(&[Right::SeeOwnPositions]), results::history)
         .get("/api/results/month", One(&[Right::SeeOwnPositions]), results::month)
+        .get("/api/results/positions", One(&[Right::SeeOwnPositions]), results::held)
+        .get("/api/company-actions", One(&[Right::SeeOwnPositions]), company_actions::list)
         .get("/api/calendar", One(&[Right::SeeOwnPositions]), calendar::holidays)
         .get("/api/special-sessions", One(&[Right::SeeOwnPositions]), special_sessions::list)
         .put("/api/special-sessions", LOAD_DAYS, special_sessions::change)

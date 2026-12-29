@@ -10,7 +10,7 @@ import { Note } from '@/components/app/text'
 import { fmtDate } from '@/lib/format'
 import { useMonthResults } from './data'
 import { MonthChart } from './MonthChart'
-import { resultIn, type MoneyUnit } from './money'
+import { resultIn, type MoneyUnit } from '@/lib/money'
 import { Result } from './Result'
 import { barsOf, type Bar } from './rules'
 

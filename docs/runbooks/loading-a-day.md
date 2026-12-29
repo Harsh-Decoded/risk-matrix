@@ -135,6 +135,8 @@ docker compose exec core app company-actions              # of the newest loaded
 docker compose exec core app company-actions 2026-12-30
 ```
 
+The page Company actions shows the same for all days from 30 back to 60 ahead, and how many clients hold the share.
+
 ## Clients
 
 `docs/templates/clients.csv` shows the columns. A client has a PAN of its own or belongs to a broker account, never both.

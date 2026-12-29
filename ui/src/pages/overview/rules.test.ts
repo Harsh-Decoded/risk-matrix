@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Book, type Picture } from '@/lib/live/book'
 import { margin, news, position, state, whole } from '@/lib/live/live.fixtures'
 import type { DayResult, Health } from '@/lib/server/types'
-import { resultIn, shortResultIn, sizeIn } from './money'
+import { resultIn, shortResultIn, sizeIn } from '@/lib/money'
 import { barsOf, fundsInWords, largestLosses, missingNow, mostUsed, noticesOf, ticks, totalsOf } from './rules'
 
 function picture(...more: Parameters<typeof news>): Picture {

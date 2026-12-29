@@ -146,7 +146,7 @@ copy() {
     log INFO backup.made "a full copy was made: $summary"
     if is_on_this_server; then
         result=look
-        summary+="; they are on this server and would be lost with it, see APP_BACKUP_DIR in infra/.env"
+        summary+="; they are on this server and would be lost with it"
     fi
     entry=$(note backup "$started" $result "$summary") || return 1
     last_problem=""

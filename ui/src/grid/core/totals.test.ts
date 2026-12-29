@@ -25,6 +25,8 @@ describe('totals', () => {
     expect(aggregate([1, 'x', null, 3], 'count')).toBe(3)
     expect(aggregate([], 'avg')).toBeNull()
     expect(aggregate([], 'sum')).toBe(0)
+    expect(aggregate([1, null], 'sum')).toBe(1)
+    expect(aggregate([null, null], 'sum')).toBeNull()
     expect(aggregate([1, 2], 'none')).toBeNull()
   })
 

@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.13
+DONE: Day history shows the results of every client for any closed days and the positions at the end of each. Company actions
+  shows NSE's list as it was understood, and the contracts that changed. Tried in a browser with the keyboard, as an
+  administrator and as a trader, with made-up days.
+IN PROGRESS: nothing half done.
+NEXT STEP: pages for the reports of the day cycle (P-7.7) when they are on main.
+BLOCKERS / WAITING ON: real days for a look at real results (Q-1, Q-30).
+DECISIONS MADE: 0081.
+NOTES: positions::client_days and closed_positions take any number of clients now, and reference::changed_overnight takes a
+  first and a last day.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.7
 DONE: The module reports with the history of the clients (app history): results with the sums of the month and of the financial
   year, highest margin, funds, short days. Measured with 1000 clients in three segments: 3 seconds for 40 days, 8 for a year,
