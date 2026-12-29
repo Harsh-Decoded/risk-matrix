@@ -3276,6 +3276,7 @@ dependencies = [
  "rcgen",
  "reference",
  "rpc",
+ "rust_decimal",
  "rust_xlsxwriter",
  "rustls-pki-types",
  "serde",

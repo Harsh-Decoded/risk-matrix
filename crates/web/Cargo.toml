@@ -14,11 +14,13 @@ kernel.workspace = true
 platform.workspace = true
 rpc.workspace = true
 access.workspace = true
+limits.workspace = true
 reference.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 jiff.workspace = true
 rust_xlsxwriter.workspace = true
+rust_decimal.workspace = true
 rustls-pki-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -29,6 +31,5 @@ tower-http.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-limits.workspace = true
 rcgen.workspace = true
 tower.workspace = true

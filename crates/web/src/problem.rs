@@ -54,6 +54,15 @@ impl Problem {
         Self::new(StatusCode::BAD_REQUEST, "unusable", message)
     }
 
+    /// One field of a form is filled in wrongly.
+    pub fn unusable_field(field: &'static str, message: impl Into<String>) -> Self {
+        Self { field: Some(field), ..Self::unusable(message) }
+    }
+
+    pub fn changed_meanwhile() -> Self {
+        access::Problem::ChangedMeanwhile.into()
+    }
+
     /// Something that must not happen. The reason goes to the log and not to the browser.
     pub fn fault(reason: impl std::fmt::Display) -> Self {
         tracing::error!(event = "request.failed", "{reason}");
@@ -94,6 +103,15 @@ impl From<access::Problem> for Problem {
             access::Problem::Database(problem) => problem.into(),
             access::Problem::Hash(problem) => Self::fault(problem),
         }
+    }
+}
+
+impl From<limits::Fault> for Problem {
+    fn from(fault: limits::Fault) -> Self {
+        let mut reason = fault.reason;
+        // a sentence of its own, because the page shows it below the field
+        reason[..1].make_ascii_uppercase();
+        Self::unusable_field(fault.field, reason + ".")
     }
 }
 

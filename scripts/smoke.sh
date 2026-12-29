@@ -192,6 +192,18 @@ alerts=$(compose exec -T web app alerts)
 grep -Eq "C1 +breach +NSE F&O NIFTY 29 Dec 2026 future: 35 bought, limit 30" <<<"$alerts" ||
     { echo "no alert of C1 in: $alerts"; exit 1; }
 
+step "a limit that is set on the pages has its alert at once, and the change is written down"
+pages=http://127.0.0.1:18080/api
+line='{"client": "C1", "open_interest": "10", "warn_percent": "80"}'
+ask -X PUT --json "{\"was\": null, \"now\": $line}" "$pages/limits" | grep -qx '{}'
+found=""
+for _ in $(seq 20); do
+    if ask "$pages/alerts" | grep -q '"kind":"Open interest in one underlying","severity":"breach"'; then found=yes; break; fi
+    sleep 0.1
+done
+[ -n "$found" ] || { echo "no alert of the new limit in: $(ask "$pages/alerts")"; exit 1; }
+ask "$pages/audit?action=limits." | grep -q '"action":"limits.set","action_name":"Limits set","subject":"C1"'
+
 step "a stock that the desk bans is watched"
 printf 'symbol\nNIFTY\n' > "$work/shares/day-files/own-bans.csv"
 printf 'client,broker_account,index,net_crore,gross_crore,end_of_day_net_crore,%s\nC8,,,100,,,\n' \
@@ -211,7 +223,7 @@ E
 refuses "Rules of the desk .*loaded 1 of 1 lines" compose exec -T intake app load-day 2026-12-24
 expect web core "warning +Rules +they name 2 things that nobody knows, first client C2"
 expect web core "warning +Trades between clients +0 today; 2 trades have no number of the exchange"
-expect web core "ok +Alerts +4 breaches and 3 warnings are open"
+expect web core "ok +Alerts +5 breaches and 3 warnings are open"
 alerts=$(compose exec -T web app alerts)
 grep -Eq "C2 +breach +Too many futures: .*Call the client" <<<"$alerts" ||
     { echo "no alert of the rule in: $alerts"; exit 1; }
@@ -267,7 +279,7 @@ if [ "$(id -u)" -eq 0 ]; then kill -9 "$before"; else sudo kill -9 "$before"; fi
 expect web core "MCX prices +receiving"
 expect web core "ok +Positions +24 Dec 2026: positions 2, clients 2, trades 2"
 [ "$(docker inspect -f '{{.State.Pid}}' smoke-core-1)" != "$before" ]
-expect web core "ok +Alerts +4 breaches and 3 warnings are open"
+expect web core "ok +Alerts +5 breaches and 3 warnings are open"
 [ "$(compose exec -T web app alerts)" = "$alerts" ] || { echo "the alerts are other ones after the restart"; exit 1; }
 
 step "every program stops cleanly when asked"

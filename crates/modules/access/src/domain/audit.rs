@@ -26,10 +26,14 @@ pub enum Action {
     SharedLayoutChanged,
     SharedLayoutDeleted,
     Exported,
+    LimitsSet,
+    LimitsRemoved,
+    AdHocFundsSet,
+    AlertsAcknowledged,
 }
 
 impl Action {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 22] = [
         Self::SignedIn,
         Self::SignInFailed,
         Self::SignInWhileLocked,
@@ -48,6 +52,10 @@ impl Action {
         Self::SharedLayoutChanged,
         Self::SharedLayoutDeleted,
         Self::Exported,
+        Self::LimitsSet,
+        Self::LimitsRemoved,
+        Self::AdHocFundsSet,
+        Self::AlertsAcknowledged,
     ];
 
     pub fn code(self) -> &'static str {
@@ -70,6 +78,10 @@ impl Action {
             Self::SharedLayoutChanged => "layout.changed",
             Self::SharedLayoutDeleted => "layout.deleted",
             Self::Exported => "table.exported",
+            Self::LimitsSet => "limits.set",
+            Self::LimitsRemoved => "limits.removed",
+            Self::AdHocFundsSet => "funds.ad_hoc_set",
+            Self::AlertsAcknowledged => "alerts.acknowledged",
         }
     }
 
@@ -93,6 +105,10 @@ impl Action {
             Self::SharedLayoutChanged => "Shared layout changed",
             Self::SharedLayoutDeleted => "Shared layout deleted",
             Self::Exported => "Table exported",
+            Self::LimitsSet => "Limits set",
+            Self::LimitsRemoved => "Limits removed",
+            Self::AdHocFundsSet => "Ad hoc funds changed",
+            Self::AlertsAcknowledged => "Alerts acknowledged",
         }
     }
 

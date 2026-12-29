@@ -5,8 +5,10 @@ use std::path::Path;
 
 use access::{Layout, Recorded, Role, User};
 use jiff::Timestamp;
+use jiff::civil::{Date, date};
 use kernel::{Check, NodeStatus, Segment, State};
-use limits::{Limited, Unit};
+use limits::{About, Acknowledgement, Limited, Reason, Severity, Subject, Unit};
+use reference::ContractName;
 use rpc::live::{
     self, Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, Mark, Money,
     Parts, Peak, Position, SegmentMargin, Underlying, UnderlyingMargin, Update, Usage,
@@ -14,7 +16,7 @@ use rpc::live::{
 use serde::Serialize;
 use serde_json::json;
 
-use super::{audit, clients, health, saved, session, users};
+use super::{alerts, audit, clients, funds, health, saved, session, users};
 use crate::live::Message;
 use crate::problem::ProblemBody;
 
@@ -30,6 +32,7 @@ const WORDS_HEAD: &str =
 ";
 
 const AT: Timestamp = Timestamp::UNIX_EPOCH;
+const DAY: Date = date(2026, 12, 29);
 
 struct Samples {
     text: String,
@@ -87,6 +90,21 @@ fn samples() -> String {
     out.add("ClientsOfUser", users::ClientsOfUser { clients: vec![given(Some("A client".into())), given(None)] });
     let named = clients::ClientName { code: "C001".into(), name: "A client".into() };
     out.add("ClientNames", clients::ClientNames { clients: vec![named] });
+    let account = clients::ClientName { code: "B01".into(), name: "An account".into() };
+    out.add("BrokerAccountNames", clients::BrokerAccountNames { accounts: vec![account] });
+    let line = [("client", "C001"), ("segment", "NSEFO"), ("loss_percent", "5"), ("warn_percent", "80")];
+    let line = line.map(|(field, text)| (field.to_string(), text.to_string())).into();
+    out.add("Limits", super::limits::Limits { lines: vec![line] });
+    let funds = funds::ClientFunds {
+        code: "C001".into(),
+        name: "A client".into(),
+        ledger: Some("100000".into()),
+        ad_hoc: Some("5000.5".into()),
+        by_hand: Some("5000.5".into()),
+    };
+    out.add("ClientFundsList", funds::Funds { day: Some(DAY), list_of: Some(DAY), clients: vec![funds] });
+    out.add("DayAlerts", alerts::Alerts { day: Some(DAY), alerts: vec![day_alert()] });
+    out.add("Acknowledged", alerts::Acknowledged { acknowledged: 2, already: 1 });
     let entry = Recorded {
         id: 7,
         at: AT,
@@ -129,6 +147,30 @@ fn samples() -> String {
     out.add("Health", health::Health { at: AT, programs });
     out.add("LiveMessages", live_messages());
     out.file()
+}
+
+fn day_alert() -> alerts::AlertLine {
+    let alert = limits::Alert {
+        number: 9,
+        subject: Subject { who: "C001".into(), reason: Reason::Limit(Limited::Loss), about: About::Contract(1) },
+        severity: Severity::Breach,
+        message: "Text".into(),
+        raised_at: AT,
+        breached_at: Some(AT),
+        ended_at: Some(AT),
+    };
+    let seen = Acknowledgement { at: AT, by: "first.user".into(), comment: "Called".into() };
+    let contract = ContractName {
+        segment: Segment::NseFo,
+        underlying: "INDEX".into(),
+        contract: "INDEX 29 Dec 2026 future".into(),
+    };
+    let names = alerts::Names {
+        clients: [("C001".into(), "A client".into())].into(),
+        contracts: [(1, contract)].into(),
+        ..Default::default()
+    };
+    alerts::AlertLine::new(limits::StoredAlert { alert, acknowledged: Some(seen) }, &names)
 }
 
 /// Every message with everything that can be in it.

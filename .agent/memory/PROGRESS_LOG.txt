@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.5
+DONE: The pages Alerts and Risk control with limits, their use and ad hoc funds, and the requests behind them. A change names
+  what the person saw, and the second of two people is told what is there now. Tried in a browser with the keyboard, also
+  with two people at the same line. scripts/smoke.sh sets a limit through the pages and waits for its alert.
+IN PROGRESS: nothing half done.
+NEXT STEP: P-6.6, the pages for trades and order systems.
+BLOCKERS / WAITING ON: nothing.
+DECISIONS MADE: 0062.
+NOTES: useChange in ui/src/lib/server/change.ts is the one way to change something and read it again. The names of the kinds of
+  alerts stand in crates/web/src/requests/alerts.rs.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (limits)   TASKS: P-5.5
 DONE: rules.csv with the desk's own rules on 74 figures. Warnings without an entry: shares for delivery only, options sold
   below what they are worth when exercised, unknown and closed clients, and trades with our own clients on both sides. One
