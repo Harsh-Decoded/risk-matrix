@@ -88,7 +88,8 @@ Calls bought and puts sold are the long side, calls sold and puts bought the sho
 - The exchanges look at moments that nobody knows before, and again 15 minutes later. Over a limit there is a warning that
   says by when the position has to be back. After that it is a breach.
 - **From 14:45 there is no second look**, so a position over a limit is a breach at once.
-- From 14:45 there is also a warning when more is held than may be left at the end of the day. From 16:00 it is a breach.
+- From 14:45 there is also a warning when more is held than may be left at the end of the day. Options that end that day do not
+  count for it. From 16:00 it is a breach.
 - A breach on a day on which options of the index expire costs a deposit. The alert says so.
 - Clients of one broker account count as one. Options that have ended no longer count.
 - Cash and shares that cover a position are not counted, although the exchanges allow a larger position with them.
@@ -106,7 +107,7 @@ derivatives and goes into the folder of the next day. Without it our own deltas 
 
 ## Alerts
 
-- There is one alert while something holds. When it gets worse, the same alert becomes a breach.
+- There is one alert while something holds. When it gets worse, the same alert becomes a breach, and it is written again.
 - It ends when its reason has been gone for 30 seconds. If the reason comes back, there is a new alert.
 - After a restart of core the open alerts go on. Those of the day before are ended when the new day starts.
 

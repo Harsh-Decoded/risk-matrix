@@ -295,7 +295,7 @@ impl Bans {
                     let message = violation(&earlier.symbol, earlier.by, &result, price, Some(self.previous));
                     let subject =
                         Subject { who: Arc::clone(&who), reason: Reason::AddedInBan, about: About::Underlying(*id) };
-                    let finding = Finding { subject, severity: Severity::Breach, message };
+                    let finding = Finding { subject, severity: Severity::Breach, is_pressing: false, message };
                     out.holders.entry(who).or_default().findings.push(finding);
                 }
             }
@@ -316,7 +316,7 @@ impl Bans {
                 };
                 let subject = Subject { who: Arc::clone(&who), reason: Reason::Banned, about: About::Underlying(*id) };
                 let checked = out.holders.entry(Arc::clone(&who)).or_default();
-                checked.findings.push(Finding { subject, severity, message });
+                checked.findings.push(Finding { subject, severity, is_pressing: false, message });
                 if result.unknown > 0 {
                     checked.unsure.push(Reason::Banned);
                 }

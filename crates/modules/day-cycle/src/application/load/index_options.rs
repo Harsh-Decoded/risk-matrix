@@ -35,7 +35,8 @@ impl Run<'_> {
     ) -> Result<(), LoadError> {
         let input = Input::Volatility;
         let Some(file) = self.choose(input, previous, files, used) else { return Ok(()) };
-        if let Some(mut list) = self.prepare(input, file, false, index_files::volatility).await? {
+        // an index that only today's contracts have named can be in it too
+        if let Some(mut list) = self.prepare(input, file, self.contracts_are_new, index_files::volatility).await? {
             let mut tx = self.db.begin().await?;
             let indices = reference::index_symbols(&mut tx).await?;
             list.items.retain(|(symbol, _)| indices.contains(symbol));

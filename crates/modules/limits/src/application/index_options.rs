@@ -60,6 +60,8 @@ pub struct IndexUsage {
     pub value: Decimal,
     /// At any moment of the day.
     pub limit: Decimal,
+    /// Without the options that end today.
+    pub value_at_the_end: Decimal,
     pub limit_at_the_end: Decimal,
     /// The worse one of both limits.
     pub severity: Option<Severity>,
@@ -86,20 +88,61 @@ pub struct IndexRound {
 /// The options that one holder has in one index.
 #[derive(Default)]
 struct Held {
+    all: Sides,
+    /// Those that do not end today.
+    kept: Sides,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Sides {
     long: f64,
     short: f64,
-    expires_today: bool,
     /// Options whose delta nobody knows.
     unknown: usize,
+}
+
+impl Sides {
+    fn add(&mut self, delta: Option<f64>, quantity: i64) {
+        match delta.map(|delta| delta * quantity as f64) {
+            None => self.unknown += 1,
+            Some(count) if count > 0.0 => self.long += count,
+            Some(count) => self.short -= count,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.long == 0.0 && self.short == 0.0 && self.unknown == 0
+    }
+
+    /// In futures.
+    fn count(&self, side: IndexSide) -> Decimal {
+        let (long, short) = (futures(self.long), futures(self.short));
+        match side {
+            IndexSide::Net => (long - short).abs(),
+            IndexSide::Long => long,
+            IndexSide::Short => short,
+        }
+    }
+
+    /// In rupees, as far as the deltas are known. `None` without a value of the index.
+    fn value(&self, side: IndexSide, price: Option<Decimal>) -> Option<Decimal> {
+        if self.is_empty() { Some(Decimal::ZERO) } else { Some(self.count(side) * price?) }
+    }
+
+    fn is_certain(&self, price: Option<Decimal>) -> bool {
+        self.is_empty() || (self.unknown == 0 && price.is_some())
+    }
 }
 
 /// All that the checks go by besides positions and prices.
 pub struct IndexOptions {
     day: Date,
     previous: Date,
-    /// `None` on a day without futures and options.
-    opens: Option<Timestamp>,
+    /// When futures and options start to trade, or why nobody can be checked today.
+    opens: Result<Timestamp, (State, &'static str)>,
     options: HashMap<i64, IndexOption>,
+    /// The indices of which options end today.
+    ending: HashSet<i64>,
     symbols: BTreeMap<i64, Arc<str>>,
     volatility: Volatility,
     limits: IndexLimits,
@@ -110,16 +153,19 @@ pub struct IndexOptions {
 
 impl IndexOptions {
     pub fn new(snapshot: &Snapshot, day: Date, limits: IndexLimits, volatility: Volatility) -> Self {
-        let mut options = HashMap::new();
+        let (mut options, mut ending) = (HashMap::new(), HashSet::new());
         let mut symbols: BTreeMap<i64, Arc<str>> = BTreeMap::new();
         for (segment, of) in SEGMENTS.iter().filter_map(|s| Some((*s, snapshot.days.get(s)?))) {
             for contract in of.contracts() {
-                let Identity::Option { strike, side, .. } = &contract.identity else { continue };
+                let Identity::Option { strike, side, expiry: last_day, .. } = &contract.identity else { continue };
                 let index = contract.underlying_id;
                 let underlying = snapshot.underlyings.get(&index).filter(|u| u.kind == UnderlyingKind::Index);
                 let expiry = snapshot.calendar.expiry_moment(segment, &contract.identity);
                 if let (Some(underlying), Some(expiry)) = (underlying, expiry) {
                     symbols.entry(index).or_insert_with(|| underlying.symbol.as_str().into());
+                    if *last_day == day {
+                        ending.insert(index);
+                    }
                     let strike = strike.to_f64().unwrap_or_default();
                     options.insert(contract.id, IndexOption { index, side: *side, strike, expiry });
                 }
@@ -127,13 +173,19 @@ impl IndexOptions {
         }
         let trades = |segment: &Segment| snapshot.days.get(segment).is_some_and(|d| d.date == day);
         let hours = SEGMENTS.iter().filter(|s| trades(s)).find_map(|s| snapshot.calendar.hours(*s, day));
+        let is_closed = SEGMENTS.iter().all(|s| snapshot.calendar.closed(*s, day).is_some());
         let holders = Holders::new(snapshot);
         Self {
             day,
             previous: snapshot.calendar.previous_trading_day(Segment::NseFo, day),
-            opens: hours.map(|h| h.open),
+            opens: match hours {
+                Some(hours) => Ok(hours.open),
+                None if is_closed => Err((State::Ok, "no futures and options trade today")),
+                None => Err((State::Waiting, "they wait for the contracts of NSE F&O and BSE F&O")),
+            },
             unknown: unknown(&limits, snapshot, &holders, &symbols),
             options,
+            ending,
             symbols,
             volatility,
             limits,
@@ -143,9 +195,12 @@ impl IndexOptions {
 
     /// Compares everybody's options with the limits. `windows` are those that the last look gave.
     pub fn look(&self, live: &Live, market: Option<&Market>, now: Timestamp, mut windows: Windows) -> IndexRound {
-        let Some(opens) = self.opens else {
-            let checks = vec![Check::new(NAME, State::Ok, "no futures and options trade today")];
-            return IndexRound { during_the_day: None, at_the_end: None, positions: vec![], windows, checks };
+        let opens = match self.opens {
+            Ok(opens) => opens,
+            Err((state, why)) => {
+                let checks = vec![Check::new(NAME, state, why)];
+                return IndexRound { during_the_day: None, at_the_end: None, positions: vec![], windows, checks };
+            }
         };
         // The random looks end when the closing auction of the shares begins. The last one is announced for the time
         // from 14:45, and has no second one. What is left at the end counts with the closing value of the index, which
@@ -157,7 +212,7 @@ impl IndexOptions {
 
         let prices: HashMap<i64, Decimal> =
             self.symbols.keys().filter_map(|index| Some((*index, market?.spot(*index)?))).collect();
-        let (mut held, scopes) = self.held(live, &prices, now.min(auction), now);
+        let mut held = self.held(live, &prices, now.min(auction), now);
         for (who, index, _) in windows.keys() {
             held.entry((Arc::clone(who), *index)).or_default();
         }
@@ -166,7 +221,7 @@ impl IndexOptions {
         let mut at_the_end = ByHolder::new();
         let mut positions = Vec::new();
         for ((who, index), held) in held {
-            let is_held = held.long > 0.0 || held.short > 0.0 || held.unknown > 0;
+            let is_held = !held.all.is_empty();
             let symbol = &self.symbols.get(&index).cloned().unwrap_or_default();
             let price = prices.get(&index).copied();
             let is_estimate = is_held && !self.volatility.by_symbol.contains_key(&**symbol);
@@ -174,69 +229,68 @@ impl IndexOptions {
                 who: Arc::clone(&who),
                 underlying: index,
                 symbol: Arc::clone(symbol),
-                long: futures(held.long),
-                short: futures(held.short),
+                long: held.all.count(IndexSide::Long),
+                short: held.all.count(IndexSide::Short),
                 price,
                 sides: Vec::new(),
                 is_estimate,
             };
-            let scope = scopes.get(&who).cloned().unwrap_or_else(|| Scope::Client(who.to_string()));
+            let scope = self.holders.scope(&who);
             for side in IndexSide::ALL {
                 let of_day = Reason::IndexOptions(side, IndexLook::DuringTheDay);
                 let of_end = Reason::IndexOptions(side, IndexLook::EndOfDay);
-                if held.unknown > 0 || (is_held && price.is_none()) {
+                if !held.all.is_certain(price) {
                     during_the_day.entry(Arc::clone(&who)).or_default().unsure.push(of_day);
+                }
+                if !held.kept.is_certain(price) {
                     at_the_end.entry(Arc::clone(&who)).or_default().unsure.push(of_end);
                 }
-                let price = if is_held { price } else { Some(Decimal::ZERO) };
-                let Some(price) = price else { continue };
-                let count = match side {
-                    IndexSide::Net => (position.long - position.short).abs(),
-                    IndexSide::Long => position.long,
-                    IndexSide::Short => position.short,
-                };
-                let (value, limit) = (count * price, |look| self.limits.of(&scope, symbol, side, look));
-                let expires_today = held.expires_today;
-                let mut measured = Measured {
+                let values = (held.all.value(side, price), held.kept.value(side, price));
+                let (Some(value), Some(value_at_the_end)) = values else { continue };
+                let limit = |look| self.limits.of(&scope, symbol, side, look);
+                let today = Measured {
                     index: symbol,
                     side,
                     value,
                     limit: limit(IndexLook::DuringTheDay),
                     is_estimate,
-                    expires_today,
+                    expires_today: self.ending.contains(&index),
                 };
+                let left = Measured { value: value_at_the_end, limit: limit(IndexLook::EndOfDay), ..today };
                 let subject = |reason| Subject { who: Arc::clone(&who), reason, about: About::Underlying(index) };
-                let mut usage = IndexUsage {
-                    side,
-                    value,
-                    limit: measured.limit,
-                    limit_at_the_end: limit(IndexLook::EndOfDay),
-                    severity: None,
-                };
+                let mut worst = None;
                 if let Some(has_second_look) = has_second_look {
                     let key = (Arc::clone(&who), index, side);
                     let mut window = windows.remove(&key).unwrap_or_default();
-                    let state = window.see(now, measured.is_over(), has_second_look);
+                    let state = window.see(now, today.is_over(), has_second_look);
+                    let state = state.before_the_last_look(last_look, auction);
                     if state != watch::State::Within {
                         windows.insert(key, window);
                     }
-                    if let Some((severity, message)) = found(&measured, state) {
-                        usage.severity = Some(severity);
-                        let finding = Finding { subject: subject(of_day), severity, message };
+                    if let Some((severity, message)) = found(&today, state) {
+                        worst = Some(severity);
+                        let is_pressing = state != watch::State::Within;
+                        let finding = Finding { subject: subject(of_day), severity, is_pressing, message };
                         during_the_day.entry(Arc::clone(&who)).or_default().findings.push(finding);
                     }
                 }
-                measured.limit = usage.limit_at_the_end;
-                if let Some(severity) = end.filter(|_| measured.is_over()) {
-                    usage.severity = usage.severity.max(Some(severity));
+                if let Some(severity) = end.filter(|_| left.is_over()) {
+                    worst = worst.max(Some(severity));
                     let message = match severity {
-                        Severity::Warning => measured.too_much_to_keep(),
-                        Severity::Breach => measured.at_the_end(),
+                        Severity::Warning => left.too_much_to_keep(),
+                        Severity::Breach => left.at_the_end(),
                     };
-                    let finding = Finding { subject: subject(of_end), severity, message };
+                    let finding = Finding { subject: subject(of_end), severity, is_pressing: false, message };
                     at_the_end.entry(Arc::clone(&who)).or_default().findings.push(finding);
                 }
-                position.sides.push(usage);
+                position.sides.push(IndexUsage {
+                    side,
+                    value,
+                    limit: today.limit,
+                    value_at_the_end,
+                    limit_at_the_end: left.limit,
+                    severity: worst,
+                });
             }
             if is_held {
                 positions.push(position);
@@ -259,14 +313,8 @@ impl IndexOptions {
         }
     }
 
-    /// What everybody holds, and for whom a limit on it has to be entered. Deltas are those of the moment `at`.
-    fn held(
-        &self,
-        live: &Live,
-        prices: &HashMap<i64, Decimal>,
-        at: Timestamp,
-        now: Timestamp,
-    ) -> (HeldBy, HashMap<Arc<str>, Scope>) {
+    /// What everybody holds. Deltas are those of the moment `at`.
+    fn held(&self, live: &Live, prices: &HashMap<i64, Decimal>, at: Timestamp, now: Timestamp) -> HeldBy {
         let delta = |id: i64, option: &IndexOption| {
             let volatility = self.volatility.by_symbol.get(&**self.symbols.get(&option.index)?);
             match (volatility, prices.get(&option.index).and_then(ToPrimitive::to_f64)) {
@@ -276,27 +324,36 @@ impl IndexOptions {
         };
         let mut deltas: HashMap<i64, Option<f64>> = HashMap::new();
         let mut out = HeldBy::new();
-        let mut scopes = HashMap::new();
+        let mut add = |who: &Arc<str>, id: i64, option: &IndexOption, quantity: i64| {
+            // an option that has ended is no position any more
+            if quantity == 0 || option.expiry <= now {
+                return;
+            }
+            let delta = *deltas.entry(id).or_insert_with(|| delta(id, option));
+            let held = out.entry((Arc::clone(who), option.index)).or_default();
+            held.all.add(delta, quantity);
+            if ist::from_utc(option.expiry).date() != self.day {
+                held.kept.add(delta, quantity);
+            }
+        };
+        // what one client of a broker account has bought and another one has sold is no position of the account
+        let mut of_accounts: BTreeMap<(&Arc<str>, i64), (&IndexOption, i64)> = BTreeMap::new();
         for client in &live.book().clients {
+            let who = self.holders.of(&client.client);
+            let is_account = !Arc::ptr_eq(who, &client.client);
             for holding in &client.holdings {
                 let Some(option) = self.options.get(&holding.contract) else { continue };
-                let quantity = holding.net();
-                // an option that has ended is no position any more
-                if quantity == 0 || option.expiry <= now {
-                    continue;
-                }
-                let who = self.holders.of(&client.client);
-                scopes.entry(Arc::clone(who)).or_insert_with(|| self.holders.scope_of(&client.client));
-                let held = out.entry((Arc::clone(who), option.index)).or_default();
-                held.expires_today |= ist::from_utc(option.expiry).date() == self.day;
-                match *deltas.entry(holding.contract).or_insert_with(|| delta(holding.contract, option)) {
-                    None => held.unknown += 1,
-                    Some(delta) if delta * quantity as f64 > 0.0 => held.long += delta * quantity as f64,
-                    Some(delta) => held.short -= delta * quantity as f64,
+                if is_account {
+                    of_accounts.entry((who, holding.contract)).or_insert((option, 0)).1 += holding.net();
+                } else {
+                    add(who, holding.contract, option, holding.net());
                 }
             }
         }
-        (out, scopes)
+        for ((who, id), (option, quantity)) in of_accounts {
+            add(who, id, option, quantity);
+        }
+        out
     }
 
     fn checks(&self, positions: &[IndexPosition]) -> Vec<Check> {
@@ -382,7 +439,8 @@ mod tests {
     use market_data::{Greeks, News, Quote, VolatilityFrom};
     use positions::{Opening, OpeningLine};
     use reference::{
-        BrokerAccount, Client, ClientStatus, Contract, DayState, Pan, SegmentDay, Side, Terms, Underlying,
+        BrokerAccount, Calendar, Client, ClientStatus, Closure, Contract, DayState, Holiday, Pan, SegmentDay, Side,
+        Terms, Underlying,
     };
 
     use super::*;
@@ -533,6 +591,7 @@ mod tests {
         assert_eq!(held, expected);
         let of_account: Vec<_> =
             round.positions[2].sides.iter().map(|u| (u.value, u.limit, u.limit_at_the_end)).collect();
+        assert!(round.positions[2].sides.iter().all(|u| u.value_at_the_end == u.value));
         let crore = |n: i64| Decimal::from(n) * dec!(10000000);
         assert_eq!(
             of_account,
@@ -547,6 +606,16 @@ mod tests {
     }
 
     #[test]
+    fn r25_what_the_clients_of_one_account_hold_against_each_other_is_no_position() {
+        let mut desk =
+            Desk::new(&[("X", CALL, 200 * LOT), ("Y", CALL, -200 * LOT), ("X", PUT, 3 * LOT), ("Y", PUT, -LOT)]);
+        let round = desk.at(10, 0);
+        assert_eq!((round.positions[0].long, round.positions[0].short), (dec!(0), Decimal::from(2 * LOT)));
+        desk.live = live(&usual(), &[("X", CALL, 200 * LOT), ("Y", CALL, -200 * LOT)]);
+        assert_eq!(desk.at(10, 1).positions, []);
+    }
+
+    #[test]
     fn r25_a_lower_limit_of_the_desk_counts() {
         let crores = [None, Some(dec!(3000)), None, None];
         let line = IndexLimitLine { scope: Scope::BrokerAccount("S1".into()), index: Some("ALPHA".into()), crores };
@@ -554,6 +623,11 @@ mod tests {
         let round = desk.at(10, 0);
         let of_long: Vec<_> = found(&round.during_the_day).iter().map(|(who, side, ..)| (*who, *side)).collect();
         assert_eq!(of_long, [("S1", IndexSide::Long)]);
+        // sold: the alert still names the limit that was broken
+        desk.live = live(&usual(), &[]);
+        let round = desk.at(10, 1);
+        let message = found(&round.during_the_day)[0].3;
+        assert!(message.contains("₹0 crore of ₹3,000 crore allowed"), "{message}");
     }
 
     #[test]
@@ -572,20 +646,37 @@ mod tests {
         assert!(desk.windows.is_empty());
         desk.live = live(&usual(), &[("A", CALL, 210 * LOT)]);
         assert_eq!(severity(&desk.at(14, 44)), Some(Severity::Warning));
+        let message = |round: &IndexRound| found(&round.during_the_day)[0].3.to_string();
+        let round = desk.at(14, 44);
+        assert!(message(&round).contains("still over at 14:45"), "{}", message(&round));
         assert_eq!(severity(&desk.at(14, 45)), Some(Severity::Breach));
         assert!(desk.at(15, 30).during_the_day.is_none(), "what was found stays after the last look");
     }
 
     #[test]
+    fn r26_a_breach_costs_a_deposit_on_every_day_on_which_options_of_the_index_end() {
+        let mut desk = Desk::new(&[("A", CALL, 210 * LOT), ("A", OF_BETA, 210 * LOT)]);
+        let round = desk.at(14, 50);
+        let costs: Vec<_> = found(&round.during_the_day).iter().map(|f| f.3.contains("deposit")).collect();
+        assert_eq!(costs, [true, false], "options of the first index end today, although A holds none of them");
+    }
+
+    #[test]
     fn r27_what_is_left_is_judged_after_the_close_and_named_while_it_can_still_be_sold() {
-        let mut desk = Desk::new(&[("A", CALL, 50 * LOT), ("A", EXPIRES_TODAY, 50 * LOT), ("B", CALL, 60 * LOT)]);
+        // half of what A has ends today, and so does what makes B's position small
+        let held = [
+            ("A", CALL, 50 * LOT),
+            ("A", EXPIRES_TODAY, 50 * LOT),
+            ("B", CALL, 100 * LOT),
+            ("B", EXPIRES_TODAY, -60 * LOT),
+        ];
+        let mut desk = Desk::new(&held);
         assert!(desk.at(14, 44).at_the_end.is_none());
         let round = desk.at(14, 45);
         let message = "ALPHA options, net: ₹2,500 crore; only ₹1,500 crore may be left at the end of the day";
-        assert_eq!(found(&round.at_the_end), [("A", IndexSide::Net, Severity::Warning, message)]);
+        assert_eq!(found(&round.at_the_end), [("B", IndexSide::Net, Severity::Warning, message)]);
         assert!(found(&round.during_the_day).is_empty());
-        let round = desk.at(15, 30);
-        assert!(found(&round.at_the_end).is_empty(), "options that have ended are no position");
+        assert_eq!(found(&desk.at(15, 30).at_the_end), [("B", IndexSide::Net, Severity::Warning, message)]);
         desk.live = live(&usual(), &[("A", CALL, 61 * LOT), ("B", CALL, 60 * LOT)]);
         let round = desk.at(16, 0);
         let message = "ALPHA options, net: ₹1,525 crore at the end of the day, ₹1,500 crore allowed: a likely breach";
@@ -657,12 +748,18 @@ mod tests {
     }
 
     #[test]
-    fn a_day_without_futures_and_options_has_nothing_to_check() {
-        let options =
-            IndexOptions::new(&usual(), DAY.tomorrow().unwrap(), IndexLimits::default(), Volatility::default());
-        let round = options.look(&live(&usual(), &[]), None, ist::at(DAY, 10, 0), Windows::default());
-        assert!(round.during_the_day.is_none() && round.at_the_end.is_none());
-        assert_eq!(round.checks[0].state, State::Ok);
+    fn e2_a_day_without_contracts_is_told_from_a_holiday() {
+        let next = DAY.tomorrow().unwrap();
+        let state = |snapshot: &Snapshot| {
+            let options = IndexOptions::new(snapshot, next, IndexLimits::default(), Volatility::default());
+            let round = options.look(&live(&usual(), &[]), None, ist::at(next, 10, 0), Windows::default());
+            assert!(round.during_the_day.is_none() && round.at_the_end.is_none());
+            round.checks[0].state
+        };
+        assert_eq!(state(&usual()), State::Waiting);
+        let holiday = |segment| Holiday { segment, date: next, closure: Closure::Full, occasion: "a holiday".into() };
+        let calendar = Calendar::new(SEGMENTS.map(holiday));
+        assert_eq!(state(&Snapshot { calendar, ..Arc::into_inner(usual()).unwrap() }), State::Ok);
     }
 
     /// For the real figure: cargo test --release -p limits --lib within -- --nocapture

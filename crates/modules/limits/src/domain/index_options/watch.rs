@@ -26,6 +26,17 @@ pub enum State {
     },
 }
 
+impl State {
+    /// From `last_look` to `end` being over once is enough, so nobody has longer than that.
+    pub fn before_the_last_look(self, last_look: Timestamp, end: Timestamp) -> Self {
+        match self {
+            Self::Over { since, until } => Self::Over { since, until: until.min(last_look) },
+            Self::Back { until, breach } if until >= last_look => Self::Back { until: end, breach },
+            other => other,
+        }
+    }
+}
+
 /// In which of the last minutes a position was over a limit.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Window {
@@ -122,6 +133,18 @@ mod tests {
     fn r26_the_last_look_of_the_day_has_no_second_one() {
         let mut window = Window::default();
         assert_eq!(window.see(at(14, 50), true, false), State::LikelyBreach { since: at(14, 50) });
+    }
+
+    #[test]
+    fn r26_nobody_has_longer_than_until_the_last_look() {
+        let named = |state: State| state.before_the_last_look(at(14, 45), at(15, 30));
+        let over = |since, until| State::Over { since, until };
+        assert_eq!(named(over(at(14, 35), at(14, 50))), over(at(14, 35), at(14, 45)));
+        assert_eq!(named(over(at(14, 20), at(14, 35))), over(at(14, 20), at(14, 35)));
+        let back = |until| State::Back { until, breach: None };
+        assert_eq!(named(back(at(14, 44))), back(at(14, 44)));
+        assert_eq!(named(back(at(14, 55))), back(at(15, 30)));
+        assert_eq!(named(State::Within), State::Within);
     }
 
     #[test]

@@ -646,6 +646,23 @@ async fn r25_the_volatilities_of_the_indices_and_the_desk_s_own_limits_are_loade
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r25_a_volatility_that_came_before_the_contracts_is_not_lost(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    files.remove(TUESDAY, "NSE_FO_contract_29122026.csv");
+    load(&pool, &files, TUESDAY).await;
+    let symbols = async || {
+        let sql = "SELECT symbol FROM limits.volatility ORDER BY symbol";
+        sqlx::query_scalar::<_, String>(sql).fetch_all(&pool).await.unwrap()
+    };
+    assert_eq!(symbols().await, ["SENSEX"], "nobody knows the other index yet");
+    files.nse_fo(TUESDAY, 3, 65);
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(symbols().await, ["NIFTY", "SENSEX"]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn r24_the_delta_open_interest_of_both_members_is_loaded_under_the_day_it_is_of(pool: PgPool) {
     let files = Files::new();
     files.whole_day(TUESDAY, MONDAY);

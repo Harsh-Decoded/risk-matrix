@@ -10,9 +10,9 @@ use jiff::{SignedDuration, Timestamp};
 use kernel::Segment::NseFo;
 use kernel::{Check, State, ist};
 use limits::{
-    Acknowledgement, Alert, BanStanding, DeltaLine, IndexLimitLine, IndexLook, IndexSide, Keeper, LimitLine, Limited,
-    Member, Reason, Scope, Severity, acknowledge, read_alerts, read_index_limits, read_limits, remove_index_limits,
-    remove_limits, remove_own_ban, save_index_limits, save_limits, save_own_ban, store_ban_list,
+    Acknowledgement, Alert, Area, BanStanding, DeltaLine, IndexLimitLine, IndexLook, IndexSide, Keeper, LimitLine,
+    Limited, Member, Reason, Scope, Severity, acknowledge, read_alerts, read_index_limits, read_limits,
+    remove_index_limits, remove_limits, remove_own_ban, save_index_limits, save_limits, save_own_ban, store_ban_list,
     store_delta_open_interest, store_limits, store_volatility,
 };
 use margin::{
@@ -481,6 +481,20 @@ async fn r25_r27_options_on_an_index_are_watched_through_the_day(db: PgPool) {
     store_volatility(&mut db, date(2026, 12, 28), &[("INDEX".into(), 0.12)]).await.unwrap();
     open_with(&desk.db, DAY, &["A"], 2_040_000).await;
     desk.market = market(&desk.db, DAY).await;
+    let is_unsure = |checks: &[Check]| checks.iter().any(|c| c.name == "Checks of index options");
+    desk.now = ist::at(DAY, 9, 30);
+    assert!(is_unsure(&desk.step().await), "the index has no value yet");
+    let newest = async |desk: &mut Desk, hour, minute, value| {
+        desk.now = ist::at(DAY, hour, minute);
+        desk.market.take(NseFo, &News::Index { symbol: "INDEX".into(), value }, desk.now);
+        assert!(!is_unsure(&desk.step().await));
+        let of_index = desk.stored(DAY).await.into_iter().filter(|a| a.subject.reason.area() == Area::IndexOptions);
+        of_index.map(|a| a.message).next_back()
+    };
+    assert_eq!(newest(&mut desk, 9, 31, dec!(15000)).await, None);
+    // coming close is one thing, and going over it starts the 15 minutes
+    assert!(newest(&mut desk, 9, 40, dec!(20000)).await.unwrap().contains("81.6 % of the"));
+    assert!(newest(&mut desk, 10, 0, dec!(25000)).await.unwrap().contains("still over at 10:15"));
     let look = async |desk: &mut Desk, hour, minute| {
         desk.now = ist::at(DAY, hour, minute);
         let news = News::Index { symbol: "INDEX".into(), value: dec!(25000) };

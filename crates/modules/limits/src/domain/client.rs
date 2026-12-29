@@ -132,7 +132,7 @@ struct Round<'a> {
 impl Round<'_> {
     fn find(&mut self, reason: Reason, about: About, severity: Severity, message: String) {
         let subject = Subject { who: Arc::clone(&self.client.client), reason, about };
-        self.checked.findings.push(Finding { subject, severity, message });
+        self.checked.findings.push(Finding { subject, severity, is_pressing: false, message });
     }
 
     fn uses(&mut self, limit: &Limit, about: About, figure: Option<Decimal>, severity: Option<Severity>) {

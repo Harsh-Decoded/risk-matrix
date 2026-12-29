@@ -155,8 +155,17 @@ impl Subject {
 pub struct Finding {
     pub subject: Subject,
     pub severity: Severity,
+    /// Worse than others of its severity, so that the desk hears of it although the alert was open before.
+    pub is_pressing: bool,
     /// For the desk, with the figures.
     pub message: String,
+}
+
+impl Finding {
+    /// When this rises, an alert is news again.
+    pub fn weight(&self) -> (Severity, bool) {
+        (self.severity, self.is_pressing)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -87,6 +87,7 @@ async fn load(
         margin_files: places.margin_files,
         accept_doubtful,
         clients_are_new: false,
+        contracts_are_new: false,
         report: Report { day, segments: vec![], files: vec![], unused: vec![], warnings: vec![] },
     };
     run.holidays(&standing).await?;
@@ -147,6 +148,8 @@ struct Run<'a> {
     accept_doubtful: bool,
     /// Whether this load has changed the client list.
     clients_are_new: bool,
+    /// The same of the contracts of any segment.
+    contracts_are_new: bool,
     report: Report,
 }
 
@@ -291,6 +294,7 @@ impl Run<'_> {
                     (list.items.len(), vec![format!("{} new, {} changed, {} ended", s.new, s.changed, s.ended)])
                 });
                 contracts_are_new = stored.is_ok();
+                self.contracts_are_new |= contracts_are_new;
                 self.report.files.push(end(tx, day, list, stored).await?);
             }
         }

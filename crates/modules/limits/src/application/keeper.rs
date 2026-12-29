@@ -264,7 +264,7 @@ impl Keeper {
         for (area, holders) in areas {
             match holders {
                 Some(holders) => news.extend(self.take(area, holders, now)),
-                None => self.tracker.pause(area),
+                None => self.tracker.forget_unsure(area),
             }
         }
         checks.extend(round.checks);
@@ -274,6 +274,8 @@ impl Keeper {
 
     /// Takes in what the checks of an area found about everybody. Gives the alerts that are new or have become worse.
     fn take(&mut self, area: Area, holders: BTreeMap<Arc<str>, Checked>, now: Timestamp) -> Vec<Alert> {
+        // who is sure again and has no alert is not among the holders
+        self.tracker.forget_unsure(area);
         let gone = self.tracker.who_has(area).filter(|who| !holders.contains_key(*who)).cloned();
         for who in gone.collect::<Vec<_>>() {
             self.tracker.see(area, &who, Checked::default(), now);

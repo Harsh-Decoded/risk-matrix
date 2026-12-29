@@ -19,7 +19,7 @@ pub struct Measured<'a> {
     pub limit: Decimal,
     /// Whether our delta had to be used, because the exchange has no volatility for the index.
     pub is_estimate: bool,
-    /// Whether some of the options end today.
+    /// Whether options of the index end today, held or not. A breach is dearer then.
     pub expires_today: bool,
 }
 

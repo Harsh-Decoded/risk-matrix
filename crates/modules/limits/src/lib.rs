@@ -14,7 +14,7 @@ pub use adapters::limit_list::read as read_limit_list;
 pub use application::bans::{BanStanding, BannedStock};
 pub use application::index_options::{IndexPosition, IndexUsage};
 pub use application::keeper::{Keeper, Standing};
-pub use domain::alert::{About, Acknowledgement, Alert, Reason, Severity, StoredAlert, Subject};
+pub use domain::alert::{About, Acknowledgement, Alert, Area, Reason, Severity, StoredAlert, Subject};
 pub use domain::ban::Judgement;
 pub use domain::ban_words::BannedBy;
 pub use domain::client::Usage;

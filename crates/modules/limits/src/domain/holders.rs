@@ -18,6 +18,8 @@ struct Account {
 pub struct Holders {
     /// Of the clients who trade under one.
     accounts: HashMap<String, Arc<Account>>,
+    /// The codes of the accounts by what they go by.
+    codes: HashMap<Arc<str>, String>,
 }
 
 impl Holders {
@@ -35,7 +37,8 @@ impl Holders {
             });
             accounts.insert(client.code.clone(), Arc::clone(account));
         }
-        Self { accounts }
+        let codes = by_code.values().map(|a| (Arc::clone(&a.name), a.code.clone())).collect();
+        Self { accounts, codes }
     }
 
     /// The code of the client's broker account, or the client's own.
@@ -48,6 +51,14 @@ impl Holders {
         match self.accounts.get(client) {
             Some(account) => Scope::BrokerAccount(account.code.clone()),
             None => Scope::Client(client.into()),
+        }
+    }
+
+    /// The same for what `of` gave.
+    pub fn scope(&self, holder: &str) -> Scope {
+        match self.codes.get(holder) {
+            Some(account) => Scope::BrokerAccount(account.clone()),
+            None => Scope::Client(holder.into()),
         }
     }
 }
@@ -79,5 +90,7 @@ mod tests {
         let holders = Holders::new(&Snapshot { clients, ..Snapshot::default() });
         assert_eq!(&**holders.of(&"C1".into()), "B1 (broker account)", "B1 is somebody else");
         assert_eq!(holders.scope_of("C1"), Scope::BrokerAccount("B1".into()));
+        assert_eq!(holders.scope("B1 (broker account)"), Scope::BrokerAccount("B1".into()));
+        assert_eq!(holders.scope("B1"), Scope::Client("B1".into()));
     }
 }
