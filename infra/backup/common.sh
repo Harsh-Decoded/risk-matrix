@@ -73,7 +73,7 @@ in_scratch() { psql -h "${scratch:?}" -U app_owner -d app -AtqX -v ON_ERROR_STOP
 # recover SERIES/COPY FOLDER [TIME]: unpacks a copy into a new folder and replays every change since, or those up to a
 # time. The database then runs in FOLDER/data and can be asked with in_scratch, until stop_recovered.
 recover() {
-    local copy=/backups/$1 until=${3:-} answer
+    local copy=/backups/$1 until=${3:-}
     scratch=$2
     recovered=""
     { mkdir -m 700 "$scratch" && mkdir -m 700 "$scratch/data"; } > "$said" 2>&1 || return 1
@@ -82,9 +82,17 @@ recover() {
     touch "$scratch/data/recovery.signal"
     # nobody else can enter the folder of the socket
     echo "local all all trust" > "$scratch/hba.conf"
+    replay "${copy%/*}/changes" "$until" && return 0
+    # PostgreSQL says this when nothing was changed after the time. Then all changes together are what was there at the time.
+    [ -n "$until" ] && grep -q "before configured recovery target" "$said" && replay "${copy%/*}/changes" ""
+}
+
+# replay CHANGES TIME: starts the unpacked database, which takes the changes that it does not have yet.
+replay() {
+    local answer
     local settings=(-c listen_addresses= -c "unix_socket_directories=$scratch" -c "hba_file=$scratch/hba.conf"
-        -c "restore_command=bash $here/fetch-change.sh ${copy%/*}/changes %f %p" -c shared_buffers=64MB)
-    [ -z "$until" ] || settings+=(-c "recovery_target_time=$until" -c recovery_target_action=promote)
+        -c "restore_command=bash $here/fetch-change.sh $1 %f %p" -c shared_buffers=64MB -c timezone=Asia/Kolkata)
+    [ -z "$2" ] || settings+=(-c "recovery_target_time=$2" -c recovery_target_action=promote)
     postgres -D "$scratch/data" "${settings[@]}" > "$said" 2>&1 &
     recovered=$!
     while kill -0 "$recovered" 2>/dev/null; do

@@ -160,20 +160,25 @@ sleep 1
 moment=$(sql "SELECT to_char(now(), 'YYYY-MM-DD HH24:MI:SS')")
 sleep 2
 sql "CREATE TABLE public.after_it (n int); DROP TABLE public.before_it"
+last_job=$(sql "SELECT to_char(max(ended_at), 'YYYY-MM-DD HH24:MI:SS') FROM day_cycle.run")
 compose stop >/dev/null 2>&1
-text=$(compose run --rm restore "$moment" 2>&1) || { echo "$text"; exit 1; }
+# a standby that lets nobody in answers like a database that is starting
+docker run -d --rm --name smoke-backup-starting -u postgres -v smoke-backup_db-socket:/var/run/postgresql postgres:18.7-trixie \
+    bash -c 'initdb -D /tmp/data >/dev/null && touch /tmp/data/standby.signal && exec postgres -D /tmp/data -c hot_standby=off' >/dev/null
+docker exec smoke-backup-starting bash -c 'until pg_isready -q; [ $? -eq 1 ]; do sleep 0.1; done'
+refuses "the database is running or just starting" compose run --rm restore
+docker stop smoke-backup-starting >/dev/null
+refuses "is not a time" compose run --rm restore 2026-12-29
+printf '#!/bin/sh\necho "$@" >> /backups/arguments\nexec /usr/bin/psql "$@"\n' > "$work/psql"
+chmod 755 "$work/psql"
+# shellcheck disable=SC2086 # the time without quotation marks counts as well
+text=$(compose run --rm -v "$work/psql:/usr/local/bin/psql:ro" restore $moment 2>&1) || { echo "$text"; exit 1; }
+grep -q "last job in it ended at $last_job" <<<"$text" || { echo "not $last_job in: $text"; exit 1; }
+if in_backups 'cat arguments; rm arguments' | grep -F "$(cat "$work/db_owner_password")"; then echo "a password can be seen"; exit 1; fi
 start db
-expect "before_it" "SELECT string_agg(tablename, ',') FROM pg_tables WHERE tablename IN ('before_it', 'after_it')"
+expect "before_it" "$TABLES"
 
-step "a damaged copy changes nothing"
-compose stop >/dev/null 2>&1
-in_backups 'for f in 20*/20*/base.tar.zst; do truncate -s 100000 $f; done'
-if text=$(compose run --rm restore 2>/dev/null); then echo "should have failed: $text"; exit 1; fi
-grep -q "the present database is as it was" <<<"$text" || { echo "no reason in: $text"; exit 1; }
-start db
-expect "before_it" "SELECT string_agg(tablename, ',') FROM pg_tables WHERE tablename IN ('before_it', 'after_it')"
-
-step "after a new start without the restore nothing is lost"
+step "after a new start without the restore nothing is lost, and the empty database does not come back by mistake"
 made=$(sql "$(runs backup)")
 start backup
 expect $((made + 1)) "$(runs backup)"
@@ -185,5 +190,50 @@ kept_files='cat files/margin/*/1234.gz $(find . -name SCRIP.zip) | grep -c -e lo
 expect "f|t" "$(newest backup "1 kept files are gone here")"
 [ "$(in_backups "$kept_files")" -eq 2 ] || { echo "the only copies of the kept files were deleted"; exit 1; }
 expect 1 "SELECT count(*) FROM day_cycle.run WHERE summary LIKE '%copies of another database%'"
+compose stop >/dev/null 2>&1
+if text=$(compose run --rm restore 2>/dev/null); then echo "should have failed: $text"; exit 1; fi
+older=$(grep -m 1 'run --rm restore "' <<<"$text" | cut -d'"' -f2) || { echo "no command in: $text"; exit 1; }
+text=$(compose run --rm restore "$older" 2>&1) || { echo "$text"; exit 1; }
+start db
+expect "before_it" "$TABLES"
+kept_files='cat margin/*/1234.gz downloads/2026-09-01/SCRIP.zip | grep -c -e losses -e contracts'
+in_files "$kept_files" | grep -qx 2 || { echo "the kept files are not back"; exit 1; }
+in_files 'rm -r margin downloads'
+compose run --rm restore files >/dev/null 2>&1
+in_files "$kept_files" | grep -qx 2 || { echo "the kept files alone are not back"; exit 1; }
+
+step "when the newest copy is damaged, the one before it and the changes since give the same"
+made=$(sql "$(runs backup)")
+start backup
+expect $((made + 1)) "$(runs backup)"
+compose stop backup >/dev/null 2>&1
+in_backups 'cd $(ls -d 20* | tail -1); mv 20* 2026-01-11_020000'
+start backup
+expect $((made + 2)) "$(runs backup)"
+sql "CREATE TABLE public.last (n int)"
+compose stop >/dev/null 2>&1
+in_backups 'truncate -s 100000 $(ls -d 20*/20* | tail -1)/base.tar.zst'
+text=$(compose run --rm restore 2>&1) || { echo "$text"; exit 1; }
+grep -q "this copy cannot be used" <<<"$text" || { echo "no word about the damaged copy in: $text"; exit 1; }
+start db
+expect "before_it,last" "$TABLES"
+
+step "a gap in the changes is not taken for their end"
+made=$(sql "$(runs backup)")
+start backup
+expect $((made + 1)) "$(runs backup)"
+for _ in 1 2 3; do sql "CREATE TABLE public.x (n int); DROP TABLE public.x; SELECT pg_switch_wal()" >/dev/null; done
+compose stop >/dev/null 2>&1
+in_backups 'cd $(ls -d 20* | tail -1)/changes; rm $(ls ???????????????????????? | tail -1)'
+refuses "a file with changes is missing or damaged" compose run --rm restore
+start db
+expect "before_it,last" "$TABLES"
+
+step "a damaged copy changes nothing"
+compose stop >/dev/null 2>&1
+in_backups 'for f in 20*/20*/base.tar.zst; do truncate -s 100000 $f; done'
+refuses "An older state can still be tried" compose run --rm restore
+start db
+expect "before_it,last" "$TABLES"
 
 step "done"
