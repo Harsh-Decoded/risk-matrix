@@ -2,7 +2,7 @@
 // with it, so the table and the open sheet show what the server now has.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/server/api'
-import type { Added, Changed, ClientNames, ClientsOfUser, RoleLines, UserChange, UserLine, Users } from '@/lib/server/types'
+import type { Added, Changed, ClientsOfUser, RoleLines, UserChange, UserLine, Users } from '@/lib/server/types'
 
 const USERS = ['users'] as const
 
@@ -17,10 +17,6 @@ export function useRoles() {
 
 export function useClientsOfUser(id: number) {
   return useQuery({ queryKey: [...USERS, 'clients', id], queryFn: () => api<ClientsOfUser>(`/api/users/${id}/clients`) })
-}
-
-export function useClientNames() {
-  return useQuery({ queryKey: ['client-names'], queryFn: () => api<ClientNames>('/api/client-names'), staleTime: 60_000 })
 }
 
 export type NewUser = { username: string; display_name: string; role: string; password: string }

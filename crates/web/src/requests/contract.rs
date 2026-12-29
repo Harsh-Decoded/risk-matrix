@@ -5,7 +5,8 @@ use std::path::Path;
 
 use access::{Layout, Recorded, Role, User};
 use jiff::Timestamp;
-use kernel::{Check, NodeStatus, State};
+use kernel::{Check, NodeStatus, Segment, State};
+use limits::{Limited, Unit};
 use rpc::live::{
     self, Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, Mark, Money,
     Parts, Peak, Position, SegmentMargin, Underlying, UnderlyingMargin, Update, Usage,
@@ -17,10 +18,15 @@ use super::{audit, clients, health, saved, session, users};
 use crate::live::Message;
 use crate::problem::ProblemBody;
 
-const FILE: &str = "../../ui/src/lib/server/samples.gen.ts";
+const FOLDER: &str = "../../ui/src/lib/server";
 const HEAD: &str =
     "// Made by the tests of crates/web: UPDATE_CONTRACT=1 cargo test -p web contract. Do not change it by hand.
 // One sample of every answer of the server. The type check compares them with the types that the screens use.
+";
+
+const WORDS_HEAD: &str =
+    "// Made by the tests of crates/web: UPDATE_CONTRACT=1 cargo test -p web contract. Do not change it by hand.
+// Names that the server and the screens both use.
 ";
 
 const AT: Timestamp = Timestamp::UNIX_EPOCH;
@@ -219,14 +225,42 @@ fn live_messages() -> Vec<Message> {
     ]
 }
 
+/// Names that the screens show and the server uses too: they stand in one place, here.
+fn words() -> String {
+    let segments: Vec<_> = Segment::ALL.iter().map(|s| json!({ "code": s.code(), "name": s.label() })).collect();
+    let limits: Vec<_> = Limited::ALL
+        .iter()
+        .map(|l| {
+            json!({
+                "code": l.code(),
+                "field": l.field(),
+                "name": l.name(),
+                "unit": match l.unit() {
+                    Unit::PercentOfFunds => "percent",
+                    Unit::Rupees => "rupees",
+                    Unit::Quantity => "quantity",
+                },
+                "isForSegments": l.is_for_segments(),
+            })
+        })
+        .collect();
+    let list = |all: &[serde_json::Value]| serde_json::to_string_pretty(all).unwrap();
+    format!(
+        "{WORDS_HEAD}\n/** The parts of the exchanges. */\nexport const SEGMENTS = {} as const\n\n/** The figures that can have \
+         a limit. */\nexport const LIMITS = {} as const\n",
+        list(&segments),
+        list(&limits)
+    )
+}
+
 #[test]
 fn the_contract_with_the_screens_is_up_to_date() {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);
-    let wanted = samples();
-    if std::env::var_os("UPDATE_CONTRACT").is_some() {
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, &wanted).unwrap();
+    for (file, wanted) in [("samples.gen.ts", samples()), ("words.gen.ts", words())] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(FOLDER).join(file);
+        if std::env::var_os("UPDATE_CONTRACT").is_some() {
+            std::fs::write(&path, &wanted).unwrap();
+        }
+        let found = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(found == wanted, "{file} is old: run UPDATE_CONTRACT=1 cargo test -p web contract");
     }
-    let found = std::fs::read_to_string(&file).unwrap_or_default();
-    assert!(found == wanted, "the answers changed: run UPDATE_CONTRACT=1 cargo test -p web contract");
 }

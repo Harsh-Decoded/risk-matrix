@@ -3271,6 +3271,7 @@ dependencies = [
  "axum",
  "jiff",
  "kernel",
+ "limits",
  "platform",
  "rcgen",
  "reference",

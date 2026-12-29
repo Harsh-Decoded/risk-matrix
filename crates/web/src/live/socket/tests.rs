@@ -100,12 +100,7 @@ async fn s7_the_connection_ends_with_the_session_and_follows_the_clients_of_the_
     let _ = line.next().await;
     assert_eq!(line.next().await.unwrap()["open"], json!([]), "no client was given to this user");
 
-    let boss = office.signed_in("boss").await;
-    let users = boss.get("/api/users").await.json();
-    let user = users["users"].as_array().unwrap().iter().find(|u| u["username"] == "one.trader").unwrap().clone();
-    let address = format!("/api/users/{}", user["id"]);
-    let change = json!({ "version": user["version"], "change": { "clients": ["C1"] } });
-    assert_eq!(boss.ask(Method::PUT, &address, Some(change)).await.status, 200);
+    office.give_clients("one.trader", &["C1"]).await;
     let _ = line.next().await;
     assert_eq!(line.next().await.unwrap()["open"][0]["who"], "C1");
 

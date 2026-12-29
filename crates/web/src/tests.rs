@@ -70,6 +70,16 @@ impl Office {
         browser
     }
 
+    /// As an administrator does it on the page of the users.
+    pub async fn give_clients(&self, name: &str, codes: &[&str]) {
+        let boss = self.signed_in("boss").await;
+        let users = boss.get("/api/users").await.json();
+        let user = users["users"].as_array().unwrap().iter().find(|u| u["username"] == name).unwrap().clone();
+        let change = json!({ "version": user["version"], "change": { "clients": codes } });
+        let address = format!("/api/users/{}", user["id"]);
+        assert_eq!(boss.ask(Method::PUT, &address, Some(change)).await.status, 200);
+    }
+
     pub async fn with_role(&self, role: Role) -> Browser {
         let name = format!("one.{}", role.code().replace('_', "-"));
         let new = json!({ "username": name, "display_name": "One", "role": role.code(), "password": PASSWORD });
@@ -225,6 +235,23 @@ async fn an_administrator_adds_and_changes_a_user(db: PgPool) {
     let damaged = boss.ask(Method::PUT, &path, Some(json!({}))).await;
     assert_eq!(damaged.code(), "unusable");
     assert!(!damaged.json()["message"].as_str().unwrap().contains("change"), "no code names reach a user");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn x3_a_trader_finds_only_the_own_clients_by_name(db: PgPool) {
+    sqlx::query("INSERT INTO reference.client (code, name, status) VALUES ('C1', 'First', 'pending'), ('C2', 'Second', 'pending')")
+        .execute(&db)
+        .await
+        .unwrap();
+    let office = Office::new(db).await;
+    let trader = office.with_role(Role::Trader).await;
+    assert_eq!(trader.get("/api/client-names").await.json(), json!({ "clients": [] }));
+    office.give_clients("one.trader", &["C2", "GONE"]).await;
+    let own = json!({ "clients": [{ "code": "C2", "name": "Second" }] });
+    assert_eq!(trader.get("/api/client-names").await.json(), own);
+    let all = office.with_role(Role::RiskManager).await.get("/api/client-names").await.json();
+    assert_eq!(all["clients"].as_array().unwrap().len(), 2);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
