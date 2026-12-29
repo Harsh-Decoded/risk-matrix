@@ -93,16 +93,21 @@ recover() {
 
 # replay CHANGES TIME: starts the unpacked database, which takes the changes that it does not have yet.
 replay() {
-    local answer
+    # it lets nobody in before it has them all
     local settings=(-c listen_addresses= -c "unix_socket_directories=$scratch" -c "hba_file=$scratch/hba.conf"
-        -c "restore_command=bash $here/fetch-change.sh $1 %f %p" -c shared_buffers=64MB -c timezone=Asia/Kolkata)
+        -c "restore_command=bash $here/fetch-change.sh $1 %f %p" -c hot_standby=off -c shared_buffers=64MB
+        -c timezone=Asia/Kolkata)
     [ -z "$2" ] || settings+=(-c "recovery_target_time=$2" -c recovery_target_action=promote)
     # a file of its own, because the database goes on writing while others use $said
     postgres -D "$scratch/data" "${settings[@]}" > "$scratch/log" 2>&1 &
     recovered=$!
     while kill -0 "$recovered" 2>/dev/null; do
-        answer=$(in_scratch -c "SELECT pg_is_in_recovery()" 2>/dev/null)
-        [ "$answer" != f ] || return 0
+        if pg_isready -q -h "$scratch"; then
+            in_scratch -c "SELECT" > "$said" 2>&1 && return 0
+            # it has all changes and still cannot be asked, so waiting does not help
+            stop_recovered
+            return 1
+        fi
         sleep 0.5 &
         wait $!
     done

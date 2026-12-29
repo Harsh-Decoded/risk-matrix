@@ -25,7 +25,8 @@ cp -r infra/backup "$work/scripts"
 sed -i 's/^readonly LOOK_EVERY=.*/readonly LOOK_EVERY=1/; s/^readonly TRY_AGAIN_AFTER=.*/readonly TRY_AGAIN_AFTER=2/' "$work/scripts/backup.sh"
 printf 'services: { backup: { volumes: ["%s:/scripts:ro"] } }\n' "$work/scripts" > "$work/shorter.yaml"
 
-compose() { docker compose -p smoke-backup --env-file "$work/env" -f infra/compose.yaml -f "$work/shorter.yaml" "$@"; }
+# With a limit, because a restore that hangs is a fault and must not hang this script.
+compose() { timeout --foreground 120 docker compose -p smoke-backup --env-file "$work/env" -f infra/compose.yaml -f "$work/shorter.yaml" "$@"; }
 # In the folder of the copies, as the user that they belong to.
 in_backups() { docker run --rm -u postgres -v "$work/backups:/backups" --entrypoint bash postgres:18.7-trixie -c "cd /backups; $1"; }
 # Beside the kept files, as root.
@@ -40,7 +41,8 @@ finish() {
         in_backups 'find . -maxdepth 2 | sort' || true
     fi
     chmod 1777 "$work/backups"
-    docker rm -f smoke-backup-starting >/dev/null 2>&1 || true
+    # also a restore that hangs, which compose leaves alone
+    docker ps -aq --filter name=smoke-backup- | xargs -r docker rm -f >/dev/null 2>&1 || true
     compose --profile restore down -v --timeout 20 >/dev/null 2>&1 || true
     in_backups 'chmod -Rf u+rwX ./*; find . -mindepth 1 -delete' || true
     rm -r -- "${work:?}"
@@ -307,10 +309,21 @@ text=$(compose run --rm restore 2>&1) || { echo "$text"; exit 1; }
 start db
 expect "before_it,last" "$TABLES"
 
-step "a gap in the changes is not taken for their end"
+step "a restored database that starts and answers no question is not waited for"
 made=$(sql "$(runs backup)")
 start backup
 expect $((made + 1)) "$(runs backup)"
+lets_in() { compose exec -T -e PGPASSWORD="$(cat "$work/db_owner_password")" db psql -U app_owner -d postgres -qXc "ALTER DATABASE app ALLOW_CONNECTIONS $1"; }
+lets_in false
+compose stop >/dev/null 2>&1
+refuses 'this copy cannot be used: .*database "app" is not currently accepting connections' compose run --rm restore
+start db
+until lets_in true >/dev/null 2>&1; do sleep 0.2; done
+expect "before_it,last" "$TABLES"
+
+step "a gap in the changes is not taken for their end"
+start backup
+expect t "$FOLLOWS"
 for _ in 1 2 3; do sql "CREATE TABLE public.x (n int); DROP TABLE public.x; SELECT pg_switch_wal()" >/dev/null; done
 compose stop >/dev/null 2>&1
 in_backups 'cd $(ls -d 20* | tail -1)/changes; rm $(ls ???????????????????????? | tail -1)'
