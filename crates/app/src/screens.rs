@@ -30,6 +30,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
         port: site.web_port,
         certificate,
         screens: site.paths.screens(),
+        core: channel(site.paths.socket(Role::Core.name())),
         programs: Role::ALL.map(|role| (role.name(), channel(site.paths.socket(role.name())))).into(),
     };
     let answers = node::start(site, Role::Web, Arc::new(Board::default()), Routes::default(), stop.clone())?;

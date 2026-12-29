@@ -2135,6 +2135,7 @@ dependencies = [
  "kernel",
  "prost",
  "protox",
+ "serde",
  "tokio",
  "tokio-stream",
  "tonic",

@@ -70,5 +70,6 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .delete("/api/layouts/{id}", SignedIn, saved::remove_layout)
         .put("/api/chosen-layout", SignedIn, saved::choose_layout)
         .post("/api/export", SignedIn, export::table)
+        .get("/api/live", One(&[Right::SeeOwnPositions]), crate::live::socket::open)
         .get("/api/health", One(&[Right::SeeHealth]), health::programs)
 }

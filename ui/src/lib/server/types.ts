@@ -136,3 +136,161 @@ export type Program = {
   checks: Check[]
 }
 export type Health = { at: string; programs: Program[] }
+
+// ───────────────────────────── live figures ─────────────────────────────
+// Money is in paise and prices are in ten-thousandths of the contract's currency, so that nothing is rounded on the way.
+// Quantities are shares on NSE and BSE, lots on MCX and contracts in currency.
+export type LiveContract = {
+  id: number
+  segment: string
+  underlying: number
+  kind: 'option' | 'future' | 'share'
+  series: string
+  /** YYYY-MM-DD; empty for a share */
+  expiry: string
+  strike: number
+  /** CE, PE or nothing */
+  side: string
+  lot_size: number
+  /** what quantity 1 gains when the price rises by 1 */
+  multiplier: number
+  /** where the MTM of the day starts from */
+  previous: number | null
+}
+export type LiveUnderlying = { id: number; symbol: string; price: number | null }
+export type LiveMark = {
+  contract: number
+  price: number | null
+  /** where the price comes from, in words */
+  price_from: string
+  /** in % a year */
+  volatility: number | null
+  volatility_from: string
+}
+export type LiveMoney = [
+  day_mtm: number,
+  trades_mtm: number,
+  month_mtm: number,
+  bought: number,
+  sold: number,
+  cost: number,
+  value: number,
+  exposure: number,
+]
+/** of the whole quantity */
+export type LiveGreeks = [delta: number, gamma: number, theta: number, vega: number]
+/** a list without names, because there are very many */
+export type LivePosition = [
+  contract: number,
+  carried: number,
+  bought: number,
+  sold: number,
+  average: number | null,
+  /** a price or the rate of the currency is missing */
+  in_doubt: boolean,
+  money: LiveMoney | null,
+  greeks: LiveGreeks | null,
+]
+export type LiveParts = {
+  total: number
+  span: number
+  exposure: number
+  additional: number
+  tender: number
+  cash: number
+  /** in no total */
+  delivery: number
+}
+export type LivePeak = { margin: number; at: number; complete: boolean }
+export type LiveMargin = {
+  complete: boolean
+  /** why it is not, in words */
+  missing: string[]
+  total: LiveParts | null
+  /** on the next trading day, when today's expiries are gone */
+  tomorrow: number
+  peak: LivePeak | null
+  segments: { segment: string; parts: LiveParts | null; peak: LivePeak | null }[]
+  /** `saved`: how much more the positions would need one by one; nothing when that is not known */
+  underlyings: { segment: string; underlying: number; margin: number; saved: number | null }[]
+  /** what each position would need if it were the only one; nothing when something is missing for it */
+  alone: { contract: number; margin: number | null }[]
+}
+/** How much of one limit a client uses. */
+export type LiveUsage = {
+  limited: string
+  /** the part of the client that uses most of the limit, in words */
+  about: string
+  figure: number | null
+  limit: number
+  /** in % */
+  share: number | null
+  /** warning, breach or nothing */
+  severity: string
+}
+export type LiveState = {
+  name: string
+  broker_account: string
+  /** no client in the list has this code */
+  pending: boolean
+  /** otherwise some of its positions are known to be missing */
+  complete: boolean
+  /** gained this month in contracts that have expired */
+  booked: number
+  funds: { ledger: number; ad_hoc: number } | null
+  margin: LiveMargin | null
+  limits: LiveUsage[]
+}
+export type LiveClient = {
+  code: string
+  /** only those that changed */
+  positions: LivePosition[]
+  /** contracts that the client has no position in any more */
+  gone: number[]
+  /** nothing when it is the same as before */
+  state: LiveState | null
+}
+export type LiveAccount = {
+  code: string
+  /** of the netted positions, less what cross margin saves */
+  margin: number
+  complete: boolean
+  saved_by_netting: number
+  saved_by_cross_margin: number
+}
+export type LiveBook = {
+  type: 'book'
+  /** this is everything there is; otherwise it is what changed */
+  whole: boolean
+  /** YYYY-MM-DD; empty while nobody has positions */
+  day: string
+  at: number
+  /** order systems whose trades cannot be read now */
+  missing_sources: string[]
+  contracts: LiveContract[]
+  underlyings: LiveUnderlying[]
+  marks: LiveMark[]
+  clients: LiveClient[]
+  /** nothing when they are the same as before, or not for this user */
+  accounts: { all: LiveAccount[] } | null
+}
+export type Alert = {
+  number: number
+  /** a client, or a broker account whose clients count as one */
+  who: string
+  severity: 'warning' | 'breach'
+  reason: string
+  /** the part of the client's positions, in words */
+  about: string
+  message: string
+  raised_at: number
+  breached_at: number | null
+}
+export type LiveMessage =
+  | LiveBook
+  | { type: 'alerts'; open: Alert[] }
+  /** the figures stand still for this reason; nothing when they move again */
+  | { type: 'problem'; message: string | null }
+  | { type: 'alive' }
+  | { type: 'signed_out' }
+export type LiveMessages = LiveMessage[]

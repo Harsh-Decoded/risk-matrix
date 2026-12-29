@@ -14,6 +14,7 @@ kernel.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
 prost.workspace = true
+serde.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
 tonic.workspace = true

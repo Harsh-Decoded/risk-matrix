@@ -6,10 +6,15 @@ use std::path::Path;
 use access::{Layout, Recorded, Role, User};
 use jiff::Timestamp;
 use kernel::{Check, NodeStatus, State};
+use rpc::live::{
+    self, Account, Accounts, Alert, Alerts, Client, Contract, ContractMargin, Funds, Greeks, Margin, Mark, Money,
+    Parts, Peak, Position, SegmentMargin, Underlying, UnderlyingMargin, Update, Usage,
+};
 use serde::Serialize;
 use serde_json::json;
 
 use super::{audit, clients, health, saved, session, users};
+use crate::live::Message;
 use crate::problem::ProblemBody;
 
 const FILE: &str = "../../ui/src/lib/server/samples.gen.ts";
@@ -116,7 +121,102 @@ fn samples() -> String {
         health::ProgramLine::new("intake", Err("is not running".into())),
     ];
     out.add("Health", health::Health { at: AT, programs });
+    out.add("LiveMessages", live_messages());
     out.file()
+}
+
+/// Every message with everything that can be in it.
+fn live_messages() -> Vec<Message> {
+    let parts = Parts { total: 1, span: 1, exposure: 1, additional: 1, tender: 1, cash: 1, delivery: 1 };
+    let peak = Peak { margin: 1, at: 1, complete: true };
+    let segment: String = "NSEFO".into();
+    let margin = Margin {
+        complete: false,
+        missing: vec!["Some positions are missing".into()],
+        total: Some(parts),
+        tomorrow: 1,
+        peak: Some(peak),
+        segments: vec![SegmentMargin { segment: segment.clone(), parts: Some(parts), peak: Some(peak) }],
+        underlyings: vec![UnderlyingMargin { segment: segment.clone(), underlying: 7, margin: 1, saved: Some(1) }],
+        alone: vec![ContractMargin { contract: 1, margin: Some(1) }],
+    };
+    let limit = Usage {
+        limited: "margin_used".into(),
+        about: "XYZ".into(),
+        figure: Some(1.5),
+        limit: 2.0,
+        share: Some(75.0),
+        severity: "warning".into(),
+    };
+    let state = live::State {
+        name: "A client".into(),
+        broker_account: "A1".into(),
+        pending: false,
+        complete: true,
+        booked: 1,
+        funds: Some(Funds { ledger: 1, ad_hoc: 1 }),
+        margin: Some(margin),
+        limits: vec![limit],
+    };
+    let position = Position {
+        contract: 1,
+        carried: 1,
+        average: Some(1),
+        money: Some(Money::default()),
+        greeks: Some(Greeks::default()),
+        ..Position::default()
+    };
+    let contract = Contract {
+        id: 1,
+        segment,
+        underlying: 7,
+        kind: "option".into(),
+        series: String::new(),
+        expiry: "2026-12-29".into(),
+        strike: 1_000_000,
+        side: "CE".into(),
+        lot_size: 10,
+        multiplier: 1.0,
+        previous: Some(1),
+    };
+    let mark = Mark {
+        contract: 1,
+        price: Some(1),
+        price_from: "last trade".into(),
+        volatility: Some(12.5),
+        volatility_from: "own price".into(),
+    };
+    let account =
+        Account { code: "A1".into(), margin: 1, complete: true, saved_by_netting: 1, saved_by_cross_margin: 1 };
+    let book = Update {
+        whole: true,
+        day: "2026-12-29".into(),
+        at: 1,
+        missing_sources: vec!["One".into()],
+        contracts: vec![contract],
+        underlyings: vec![Underlying { id: 7, symbol: "XYZ".into(), price: Some(1) }],
+        marks: vec![mark],
+        clients: vec![Client { code: "C001".into(), positions: vec![position], gone: vec![2], state: Some(state) }],
+        accounts: Some(Accounts { all: vec![account] }),
+        alerts: None,
+    };
+    let alert = Alert {
+        number: 1,
+        who: "C001".into(),
+        severity: "breach".into(),
+        reason: "margin_used".into(),
+        about: "XYZ".into(),
+        message: "Text".into(),
+        raised_at: 1,
+        breached_at: Some(1),
+    };
+    vec![
+        Message::Book(book),
+        Message::Alerts(Alerts { open: vec![alert] }),
+        Message::Problem { message: Some("The calculation program is not running".into()) },
+        Message::Alive,
+        Message::SignedOut,
+    ]
 }
 
 #[test]

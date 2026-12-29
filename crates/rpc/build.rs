@@ -9,6 +9,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "prices/v1/prices.proto",
     ];
     let files = protox::compile(files, ["proto"])?;
-    tonic_prost_build::configure().compile_fds(files)?;
+    // the web program passes live figures on to the browsers as JSON
+    tonic_prost_build::configure()
+        .type_attribute(".live.v1", "#[derive(serde::Serialize)]")
+        .type_attribute(".live.v1.Position", "#[serde(into = \"super::PositionLine\")]")
+        .field_attribute(".live.v1.Update.alerts", "#[serde(skip)]")
+        .compile_fds(files)?;
     Ok(())
 }

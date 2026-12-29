@@ -9,6 +9,7 @@ import type {
   ClientsOfUser,
   Health,
   Layouts,
+  LiveMessages,
   Preferences,
   ProblemBody,
   RoleLines,
@@ -225,3 +226,191 @@ export const health = {
     }
   ]
 } satisfies Health
+
+export const liveMessages = [
+  {
+    "type": "book",
+    "whole": true,
+    "day": "2026-12-29",
+    "at": 1,
+    "missing_sources": [
+      "One"
+    ],
+    "contracts": [
+      {
+        "id": 1,
+        "segment": "NSEFO",
+        "underlying": 7,
+        "kind": "option",
+        "series": "",
+        "expiry": "2026-12-29",
+        "strike": 1000000,
+        "side": "CE",
+        "lot_size": 10,
+        "multiplier": 1.0,
+        "previous": 1
+      }
+    ],
+    "underlyings": [
+      {
+        "id": 7,
+        "symbol": "XYZ",
+        "price": 1
+      }
+    ],
+    "marks": [
+      {
+        "contract": 1,
+        "price": 1,
+        "price_from": "last trade",
+        "volatility": 12.5,
+        "volatility_from": "own price"
+      }
+    ],
+    "clients": [
+      {
+        "code": "C001",
+        "positions": [
+          [
+            1,
+            1,
+            0,
+            0,
+            1,
+            false,
+            [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          ]
+        ],
+        "gone": [
+          2
+        ],
+        "state": {
+          "name": "A client",
+          "broker_account": "A1",
+          "pending": false,
+          "complete": true,
+          "booked": 1,
+          "funds": {
+            "ledger": 1,
+            "ad_hoc": 1
+          },
+          "margin": {
+            "complete": false,
+            "missing": [
+              "Some positions are missing"
+            ],
+            "total": {
+              "total": 1,
+              "span": 1,
+              "exposure": 1,
+              "additional": 1,
+              "tender": 1,
+              "cash": 1,
+              "delivery": 1
+            },
+            "tomorrow": 1,
+            "peak": {
+              "margin": 1,
+              "at": 1,
+              "complete": true
+            },
+            "segments": [
+              {
+                "segment": "NSEFO",
+                "parts": {
+                  "total": 1,
+                  "span": 1,
+                  "exposure": 1,
+                  "additional": 1,
+                  "tender": 1,
+                  "cash": 1,
+                  "delivery": 1
+                },
+                "peak": {
+                  "margin": 1,
+                  "at": 1,
+                  "complete": true
+                }
+              }
+            ],
+            "underlyings": [
+              {
+                "segment": "NSEFO",
+                "underlying": 7,
+                "margin": 1,
+                "saved": 1
+              }
+            ],
+            "alone": [
+              {
+                "contract": 1,
+                "margin": 1
+              }
+            ]
+          },
+          "limits": [
+            {
+              "limited": "margin_used",
+              "about": "XYZ",
+              "figure": 1.5,
+              "limit": 2.0,
+              "share": 75.0,
+              "severity": "warning"
+            }
+          ]
+        }
+      }
+    ],
+    "accounts": {
+      "all": [
+        {
+          "code": "A1",
+          "margin": 1,
+          "complete": true,
+          "saved_by_netting": 1,
+          "saved_by_cross_margin": 1
+        }
+      ]
+    }
+  },
+  {
+    "type": "alerts",
+    "open": [
+      {
+        "number": 1,
+        "who": "C001",
+        "severity": "breach",
+        "reason": "margin_used",
+        "about": "XYZ",
+        "message": "Text",
+        "raised_at": 1,
+        "breached_at": 1
+      }
+    ]
+  },
+  {
+    "type": "problem",
+    "message": "The calculation program is not running"
+  },
+  {
+    "type": "alive"
+  },
+  {
+    "type": "signed_out"
+  }
+] satisfies LiveMessages

@@ -5,6 +5,7 @@ pub mod certificate;
 mod files;
 mod guard;
 mod listener;
+mod live;
 mod problem;
 mod requests;
 mod router;
@@ -28,6 +29,7 @@ use tokio::net::TcpListener;
 
 pub use crate::certificate::Certificate;
 use crate::listener::{Peer, SafeListener};
+use crate::live::Live;
 
 /// Open requests may end after the stop signal, but not for ever.
 const STOP_WITHIN: Duration = Duration::from_secs(10);
@@ -39,6 +41,8 @@ pub struct Setup {
     pub certificate: Option<Certificate>,
     /// Folder with the built screens.
     pub screens: PathBuf,
+    /// Where the live figures come from.
+    pub core: rpc::Connection,
     /// The programs whose state the page Health shows, by name.
     pub programs: Vec<(&'static str, rpc::Connection)>,
 }
@@ -48,16 +52,20 @@ pub(crate) struct Shared {
     pub database: PgPool,
     pub access: Access,
     pub programs: Vec<(&'static str, rpc::Connection)>,
+    pub live: Arc<Live>,
     pub is_https: bool,
 }
 
 pub async fn run(setup: Setup, stop: Stop) -> Result<()> {
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, setup.port));
     let listener = TcpListener::bind(address).await.with_context(|| format!("opening port {}", setup.port))?;
+    let live = Arc::<Live>::default();
+    tokio::spawn(Arc::clone(&live).follow(setup.core));
     let shared = Arc::new(Shared {
         access: Access::new(setup.database.clone()),
         database: setup.database,
         programs: setup.programs,
+        live,
         is_https: setup.certificate.is_some(),
     });
     let router = router(shared, setup.screens);
