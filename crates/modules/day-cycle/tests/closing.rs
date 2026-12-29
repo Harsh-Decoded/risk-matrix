@@ -1,0 +1,134 @@
+//! Days that end, from made-up files to closed rows in a real PostgreSQL. `scripts/check.sh` starts one and runs these too.
+
+mod made_up;
+
+use day_cycle::{Report, SegmentClosing, close_days, load_day};
+use jiff::civil::{Date, date};
+use kernel::Segment::{self, BseCash, Mcx, NseCash, NseFo};
+use made_up::{Files, OPENING};
+use positions::{Closing, Gains, Layout, client_days, closed_positions, closed_segments};
+use rust_decimal::{Decimal, dec};
+use sqlx::PgPool;
+
+const MONDAY: Date = date(2026, 12, 28);
+const TUESDAY: Date = date(2026, 12, 29);
+
+async fn load(pool: &PgPool, files: &Files, day: Date) -> Report {
+    let (layout, kept) = (Layout::read(OPENING).unwrap(), files.0.join("kept"));
+    load_day(&mut pool.acquire().await.unwrap(), &files.places(&kept, Some(&layout)), day, false).await.unwrap()
+}
+
+async fn close(pool: &PgPool, today: Date) -> Vec<SegmentClosing> {
+    close_days(&mut pool.acquire().await.unwrap(), today).await.unwrap()
+}
+
+fn of(all: &[SegmentClosing], day: Date, segment: Segment) -> Option<Closing> {
+    all.iter().find(|c| (c.day, c.segment) == (day, segment)).map(|c| c.closing)
+}
+
+/// What a client gained on Monday in one segment.
+async fn gains(pool: &PgPool, client: &str, segment: Segment) -> Option<Gains> {
+    let days = client_days(&mut pool.acquire().await.unwrap(), (MONDAY, MONDAY), Some(client)).await.unwrap();
+    days.into_iter().find(|d| d.segment == segment).map(|d| d.result.gains)
+}
+
+/// Monday with one share and one future. Its closing prices are in Tuesday's folder.
+async fn monday(pool: &PgPool) -> Files {
+    let files = Files::new();
+    files.holidays("25-Dec-2026");
+    files.whole_day(MONDAY, date(2026, 12, 24));
+    // MCX trades on the holiday of the others
+    files.closing(MONDAY, ("MCX", "CO"), date(2026, 12, 25), &["7,,GOLD,,2026-12-31,0,,149000,148000,,149000,5"]);
+    files.put(MONDAY, "open_28122026.csv", "C1,ACME,EQ,,,,10,1000,,\nC2,GOLD,,31-12-2026,,,1,1490000,,\n");
+    load(pool, &files, MONDAY).await;
+    files
+}
+
+/// Of the share. The day starts at 100.50.
+fn closes(files: &Files, close: Decimal) {
+    let line = format!("2885,INE002A01018,ACME,EQ,,,,{close},99,,{close},");
+    files.closing(TUESDAY, ("NSE", "CM"), MONDAY, &[&line]);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r8_a_segment_is_closed_as_soon_as_its_prices_are_there_and_does_not_wait_for_the_others(pool: PgPool) {
+    let files = monday(&pool).await;
+    let before = close(&pool, MONDAY).await;
+    assert_eq!(of(&before, MONDAY, NseCash), Some(Closing::WaitsForPrices));
+
+    // in the evening, before anything else of Tuesday is there
+    closes(&files, dec!(102));
+    load(&pool, &files, TUESDAY).await;
+    let now = close(&pool, MONDAY).await;
+    let done = Closing::Done { positions: 1, clients: 1, incomplete: 0 };
+    assert_eq!(of(&now, MONDAY, NseCash), Some(done));
+    assert_eq!(of(&now, MONDAY, Mcx), Some(Closing::WaitsForPrices));
+    let mut db = pool.acquire().await.unwrap();
+    assert_eq!(closed_segments(&mut db, MONDAY).await.unwrap(), [NseCash]);
+    let expected = Gains { day: dec!(15), trades: dec!(0), month: dec!(20) };
+    assert_eq!(gains(&pool, "C1", NseCash).await, Some(expected));
+    let held = closed_positions(&mut db, MONDAY, None).await.unwrap();
+    assert_eq!((held.len(), held[0].1.quantity, held[0].1.price), (1, 10, Some(dec!(102))));
+
+    files.whole_day(TUESDAY, MONDAY);
+    closes(&files, dec!(102));
+    load(&pool, &files, TUESDAY).await;
+    let next = close(&pool, TUESDAY).await;
+    assert_eq!(of(&next, MONDAY, Mcx), Some(done));
+    assert_eq!(gains(&pool, "C2", Mcx).await.unwrap().day, dec!(100000), "from 149 000 to 150 000, a hundred times");
+    assert_eq!(of(&next, MONDAY, BseCash), Some(Closing::Done { positions: 0, clients: 0, incomplete: 0 }));
+    assert_eq!(of(&next, TUESDAY, NseCash), Some(Closing::WaitsForPrices));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r12_a_day_is_closed_again_only_when_something_of_it_has_changed(pool: PgPool) {
+    let files = monday(&pool).await;
+    files.whole_day(TUESDAY, MONDAY);
+    closes(&files, dec!(102));
+    load(&pool, &files, TUESDAY).await;
+    close(&pool, TUESDAY).await;
+    let again = close(&pool, TUESDAY).await;
+    assert_eq!(of(&again, MONDAY, NseCash), Some(Closing::Unchanged));
+
+    closes(&files, dec!(103));
+    load(&pool, &files, TUESDAY).await;
+    let corrected = close(&pool, TUESDAY).await;
+    assert!(matches!(of(&corrected, MONDAY, NseCash), Some(Closing::Done { .. })));
+    assert_eq!(of(&corrected, MONDAY, Mcx), Some(Closing::Unchanged));
+    assert_eq!(gains(&pool, "C1", NseCash).await.unwrap().day, dec!(25));
+
+    files.put(MONDAY, "open_28122026.csv", "C1,ACME,EQ,,,,20,2000,,\nC2,GOLD,,31-12-2026,,,1,1490000,,\n");
+    let report = load(&pool, &files, MONDAY).await;
+    let other = close(&pool, TUESDAY).await;
+    assert!(matches!(of(&other, MONDAY, NseCash), Some(Closing::Done { .. })), "{report}");
+    assert_eq!(gains(&pool, "C1", NseCash).await.unwrap().day, dec!(50));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r13_a_share_that_nobody_traded_keeps_its_last_close_also_on_the_next_day(pool: PgPool) {
+    let files = monday(&pool).await;
+    files.whole_day(TUESDAY, MONDAY);
+    // Monday's file has another share only
+    files.closing(TUESDAY, ("NSE", "CM"), MONDAY, &["2886,INE000A01010,GONE,EQ,,,,7,7,,7,"]);
+    load(&pool, &files, TUESDAY).await;
+    let day = reference::read_snapshot(&mut pool.acquire().await.unwrap(), TUESDAY).await.unwrap();
+    let share = day.days[&NseCash].by_token(2885).unwrap();
+    assert_eq!(share.closing.as_ref().and_then(|c| c.close), Some(dec!(100.5)));
+    assert!(day.days[&NseFo].contracts().iter().any(|c| c.closing.is_none()), "a derivative has no such price");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r14_without_an_opening_file_a_day_stays_open(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(MONDAY, date(2026, 12, 25));
+    load(&pool, &files, MONDAY).await;
+    files.whole_day(TUESDAY, MONDAY);
+    load(&pool, &files, TUESDAY).await;
+    let all = close(&pool, TUESDAY).await;
+    assert_eq!(of(&all, MONDAY, NseCash), Some(Closing::WaitsForOpening));
+    assert_eq!(closed_segments(&mut pool.acquire().await.unwrap(), MONDAY).await.unwrap(), []);
+}

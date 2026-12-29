@@ -135,6 +135,9 @@ at the closing price of the day before.
 `docker compose exec web app status core` and the status page show which day the calculations use. They change to a new
 one a few seconds after the command ends. A day in the future waits until its date.
 
+`Days that are closed now` stands below when the closing prices of a day came with this load. What that means is in
+[trades-and-positions.md](trades-and-positions.md#a-day-that-is-over).
+
 ## Limits
 
 - Days build on each other. Only the latest day can be loaded again, not one before it.

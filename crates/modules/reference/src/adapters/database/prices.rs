@@ -10,7 +10,7 @@ use sqlx::PgConnection;
 use super::StoreError;
 use super::contracts::read_known;
 use crate::domain::changes::{Named, recognise};
-use crate::domain::closing::{ClosingLine, IndexLine};
+use crate::domain::closing::{ClosingLine, ClosingPrices, IndexLine};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClosesStored {
@@ -101,6 +101,44 @@ pub async fn closing_prices(
     .fetch_all(db)
     .await?;
     Ok(rows.into_iter().collect())
+}
+
+/// Everything the exchange's file of `date` said, by contract.
+pub async fn closings_of(
+    db: &mut PgConnection,
+    segment: Segment,
+    date: Date,
+) -> Result<HashMap<i64, ClosingPrices>, sqlx::Error> {
+    type Row = (i64, Option<Decimal>, Option<Decimal>, Option<Decimal>, Option<Decimal>, Option<i64>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT d.contract_id, d.close, d.previous_close, d.settlement, d.underlying_price, d.open_interest
+         FROM reference.daily_close d JOIN reference.contract c ON c.id = d.contract_id
+         WHERE d.trade_date = $2::date AND c.segment = $1::reference.segment",
+    )
+    .bind(segment.code())
+    .bind(date.to_string())
+    .fetch_all(db)
+    .await?;
+    let prices = |(contract, close, previous_close, settlement, underlying, open_interest)| {
+        (contract, ClosingPrices { close, previous_close, settlement, underlying, open_interest })
+    };
+    Ok(rows.into_iter().map(prices).collect())
+}
+
+/// Another text means that the closing prices of `date` were stored again. There is none without prices.
+pub async fn closings_version(
+    db: &mut PgConnection,
+    segment: Segment,
+    date: Date,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT max(d.created_at)::text FROM reference.daily_close d JOIN reference.contract c ON c.id = d.contract_id
+         WHERE d.trade_date = $2::date AND c.segment = $1::reference.segment",
+    )
+    .bind(segment.code())
+    .bind(date.to_string())
+    .fetch_one(db)
+    .await
 }
 
 pub async fn has_closing_prices(db: &mut PgConnection, segment: Segment, date: Date) -> Result<bool, sqlx::Error> {

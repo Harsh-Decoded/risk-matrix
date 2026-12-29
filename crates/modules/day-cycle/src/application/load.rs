@@ -20,6 +20,7 @@ use sqlx::{Connection, PgConnection, Postgres, Transaction};
 
 use crate::adapters::folder::{self, FoundFile, hash};
 use crate::adapters::journal::{self, Entry};
+use crate::adapters::lock;
 use crate::domain::acceptance::{Size, doubt};
 use crate::domain::input::{Input, recognise};
 use crate::domain::report::{FileReport, Outcome, Present, Report, SegmentReport, judge};
@@ -35,9 +36,6 @@ pub enum LoadError {
     #[error("a margin file: {0}")]
     Margin(#[from] day_files::StoreError),
 }
-
-/// Only loads take this lock, so the number only has to differ from other locks of ours.
-const LOCK: i64 = 1;
 
 /// Where a day is loaded from, and to.
 pub struct Places<'a> {
@@ -56,13 +54,11 @@ pub async fn load_day(
     day: Date,
     accept_doubtful: bool,
 ) -> Result<Report, LoadError> {
-    let mine: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)").bind(LOCK).fetch_one(&mut *db).await?;
-    if !mine {
+    if !lock::take(db).await? {
         return Err(LoadError::Busy);
     }
     let result = load(db, places, day, accept_doubtful).await;
-    // a connection that is lost has given the lock back by itself
-    let _ = sqlx::query("SELECT pg_advisory_unlock($1)").bind(LOCK).execute(&mut *db).await;
+    lock::give_back(db).await;
     result
 }
 
@@ -304,7 +300,8 @@ impl Run<'_> {
 
         let input = Input::ClosingPrices(segment);
         if let Some(file) = self.choose(input, previous, files, used) {
-            if has_contracts {
+            // those of the day that has just ended can be loaded with its own contracts
+            if has_contracts || reference::has_contracts(self.db, segment, previous).await? {
                 let read = |bytes: &[u8]| {
                     let mut lines = files::closing_prices::closing_prices(bytes, segment)?;
                     lines.check(|l| other_date(l.date, previous));
@@ -580,6 +577,12 @@ impl Run<'_> {
     async fn finish(&mut self) -> Result<(), LoadError> {
         let open = self.report.segments.iter().filter(|s| s.state != DayState::Closed);
         let states: Vec<(Segment, DayState)> = open.map(|s| (s.segment, s.state)).collect();
+        let before = reference::states_of(self.db, self.day).await?;
+        let is_new = self.report.files.iter().any(|f| matches!(f.outcome, Outcome::Loaded { .. }));
+        if !is_new && states.iter().all(|(segment, state)| before.get(segment) == Some(state)) {
+            // the other programs would read the whole day again for nothing
+            return Ok(());
+        }
         let mut tx = self.db.begin().await?;
         match reference::finish_day(&mut tx, self.day, &states).await {
             Ok(()) => Ok(tx.commit().await?),

@@ -51,6 +51,23 @@ docker compose exec core app left-out 2026-12-29   # of another day
 | Trades MTM | The part of today's trades in it. |
 | Month MTM | The gain since the start of the month, with what was booked in contracts that have expired. |
 
+## A day that is over
+
+A segment's day is closed by itself with the first `load-day` that finds the closing prices of that day. What everybody
+held is then stored with the price it ended at and with the result, and that record is made again when a corrected file
+or a late trade changes it.
+
+```sh
+docker compose exec core app day-results                         # the newest closed day, one line per client and segment
+docker compose exec core app day-results 2026-12-28 --client C1  # with every position that C1 held at the end
+```
+
+| In `day-results` | Meaning |
+|---|---|
+| Closed | These segments have their result. The others wait for a file, or had a holiday. |
+| End price | The settlement price. For a share the closing price, or the last known one when nobody traded it. |
+| `something is missing` | A trade can be missing, a line has no contract, or a position has no end price. The result is too small by that. |
+
 ## What the status page says
 
 Every order system has a line in intake, `OMS` and its name.

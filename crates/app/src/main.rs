@@ -4,6 +4,7 @@ mod add_admin;
 mod check_recording;
 mod core;
 mod day;
+mod day_results;
 mod intake;
 mod left_out;
 mod limits;
@@ -64,6 +65,14 @@ enum Command {
     Positions {
         /// The code of a client or a broker account, or an ID that somebody trades under
         code: String,
+    },
+    /// Show what every client gained on a day that is closed, or what one client held at its end
+    DayResults {
+        /// Such as 2026-12-29. Without it: the newest day of which a segment is closed
+        day: Option<Date>,
+        /// The code of one client, for its positions too
+        #[arg(long)]
+        client: Option<String>,
     },
     /// List what did not become a trade or a position, and trades that two order systems report differently
     LeftOut {
@@ -141,6 +150,7 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
             margin_of::run(&site, tomorrow, first_file, cross).await
         }
         Command::Positions { code } => show_positions::print(&site, code).await,
+        Command::DayResults { day, client } => day_results::print(&site, day, client).await,
         Command::LeftOut { day } => left_out::print(&site, day).await,
         Command::Alerts { day } => show_alerts::print(&site, day).await,
         Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,

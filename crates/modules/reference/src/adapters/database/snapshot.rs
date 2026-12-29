@@ -106,21 +106,34 @@ async fn read_contracts(
     date: Date,
     closes_of: Date,
 ) -> Result<Vec<Contract>, sqlx::Error> {
-    let rows: Vec<Row> = sqlx::query_as(concat!(
+    // the files of shares have only those that somebody traded, and the others keep their last close
+    let of_shares = concat!(
         "SELECT ",
         columns!(),
-        "
-         FROM reference.contract_version v
-         JOIN reference.contract c ON c.id = v.contract_id
-         LEFT JOIN reference.daily_close p ON p.contract_id = c.id AND p.trade_date = $3::date
-         WHERE v.segment = $1::reference.segment AND v.first_day <= $2::date
-               AND (v.last_day IS NULL OR v.last_day >= $2::date)"
-    ))
-    .bind(segment.code())
-    .bind(date.to_string())
-    .bind(closes_of.to_string())
-    .fetch_all(db)
-    .await?;
+        " FROM reference.contract_version v
+          JOIN reference.contract c ON c.id = v.contract_id
+          LEFT JOIN LATERAL (SELECT * FROM reference.daily_close d
+                             WHERE d.contract_id = c.id AND d.trade_date BETWEEN $3::date - 30 AND $3::date
+                             ORDER BY d.trade_date DESC LIMIT 1) p ON true
+          WHERE v.segment = $1::reference.segment AND v.first_day <= $2::date
+                AND (v.last_day IS NULL OR v.last_day >= $2::date)"
+    );
+    let of_derivatives = concat!(
+        "SELECT ",
+        columns!(),
+        " FROM reference.contract_version v
+          JOIN reference.contract c ON c.id = v.contract_id
+          LEFT JOIN reference.daily_close p ON p.contract_id = c.id AND p.trade_date = $3::date
+          WHERE v.segment = $1::reference.segment AND v.first_day <= $2::date
+                AND (v.last_day IS NULL OR v.last_day >= $2::date)"
+    );
+    let has_shares = matches!(segment, Segment::NseCash | Segment::BseCash);
+    let rows: Vec<Row> = sqlx::query_as(if has_shares { of_shares } else { of_derivatives })
+        .bind(segment.code())
+        .bind(date.to_string())
+        .bind(closes_of.to_string())
+        .fetch_all(db)
+        .await?;
     rows.into_iter().map(Row::contract).collect()
 }
 

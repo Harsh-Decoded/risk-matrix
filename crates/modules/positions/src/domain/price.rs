@@ -1,7 +1,7 @@
 //! The one price a position is valued at.
 
 use market_data::Quote;
-use reference::{Contract, Identity};
+use reference::{ClosingPrices, Contract, Identity};
 use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,9 +55,13 @@ pub fn valuation_price(contract: &Contract, quote: &Quote) -> Option<ValuationPr
 /// What the trading day before ended at, and what the MTM of the day starts from: the settlement price of a future or an
 /// option, the closing price of a share. A derivative without a settlement price falls back to its closing price.
 pub fn previous_price(contract: &Contract) -> Option<ValuationPrice> {
-    let closing = contract.closing.as_ref()?;
+    ended_at(&contract.identity, contract.closing.as_ref()?)
+}
+
+/// The price a day ended at by the exchange's file of it.
+pub fn ended_at(contract: &Identity, closing: &ClosingPrices) -> Option<ValuationPrice> {
     let close = closing.close.map(|price| ValuationPrice { price, from: PriceSource::PreviousClose });
-    match contract.identity {
+    match contract {
         Identity::Cash { .. } => close,
         _ => closing.settlement.map(|price| ValuationPrice { price, from: PriceSource::PreviousSettlement }).or(close),
     }
@@ -67,7 +71,7 @@ pub fn previous_price(contract: &Contract) -> Option<ValuationPrice> {
 mod tests {
     use jiff::civil::date;
     use market_data::{Greeks, VolatilityFrom};
-    use reference::{ClosingPrices, Side, Terms};
+    use reference::{Side, Terms};
     use rust_decimal::dec;
 
     use super::*;
