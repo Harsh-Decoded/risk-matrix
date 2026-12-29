@@ -22,6 +22,7 @@ reference.workspace = true
 trades.workspace = true
 anyhow.workspace = true
 axum.workspace = true
+flate2.workspace = true
 jiff.workspace = true
 rust_xlsxwriter.workspace = true
 rust_decimal.workspace = true

@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use access::{Person, Right};
-use axum::extract::ws::Utf8Bytes;
 use limits::Reason;
 use rpc::live::{Alerts, Mark, Underlying, Update};
 use serde::Deserialize;
@@ -22,6 +21,13 @@ pub struct Wants {
 /// Whether an alert about `who` is for this person. One about a trade between two clients names the other one.
 pub fn sees_alert(person: &Person, who: &str, reason: &str) -> bool {
     person.may(Right::SeeAllClients) || (person.may_see(who) && Reason::from_code(reason) != Some(Reason::CrossTrade))
+}
+
+/// What a page is told of the news.
+pub enum Told {
+    Nothing,
+    Everything,
+    Part(Message),
 }
 
 pub struct Page {
@@ -57,16 +63,16 @@ impl Page {
         out
     }
 
-    /// `None` when the news is nothing for this page.
-    pub fn read(&mut self, news: &News, live: &Live) -> Option<Utf8Bytes> {
-        match &news.message {
-            Message::Book(_) if !self.wants.book => None,
+    pub fn read(&mut self, news: &News, live: &Live) -> Told {
+        match &*news.message {
+            Message::Book(_) if !self.wants.book => Told::Nothing,
             Message::Book(update) if !self.sees_everybody() => {
                 let known = live.known();
-                Some(Message::Book(self.own_part(update, known.book.as_ref()?).into()).text())
+                let Some(book) = &known.book else { return Told::Nothing };
+                Told::Part(Message::Book(self.own_part(update, book).into()))
             }
-            Message::Alerts(alerts) if !self.sees_everybody() => Some(Message::Alerts(self.own_alerts(alerts)).text()),
-            _ => Some(news.text()),
+            Message::Alerts(alerts) if !self.sees_everybody() => Told::Part(Message::Alerts(self.own_alerts(alerts))),
+            _ => Told::Everything,
         }
     }
 

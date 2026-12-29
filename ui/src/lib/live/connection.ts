@@ -3,6 +3,7 @@
 import { createStore, type Store } from '@/lib/store'
 import type { Alert, LiveMessage } from '@/lib/server/types'
 import { Book, EMPTY, type Picture } from './book'
+import { InOrder } from './inOrder'
 
 /** The server says something every five seconds. */
 export const SILENT_MS = 15_000
@@ -92,18 +93,25 @@ export class LiveConnection {
     const socket = this.outside.connect()
     this.socket = socket
     // what an earlier connection still has to say is of no interest
-    const ifCurrent = (run: () => void) => () => {
-      if (this.socket === socket) run()
-    }
+    const ifCurrent =
+      <T extends unknown[]>(run: (...of: T) => void) =>
+      (...of: T) => {
+        if (this.socket === socket) run(...of)
+      }
     socket.onopen = ifCurrent(() => {
       this.delay = FIRST_RETRY_MS
       this.link.set({ isOpen: true, problem: null })
       if (this.wantsBook) this.sayWants()
       this.listen()
     })
-    socket.onmessage = (event: MessageEvent<string>) => {
-      if (this.socket === socket) this.hear(JSON.parse(event.data) as LiveMessage)
-    }
+    const messages = new InOrder(
+      ifCurrent((text: string) => this.hear(JSON.parse(text) as LiveMessage)),
+      ifCurrent(() => this.lost()),
+    )
+    socket.onmessage = ifCurrent(({ data }: MessageEvent<string | Blob>) => {
+      this.listen()
+      messages.take(data)
+    })
     socket.onclose = ifCurrent(() => this.lost())
     this.listen()
   }
@@ -132,7 +140,6 @@ export class LiveConnection {
   }
 
   private hear(message: LiveMessage): void {
-    this.listen()
     switch (message.type) {
       case 'book':
         if (!this.wantsBook) return
