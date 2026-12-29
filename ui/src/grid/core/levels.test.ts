@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { groupsBy, type GridColumn } from './gridColumn'
 import { levelRows } from './levelRows.fixtures'
-import { addsUp, entityText, groupText, levelEntities } from './levels'
+import { hasTotals, entityText, groupText, levelEntities } from './levels'
 
 type R = { family: string | null; branch: string; mtm: number; ltp: number; util: number; positions: number }
 const family: GridColumn<R> = { id: 'family', header: 'Family', value: (r) => r.family }
@@ -19,7 +19,7 @@ const rows: R[] = [
 
 describe('which columns add up and which group', () => {
   it('money and counts add up; a price or a percent does not', () => {
-    expect([mtm, open, ltp, util].map(addsUp)).toEqual([true, true, false, false])
+    expect([mtm, open, ltp, util].map(hasTotals)).toEqual([true, true, false, false])
   })
   it('every column with a value groups, as rows or as tables; an action column does not', () => {
     expect([family, branch, mtm].map(groupsBy)).toEqual([true, true, true])
@@ -69,7 +69,7 @@ describe('level tables over entities', () => {
   const entities = levelEntities(ps, key, [stock, status])
 
   it('a summing figure adds up; an entity figure counts once per whole entity; statuses combine', () => {
-    expect(addsUp(futeq)).toBe(true)
+    expect(hasTotals(futeq)).toBe(true)
     const [apl] = levelRows(ps, stock, [], [futeq, base], undefined, entities)
     expect(apl).toMatchObject({ count: 3, sums: { futeq: 310, base: 350 }, texts: { status: 'Over base, 1 of 2' } })
     // without the entities the base would count once per row

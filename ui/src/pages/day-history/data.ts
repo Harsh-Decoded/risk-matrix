@@ -1,9 +1,10 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/server/api'
-import type { DayHistory, HeldAtClose } from '@/lib/server/types'
+import type { ClientHistory, DayHistory, HeldAtClose } from '@/lib/server/types'
 
-/** Days may be empty: the month of the newest closed day until that day. `client` may be empty: everybody. */
+/** Days may be empty: the month of the newest day that is over, until that day. `client` may be empty: everybody. */
 export type WhichDays = { first: string; last: string; client: string }
+export const ALL: WhichDays = { first: '', last: '', client: '' }
 /** `day` may be empty: the newest closed one. */
 export type WhichHeld = { day: string; client: string }
 
@@ -13,6 +14,13 @@ export const useDayHistory = (which: WhichDays) =>
   useQuery({
     queryKey: ['day-history', which],
     queryFn: ({ signal }) => api<DayHistory>(`/api/results?${query(which)}`, { signal }),
+    placeholderData: keepPreviousData,
+  })
+
+export const useClientHistory = (which: WhichDays) =>
+  useQuery({
+    queryKey: ['client-history', which],
+    queryFn: ({ signal }) => api<ClientHistory>(`/api/results/clients?${query(which)}`, { signal }),
     placeholderData: keepPreviousData,
   })
 

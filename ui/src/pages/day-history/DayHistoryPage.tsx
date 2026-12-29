@@ -1,9 +1,10 @@
-// The days that are over: what every client gained, and the positions behind it.
+// The days that are over: what every client gained and needed, and the positions behind it.
 import { useCallback, useState } from 'react'
 import { TabbedPage } from '@/workspace/TabbedPage'
-import type { WhichHeld } from './data'
+import { ALL, type WhichHeld } from './data'
 import { HeldTab } from './HeldTab'
-import { ALL, ResultsTab } from './ResultsTab'
+import { HistoryTab } from './HistoryTab'
+import { ResultsTab } from './ResultsTab'
 
 export function DayHistoryPage() {
   const [tab, setTab] = useState('results')
@@ -20,6 +21,7 @@ export function DayHistoryPage() {
       onTab={setTab}
       parts={[
         { value: 'results', label: 'Results', content: <ResultsTab which={days} onWhich={setDays} onHeld={showHeld} /> },
+        { value: 'clients', label: 'History of clients', content: <HistoryTab which={days} onWhich={setDays} onHeld={showHeld} /> },
         { value: 'positions', label: 'Positions at the end of a day', content: <HeldTab which={held} onWhich={setHeld} /> },
       ]}
     />

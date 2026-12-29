@@ -1,7 +1,7 @@
 // What the page Day history says about its days. Pure.
-import { missingIn } from '@/lib/dayResults'
+import { missingIn, SOMETHING } from '@/lib/dayResults'
 import { fmtDate, fmtInt } from '@/lib/format'
-import type { DayResult } from '@/lib/server/types'
+import type { DayResult, HistoryLine } from '@/lib/server/types'
 
 export type Totals = { closed: number; mtm: number }
 
@@ -21,4 +21,19 @@ export function gapsInWords(days: readonly DayResult[]): string | null {
   if (gaps.length === 0) return null
   const others = gaps.length - NAMED
   return `${gaps.toReversed().slice(0, NAMED).join('. ')}.${others > 0 ? ` ${fmtInt(others)} earlier ${others === 1 ? 'day is' : 'days are'} not complete either.` : ''}`
+}
+
+export const isShort = ({ not_covered }: HistoryLine) => not_covered !== null && Number(not_covered) > 0
+
+/** What is uncertain about a client's day, in words. `day` is what everybody's day is without. */
+export function doubtsOf({ results, peak, funds, not_covered }: HistoryLine, day: DayResult | undefined): string | null {
+  const isDayOpen = day !== undefined && (day.mtm === null || day.missing.length > 0)
+  const doubts = [
+    results?.is_complete ? null : isDayOpen ? missingIn(day) : SOMETHING,
+    results?.is_complete && !results.month_is_complete ? 'An earlier day of the month is not complete' : null,
+    results?.month_is_complete && !results.year_is_complete ? 'An earlier month is not complete' : null,
+    peak?.is_complete === false ? 'The peak was higher, because something was missing' : null,
+    not_covered !== null ? null : funds === null ? 'Nobody entered the funds' : 'A margin of the day is not known',
+  ].filter((doubt) => doubt !== null)
+  return doubts.length === 0 ? null : doubts.join('. ')
 }

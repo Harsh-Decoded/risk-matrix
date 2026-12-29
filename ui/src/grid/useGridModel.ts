@@ -9,7 +9,7 @@ import { filterKindOf, hasValueList, type GridColumn } from '@/grid/core/gridCol
 import type { Value } from '@/grid/core/expr'
 
 import { groupsBy } from '@/grid/core/gridColumn'
-import { addsUp, groupText, levelEntities, pathWords, type LevelRow } from '@/grid/core/levels'
+import { hasTotals, groupText, levelEntities, pathWords, type LevelRow } from '@/grid/core/levels'
 import { groupMark, type RowMark } from './core/rowMark'
 import { clearHeader, compileFilter, conditionCount, headerFilter, listCond, setHeaderPart, tickedValues, type FilterKind, type Group } from '@/lib/filters'
 import { fmtDate, istToday } from '@/lib/format'
@@ -165,11 +165,11 @@ export function useGridModel<T>(m: ModelInput<T>) {
     return sorter.sort(filtered, [{ value: (r) => readRow(col, r), kind: col.figure ? 'number' : 'text', desc: rowsSort.desc }], rowKey)
   }, [filtered, rowsSort, rowsById, rowKey, sorter, readRow])
 
-  const sumCols = useMemo(() => schema.filter(addsUp), [schema])
+  const sumCols = useMemo(() => schema.filter(hasTotals), [schema])
   const textCols = useMemo(() => (entityKey ? schema.filter((c) => c.entity && (!c.kind || c.kind === 'text') && !c.locked) : []), [schema, entityKey])
   const entities = useMemo(() => (entityKey ? levelEntities(sorted, entityKey, textCols, stubRow) : undefined), [sorted, entityKey, textCols, stubRow])
   // every other column of the rows, in a level's table: the one value a group's rows share
-  const oneCols = useMemo(() => schema.filter((c) => !c.locked && !!c.value && !addsUp(c) && !textCols.includes(c)), [schema, textCols])
+  const oneCols = useMemo(() => schema.filter((c) => !c.locked && !!c.value && !hasTotals(c) && !textCols.includes(c)), [schema, textCols])
   // rows per unit (a client's underlying, an account): kept while a tick only moves figures, so the groups' one values
   // are not read again on every tick
   const unitFns = useMemo(() => [...new Set(schema.flatMap((c) => (c.unitOf ? [c.unitOf] : [])))], [schema])

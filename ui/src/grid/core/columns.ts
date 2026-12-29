@@ -93,7 +93,7 @@ export function resolveColumns<R>(schema: readonly GridColumn<R>[], layout: Tabl
     const f = p?.format
     const kind = c.kind ?? 'text'
     const figure = isNumberKind(kind) || kind === 'id'
-    const adds = isNumberKind(kind) && c.summary !== 'none'
+    const adds = isNumberKind(kind) && c.summary !== 'none' && !c.largest
     const unit = f?.unit ?? (c.money && money ? money : 'rupees')
     const decimals = shownDecimals(kind, unit, c.decimals, f?.decimals)
     const number: NumberFormat = {
@@ -119,7 +119,7 @@ export function resolveColumns<R>(schema: readonly GridColumn<R>[], layout: Tabl
       pinned: c.locked === 'start' || (p?.pinned ?? !!c.frozen),
       figure,
       adds,
-      summary: p?.summary ?? c.summary ?? (adds ? 'sum' : 'none'),
+      summary: p?.summary ?? c.summary ?? (c.largest ? 'max' : adds ? 'sum' : 'none'),
       colour,
       live: mode === 'live' || (mode === 'auto' && !!c.live && !c.colour),
       changes: effect === 'off' ? null : { effect, up: f?.changes?.up ?? 'gain', down: f?.changes?.down ?? 'loss' },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Book } from '@/lib/live/book'
 import { margin, news, state, whole } from '@/lib/live/live.fixtures'
-import { addsUp } from '@/grid/core/levels'
+import { hasTotals } from '@/grid/core/levels'
 import { allSchema, portfolioSchema, underlyingSchema } from './schema'
 
 const peak = { margin: 95_000_00, at: 0, complete: true }
@@ -49,7 +49,7 @@ describe('the columns of the pages of positions', () => {
   })
   it('add the Greeks up, and count the open options that have none', () => {
     const column = (id: string) => underlyingSchema.find((c) => c.id === id)!
-    expect(['delta', 'gamma', 'theta', 'vega', 'delta_value', 'no_greeks'].map((id) => addsUp(column(id)))).toEqual([true, true, true, true, true, true])
+    expect(['delta', 'gamma', 'theta', 'vega', 'delta_value', 'no_greeks'].map((id) => hasTotals(column(id)))).toEqual([true, true, true, true, true, true])
     const without = (key: string, more = {}) => column('no_greeks').value?.({ ...row(key), ...more })
     expect([without('C1|1'), without('C1|1', { delta: null }), without('C1|1', { delta: null, net: 0 }), without('C1|2', { delta: null })]).toEqual([0, 1, null, null])
   })

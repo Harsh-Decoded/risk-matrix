@@ -1,0 +1,27 @@
+DECISION 0083: The history of clients on the page Day history
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The history of the clients of decision 0075 is a third part of the page Day history, beside the results by segment and the
+   positions at the end of a day. The three share the picked days and the picked client.
+2. A line is a client on a day, over all segments: MTM, the sums of the month and of the financial year, the highest margin,
+   the funds, what they did not cover, and the short days in a row and in the month.
+3. What the funds did not cover is zero when they covered it, and empty when nobody knows. The line says why.
+4. For all clients at most 31 days are shown, for up to ten clients 366. More is refused with words.
+5. A line for a client over several days adds up the MTM and shows the largest of the other figures. The table can do this for
+   any column now.
+6. A trading day that nobody closed is shown as missing as soon as a later day is loaded, also when no later day is closed.
+   Until now the page ended at the newest closed day and was silent about it.
+7. A person without the right to see all clients sees only the own ones.
+
+OPTIONS CONSIDERED:
+A page of its own; a file for the back office every day; the year of all clients.
+
+WHY:
+Whoever looks at a result asks next whether the client was covered, for the same days and the same client. All clients over a
+year take the database about eight seconds and would give 250,000 lines, which nobody reads.
+
+REVISIT WHEN:
+The back office wants a list for a whole quarter or year. The command app history has no limit.

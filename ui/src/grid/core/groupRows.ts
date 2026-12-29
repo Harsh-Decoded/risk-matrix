@@ -65,6 +65,16 @@ function finerTotal<T>(parts: ReadonlyMap<string, { first: T; n: number }>, coun
   return total
 }
 
+/** undefined: none of the rows has a figure. */
+function largestOf<T>(rows: readonly T[], figure: (row: T) => number): number | undefined {
+  let largest: number | undefined
+  for (const r of rows) {
+    const v = figure(r)
+    if (v === v && (largest === undefined || v > largest)) largest = v
+  }
+  return largest
+}
+
 /** Groups `rows` by `col` under `path`, with each group's count, marks, totals and (whole entities, or one entity) texts; by name. */
 export function groupRows<T>(rows: readonly T[], col: GridColumn<T>, path: readonly string[], b: GroupBasis<T>): LevelRow<T>[] {
   const { sumCols, figs, entities, markOf } = b
@@ -133,6 +143,11 @@ export function groupRows<T>(rows: readonly T[], col: GridColumn<T>, path: reado
     }
     for (let k = 0; k < n; k++) {
       const c = sumCols[k]!
+      if (c.largest) {
+        const largest = largestOf(g.rows, (r) => figs(r)[k]!)
+        if (largest !== undefined) g.sums[c.id] = largest
+        continue
+      }
       const part = c.entityPart
       const counts = part ? b.partCounts.get(part) : undefined
       if (entities && part && counts) {

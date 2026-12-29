@@ -3,8 +3,9 @@ import type { GridColumn } from '@/grid/core/gridColumn'
 import { ROWS_TABLE, type SheetBody } from '@/grid/core/sheet'
 import { SOMETHING } from '@/lib/dayResults'
 import { priceDecimals } from '@/lib/format'
-import type { ClientResult, HeldPosition } from '@/lib/server/types'
+import type { ClientResult, DayResult, HeldPosition, HistoryLine } from '@/lib/server/types'
 import { segmentName } from '@/lib/words'
+import { doubtsOf } from './rules'
 
 const mtm = <T,>(id: string, header: string, value: (r: T) => string | null, more?: Partial<GridColumn<T>>): GridColumn<T> => ({
   id,
@@ -42,6 +43,31 @@ export const resultsSchema = (names: Names): GridColumn<ClientResult>[] => [
 ]
 /** By client; within one, the newest day first. */
 export const BY_CLIENT: Partial<SheetBody> = { levels: ['client'], tables: { [ROWS_TABLE]: { sorting: [{ id: 'day', desc: true }] } } }
+
+const count = (id: string, header: string, value: (r: HistoryLine) => number, hint: string): GridColumn<HistoryLine> => ({ id, header, kind: 'int', width: 160, largest: true, value, hint })
+/** `days` are what everybody's days are without. */
+export function historySchema(names: Names, days: readonly DayResult[]): GridColumn<HistoryLine>[] {
+  const byDay = new Map(days.map((d) => [d.day, d]))
+  return [
+    ...aboutTheClient<HistoryLine>(names),
+    { id: 'day', header: 'Trading day', kind: 'date', width: 120, value: (r) => r.day },
+    mtm('mtm', 'MTM of the day', (r) => r.results?.mtm ?? null, { hint: 'In all segments together.' }),
+    mtm('trades_mtm', 'MTM of trades', (r) => r.results?.trades_mtm ?? null, { hint: 'What the trades of the day alone brought until its end.' }),
+    mtm('month_sum', 'Sum of the month', (r) => r.results?.month_mtm ?? null, { summary: 'none', width: 140, hint: 'MTM of every closed day of the month until this one.' }),
+    mtm('year_sum', 'Sum of the financial year', (r) => r.results?.year_mtm ?? null, { summary: 'none', width: 180, hint: 'MTM of every closed day from the 1st of April until this one.' }),
+    mtm('peak', 'Peak margin', (r) => r.peak?.margin ?? null, { colour: null, largest: true, hint: 'The highest margin of the day, whenever it was.' }),
+    mtm('funds', 'Funds', (r) => r.funds, { colour: null, summary: 'none', hint: 'Ledger and ad hoc together, on that day.' }),
+    mtm('not_covered', 'Not covered', (r) => r.not_covered, {
+      colour: null,
+      largest: true,
+      hint: 'By how much the margin was above the funds at one of the random moments of the day or at the close. Empty when nobody knows.',
+    }),
+    count('in_a_row', 'Short days in a row', (r) => r.short_in_a_row, 'Trading days in a row that were not covered, up to this one.'),
+    count('in_month', 'Short days in the month', (r) => r.short_in_month, 'Trading days of the month that were not covered, up to this one.'),
+    count('unknown', 'Unknown days in the month', (r) => r.unknown_in_month, 'Trading days of the month of which nobody knows whether they were covered. They are in neither count.'),
+    { id: 'doubt', header: 'About the figures', width: 360, value: (r) => doubtsOf(r, byDay.get(r.day)) },
+  ]
+}
 
 const quantity = (id: string, header: string, value: (r: HeldPosition) => number, hint?: string): GridColumn<HeldPosition> => ({ id, header, kind: 'int', width: 100, value, hint })
 export const heldSchema = (names: Names): GridColumn<HeldPosition>[] => [

@@ -22,9 +22,9 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::{
-    alerts, audit, bans, calendar, client_list, clients, company_actions, contracts, day_load, funds, health, holders,
-    index_options, margins, opening, order_systems, quotes, results, saved, scenarios, session, trades, underlyings,
-    users,
+    alerts, audit, bans, calendar, client_history, client_list, clients, company_actions, contracts, day_load, funds,
+    health, holders, index_options, margins, opening, order_systems, quotes, results, saved, scenarios, session,
+    trades, underlyings, users,
 };
 use crate::live::Message;
 use crate::problem::ProblemBody;
@@ -659,6 +659,37 @@ fn company_action_samples(out: &mut Samples) {
     out.add("CompanyActions", actions);
 }
 
+fn client_history_samples(out: &mut Samples) {
+    use reports::{HistoryLine, Results, Short, ShortDays};
+    let results = Results {
+        day: dec!(120),
+        trades: dec!(-5.5),
+        month: dec!(900),
+        year: dec!(1200),
+        day_is_complete: true,
+        month_is_complete: false,
+        year_is_complete: false,
+    };
+    let known = HistoryLine {
+        day: DAY,
+        client: "C001".into(),
+        results: Some(results),
+        peak: Some(margin::Highest { margin: dec!(1500), is_complete: false }),
+        funds: Some(dec!(1000)),
+        short: Short::By(dec!(350)),
+        short_days: ShortDays { in_a_row: 2, in_month: 3, unknown_in_month: 1 },
+    };
+    let unknown = HistoryLine { results: None, peak: None, funds: None, short: Short::Unknown, ..known.clone() };
+    let history = client_history::ClientHistory {
+        first: Some(DAY),
+        last: Some(DAY),
+        since: Some(DAY),
+        days: vec![results::DayResult { day: DAY, mtm: Some("120".into()), missing: Vec::new(), is_complete: true }],
+        lines: vec![known.into(), unknown.into()],
+    };
+    out.add("ClientHistory", history);
+}
+
 fn history_samples(out: &mut Samples) {
     use positions::{ClientDay, ClosedClient, ClosedPosition, Gains};
     let day = || results::DayResult { day: DAY, mtm: Some("120".into()), missing: vec!["MCX"], is_complete: false };
@@ -671,6 +702,7 @@ fn history_samples(out: &mut Samples) {
         results: vec![ClientDay { day: DAY, segment: Segment::NseFo, result }.into()],
     };
     out.add("DayHistory", history);
+    client_history_samples(out);
     let name = a_future();
     let position = |known: bool| {
         let (price, gains) = (known.then_some(dec!(24000.5)), known.then_some(gains));

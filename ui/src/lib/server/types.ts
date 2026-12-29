@@ -166,6 +166,39 @@ export type ClientResult = {
 }
 /** `first` and `last` are nothing while no day is closed. The results are by day, client and segment. */
 export type DayHistory = { first: string | null; last: string | null; days: DayResult[]; results: ClientResult[] }
+/** `since` is the first closed day of the financial year: the sums have nothing from before it. The lines are by day and client. */
+export type ClientHistory = { first: string | null; last: string | null; since: string | null; days: DayResult[]; lines: HistoryLine[] }
+/** A day of a client over all segments, in rupees. */
+export type HistoryLine = {
+  day: string
+  client: string
+  /** nothing when the day was not closed */
+  results: HistoryResults | null
+  /** the highest margin of the day; when it is not complete, something was missing and it was higher */
+  peak: { margin: string; is_complete: boolean } | null
+  /** nothing when nobody has entered them */
+  funds: string | null
+  /** what the funds did not cover at a moment at which the clearing corporations look; nothing when it is not known */
+  not_covered: string | null
+  /** trading days short of funds, up to this one */
+  short_in_a_row: number
+  short_in_month: number
+  /** days of the month of which nobody knows, in neither count */
+  unknown_in_month: number
+}
+export type HistoryResults = {
+  mtm: string
+  /** of the day's own trades alone */
+  trades_mtm: string
+  /** since the first of the month */
+  month_mtm: string
+  /** since the 1st of April */
+  year_mtm: string
+  /** otherwise a segment is not closed, or a price, a trade or an opening position is missing */
+  is_complete: boolean
+  month_is_complete: boolean
+  year_is_complete: boolean
+}
 /** One contract of a client at the end of a day: the price in the currency of the contract, amounts in rupees. */
 export type HeldPosition = {
   client: string
