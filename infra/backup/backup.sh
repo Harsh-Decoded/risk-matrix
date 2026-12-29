@@ -14,9 +14,11 @@ readonly PERCENT_LEFT_BY_A_TEST=5
 # Intake deletes kept files of earlier days than this, and no others.
 readonly DAYS_OF_KEPT_FILES=90
 
-# What the database answers when the newest series ends with changes that it does not have any more, or never had: the folder
-# is another one or an older state of it, or the database is.
-readonly CANNOT_GO_ON="has already been removed|is not present in the server|is not in this server's history|is ahead of the WAL flush position"
+# What the database answers when the newest series ends with changes that it does not have any more, or never had: the
+# folder is another one or an older state of it, or the database is.
+CANNOT_GO_ON="has already been removed|is not present in the server|is not in this server's history"
+CANNOT_GO_ON+="|is ahead of the WAL flush position"
+readonly CANNOT_GO_ON
 
 export PGHOST=/var/run/postgresql PGUSER=app_backup PGDATABASE=app PGCONNECT_TIMEOUT=5
 PGPASSWORD=$(cat /run/secrets/db_backup_password)
@@ -66,7 +68,8 @@ follow() {
     [ -z "$receiver" ] || ! kill -0 "$receiver" 2>/dev/null || return 0
     now=$(series | tail -1) || return 1
     if [ -n "$receiver" ]; then
-        log WARN backup.interrupted "the changes were not copied for a moment: $(grep -v ': disconnected$' /tmp/receiver | tail -1)"
+        log WARN backup.interrupted \
+            "the changes were not copied for a moment: $(grep -v ': disconnected$' /tmp/receiver | tail -1)"
         receiver=""
         ! grep -Eq "$CANNOT_GO_ON" /tmp/receiver || now=""
     fi
@@ -115,19 +118,19 @@ own_copies() {
     done
 }
 
-# Deletes what is older than the copies that are kept, and packs the rest. Copies of another database may be all that is left
-# of it, so they do not count, and only a person deletes them.
+# Deletes what is older than the copies that are kept, and packs the rest. Copies of another database may be all that is
+# left of it, so they do not count, and only a person deletes them.
 tidy() {
     local all one oldest file problem=0
     all=$(own_copies) || return 1
-    for one in $(head -n -$KEEP <<< "$all"); do rm -rf -- "/backups/${one:?}"; done
+    for one in $(head -n -$KEEP <<< "$all"); do rm -rf -- "/backups/${one:?}" || problem=1; done
     all=$(copies) || return 1
     for one in $(series | head -n -1); do
-        grep -q "^$one/" <<< "$all" || rm -rf -- "/backups/${one:?}"
+        grep -q "^$one/" <<< "$all" || rm -rf -- "/backups/${one:?}" || problem=1
     done
     oldest=$(sed 's|.*/||' <<< "$all" | sort | head -1)
     for one in /backups/files-before/20*; do
-        [[ ! ${one##*/} < $oldest ]] || rm -rf -- "${one:?}"
+        [[ ! ${one##*/} < $oldest ]] || rm -rf -- "${one:?}" || problem=1
     done
     for one in $(series); do
         oldest=$(grep "^$one/" <<< "$all" | head -1)
@@ -204,7 +207,9 @@ copy() {
 # enter COPY [STARTED]: the row from which the status page takes how old the newest copy is.
 enter() {
     local started=${2:-$(time_of "$1")} result=fine summary others
-    summary="$(du -sh "/backups/$1" | cut -f1)${2:+ in $(seconds_since "$2") seconds}, $(own_copies | tail -n $KEEP | wc -l) copies are kept"
+    summary="$(du -sh "/backups/$1" | cut -f1)${2:+ in $(seconds_since "$2") seconds}"
+    # those over the number go only after this row is written
+    summary+=", $(own_copies | tail -n $KEEP | wc -l) copies are kept"
     others=$(($(copies | wc -l) - $(own_copies | wc -l)))
     if [ $others -gt 0 ]; then
         result=look
