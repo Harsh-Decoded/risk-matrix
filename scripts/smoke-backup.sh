@@ -230,6 +230,27 @@ kept_files='cat files/margin/*/1234.gz $(find . -name SCRIP.zip) | grep -c -e lo
 expect "f|t" "$(newest backup "1 kept files are gone on this server")"
 [ "$(in_backups "$kept_files")" -eq 2 ] || { echo "the only copies of the kept files were deleted"; exit 1; }
 expect 1 "SELECT count(*) FROM day_cycle.run WHERE summary LIKE '%copies of another database%'"
+
+step "r30 the changes are copied again at once after a restart of the database, also while another fault lasts"
+sed -i 's/^readonly TRY_AGAIN_AFTER=.*/readonly TRY_AGAIN_AFTER=600/' "$work/scripts/backup.sh"
+faults="SELECT count(*) FROM day_cycle.run WHERE job = 'backup' AND result = 'failed'"
+before=$(sql "$faults")
+compose restart backup >/dev/null 2>&1
+expect $((before + 1)) "$faults"
+compose restart db >/dev/null 2>&1
+expect t "$FOLLOWS"
+# when they cannot be copied, every look tries it again, and the log says it once
+in_backups 'chmod 555 $(ls -d 20* | tail -1)/changes'
+sql "SELECT pg_switch_wal()" >/dev/null
+expect f "$FOLLOWS"
+sleep 3
+in_backups 'chmod 755 $(ls -d 20* | tail -1)/changes'
+expect t "$FOLLOWS"
+times=$(compose logs backup | grep "backup.interrupted" | grep -c "Permission denied")
+[ "$times" -eq 1 ] || { echo "the log says the same fault $times times"; exit 1; }
+sed -i 's/^readonly TRY_AGAIN_AFTER=.*/readonly TRY_AGAIN_AFTER=2/' "$work/scripts/backup.sh"
+
+step "the old database comes back although an empty one was started, and the kept files with it"
 compose stop >/dev/null 2>&1
 started_by_mistake=$(in_backups 'ls -d 20* | tail -1')
 if text=$(compose run --rm restore 2>/dev/null); then echo "should have failed: $text"; exit 1; fi

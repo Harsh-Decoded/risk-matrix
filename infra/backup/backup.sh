@@ -25,6 +25,7 @@ PGPASSWORD=$(cat /run/secrets/db_backup_password)
 export PGPASSWORD
 
 receiver=""
+last_interruption=""
 last_problem=""
 not_before=0
 # the newest copy with which the folder of the copies was put in order, and the newest that was looked at for a test
@@ -64,12 +65,18 @@ seconds_since() { echo $(($(date +%s) - $(date -d "$1" +%s))); }
 
 # Keeps the changes coming. The database holds back what has not been copied, up to the limit in compose.yaml.
 follow() {
-    local state now this its
-    [ -z "$receiver" ] || ! kill -0 "$receiver" 2>/dev/null || return 0
+    local state now this its reason
+    if [ -n "$receiver" ] && kill -0 "$receiver" 2>/dev/null; then
+        last_interruption=""
+        return 0
+    fi
     now=$(series | tail -1) || return 1
     if [ -n "$receiver" ]; then
-        log WARN backup.interrupted \
-            "the changes were not copied for a moment: $(grep -v ': disconnected$' /tmp/receiver | tail -1)"
+        reason=$(grep -v ': disconnected$' /tmp/receiver | tail -1)
+        # once, and not at every look for as long as it lasts
+        [ "$reason" = "$last_interruption" ] ||
+            log WARN backup.interrupted "the changes were not copied for a moment: $reason"
+        last_interruption=$reason
         receiver=""
         ! grep -Eq "$CANNOT_GO_ON" /tmp/receiver || now=""
     fi
@@ -304,16 +311,21 @@ put_in_order() {
 # A new file each time, because the time of an old one can be set also where nothing can be written.
 can_write() { rm -f /backups/can-be-written && echo yes > /backups/can-be-written; }
 
-# One look at everything. Fails when something has to be tried again later. A fault in one thing does not hold up the next.
+is_waiting() { [ "$(date +%s)" -lt "$not_before" ]; }
+
+# One look at everything. Fails when something has to be tried again later. A fault in one thing does not hold up the next, and
+# none of them holds up the changes, which are lost with the server until they are copied.
 look_after() {
     local newest problem=0
     if ! quietly can_write; then
+        ! is_waiting || return 0
         failed backup "$(date -Iseconds)" backup.failed "the folder of the copies cannot be written"
         settled=""
         return 1
     fi
     # while the database is away, this fails and is tried again at once
     follow || return 0
+    ! is_waiting || return 0
     if ! newest=$(newest_copy 2> "$said"); then
         failed backup "$(date -Iseconds)" backup.failed "the folder of the copies cannot be read"
         return 1
@@ -340,9 +352,7 @@ look_after() {
 
 log INFO program.started "started"
 while true; do
-    if [ "$(date +%s)" -ge "$not_before" ]; then
-        look_after || not_before=$(($(date +%s) + TRY_AGAIN_AFTER))
-    fi
+    look_after || not_before=$(($(date +%s) + TRY_AGAIN_AFTER))
     sleep $LOOK_EVERY &
     wait $!
 done
