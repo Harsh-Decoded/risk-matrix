@@ -187,7 +187,8 @@ flowchart LR
 ### A closed day
 
 When the closing prices of a segment are there, `day-cycle` closes that day of it: `positions::close` takes the opening
-positions, the trades and those prices, and stores what everybody held, the end price and the result.
+positions, the trades and those prices, and stores what everybody held, the end price and the result. From that follows what
+the next day should open with (`domain/ending.rs`, `domain/expected.rs`), which is compared with the broker's file.
 
 - **From stored rows only.** Core has no part in it, so a day can be closed again at any time and gives the same figures.
 - **The end price is the start price of the next day.** Both come from one function, so the results of the days of a month

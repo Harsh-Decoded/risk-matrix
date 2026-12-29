@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::{Check, Segment, State, ist};
-use positions::Closing;
+use positions::{Closing, Comparison, OpenedBy};
 use reference::{Calendar, DayState, in_words};
 
 use crate::domain::report::{Outcome, Report};
@@ -97,6 +97,32 @@ pub fn closings(now: Timestamp, all: &[(Date, Segment, Closing)]) -> Check {
         return Check::new(NAME, State::Ok, "every day that ended has its result");
     }
     Check::new(NAME, worst, short(&waiting, "; "))
+}
+
+/// What opened a day, and whether our own count says the same. `waiting` are the segments whose day before is not closed.
+pub fn opening(day: Date, by: OpenedBy, seen: Option<&Comparison>, waiting: &[(Segment, Date)]) -> Check {
+    const NAME: &str = "Opening positions";
+    let day = in_words(day);
+    if by == OpenedBy::Own {
+        let detail = format!("{day} was opened from our own closing positions, because the broker's file is missing");
+        return Check::new(NAME, State::Warning, detail);
+    }
+    let Some(seen) = seen else {
+        return Check::new(NAME, State::Ok, format!("the broker's file of {day}; no day before it is closed yet"));
+    };
+    let (state, mut detail) = match seen.differences.len() {
+        0 => (State::Ok, format!("the {} positions in the broker's file of {day} are also ours", seen.compared)),
+        n => {
+            let of = seen.compared;
+            let text = format!("{n} of {of} positions in the broker's file of {day} are not the same as ours");
+            (State::Warning, format!("{text}: see compare-opening"))
+        }
+    };
+    if !waiting.is_empty() {
+        let names: Vec<&str> = waiting.iter().map(|(segment, _)| segment.label()).collect();
+        detail += &format!("; not compared, because the day before is not closed: {}", names.join(", "));
+    }
+    Check::new(NAME, state, detail)
 }
 
 /// The holiday lists that are missing, or will be soon.
@@ -198,6 +224,25 @@ mod tests {
         let checks = files(&Calendar::default(), ist::at(date(2026, 12, 27), 12, 0), &[(date(2026, 12, 28), None)]);
         assert_eq!((checks[0].state, &checks[0].detail[..]), (State::Ok, "no exchange trades today"));
         assert_eq!((checks[1].name.as_str(), checks[1].state), ("Files of 28 Dec 2026", State::Waiting));
+    }
+
+    #[test]
+    fn r18_a_day_that_was_opened_without_the_file_of_the_broker_warns() {
+        let own = opening(TUESDAY, OpenedBy::Own, None, &[]);
+        let text = "29 Dec 2026 was opened from our own closing positions, because the broker's file is missing";
+        assert_eq!((own.state, &own.detail[..]), (State::Warning, text));
+    }
+
+    #[test]
+    fn r17_what_was_not_compared_is_named_beside_what_was() {
+        let nothing_closed = opening(TUESDAY, OpenedBy::Broker, None, &[]);
+        assert_eq!((nothing_closed.state, nothing_closed.detail.contains("no day before it")), (State::Ok, true));
+
+        let same = Comparison { differences: vec![], compared: 7 };
+        let partly = opening(TUESDAY, OpenedBy::Broker, Some(&same), &[(Segment::Mcx, date(2026, 12, 28))]);
+        let text = "the 7 positions in the broker's file of 29 Dec 2026 are also ours; not compared, because the day before \
+                    is not closed: MCX";
+        assert_eq!((partly.state, &partly.detail[..]), (State::Ok, text));
     }
 
     #[test]

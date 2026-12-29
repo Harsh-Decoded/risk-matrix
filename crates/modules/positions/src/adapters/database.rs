@@ -8,10 +8,25 @@ use sqlx::PgConnection;
 use crate::domain::matching::{LeftOut, Opened};
 use crate::domain::opening::{Booked, Opening, OpeningLine};
 
+/// Whose count a day opened with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenedBy {
+    Broker,
+    /// Our own closing positions, because the broker's file did not come.
+    Own,
+}
+
 /// Takes the place of what was stored for the day before, and says whether anything is different. The caller has a
 /// transaction open.
-pub async fn store_opening(db: &mut PgConnection, day: Date, opened: &Opened) -> Result<bool, sqlx::Error> {
-    if let Some(stored) = read_opening(db, day).await? {
+pub async fn store_opening(
+    db: &mut PgConnection,
+    day: Date,
+    by: OpenedBy,
+    opened: &Opened,
+) -> Result<bool, sqlx::Error> {
+    if opened_by(db, day).await? == Some(by)
+        && let Some(stored) = read_opening(db, day).await?
+    {
         let is_same = stored.lines == opened.lines && stored.booked == opened.booked;
         if is_same && opening_left_out(db, day).await? == opened.left_out {
             return Ok(false);
@@ -19,7 +34,11 @@ pub async fn store_opening(db: &mut PgConnection, day: Date, opened: &Opened) ->
     }
     let day = day.to_string();
     sqlx::query("DELETE FROM positions.opening WHERE trading_day = $1::date").bind(&day).execute(&mut *db).await?;
-    sqlx::query("INSERT INTO positions.opening (trading_day) VALUES ($1::date)").bind(&day).execute(&mut *db).await?;
+    sqlx::query("INSERT INTO positions.opening (trading_day, is_own) VALUES ($1::date, $2)")
+        .bind(&day)
+        .bind(by == OpenedBy::Own)
+        .execute(&mut *db)
+        .await?;
     sqlx::query(
         "INSERT INTO positions.opening_line (trading_day, client, contract_id, quantity, cost)
          SELECT $1::date, n.* FROM unnest($2::text[], $3::bigint[], $4::bigint[], $5::numeric[]) n",
@@ -54,6 +73,15 @@ pub async fn store_opening(db: &mut PgConnection, day: Date, opened: &Opened) ->
     .execute(db)
     .await?;
     Ok(true)
+}
+
+/// `None` when nothing has opened `day` yet.
+pub async fn opened_by(db: &mut PgConnection, day: Date) -> Result<Option<OpenedBy>, sqlx::Error> {
+    let is_own: Option<bool> = sqlx::query_scalar("SELECT is_own FROM positions.opening WHERE trading_day = $1::date")
+        .bind(day.to_string())
+        .fetch_optional(db)
+        .await?;
+    Ok(is_own.map(|is_own| if is_own { OpenedBy::Own } else { OpenedBy::Broker }))
 }
 
 /// Which file opens `day`. Another number means another file.

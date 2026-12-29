@@ -10,6 +10,8 @@ use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, ConnectOptions, Connection};
 pub use sqlx::{PgConnection, postgres::PgPool};
+/// One connection out of a pool.
+pub type PoolConnection = sqlx::pool::PoolConnection<sqlx::Postgres>;
 
 static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 

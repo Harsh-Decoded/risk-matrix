@@ -4,29 +4,22 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, ensure};
 use jiff::civil::Date;
-use kernel::{Segment, State};
-use platform::db::{self, PgConnection};
+use kernel::Segment;
+use platform::db::PgConnection;
 use positions::{Booked, ClientDay, Gains, client_days, closed_positions, closed_segments, newest_closed};
 use reference::{contract_names, in_words};
 use rust_decimal::Decimal;
 
+use crate::database;
 use crate::settings::Installation;
 use crate::show_positions::full_name;
 use crate::table::in_columns;
 
 pub async fn print(site: &Installation, day: Option<Date>, client: Option<String>) -> Result<ExitCode> {
-    let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
-    let pool = db::pool(&login, 1);
-    let check = db::check(&pool).await;
-    ensure!(check.state == State::Ok, "the database {}", check.detail);
-    let mut db = pool.acquire().await.context("connecting to the database")?;
-    let day = match day {
-        Some(day) => day,
-        None => newest_closed(&mut db).await?.context("no day is closed yet")?,
-    };
+    let mut db = database::connect(site).await?;
+    let day = closed_or_newest(&mut db, day).await?;
     let client = client.map(|c| c.trim().to_uppercase());
     let closed = closed_segments(&mut db, day).await?;
-    ensure!(!closed.is_empty(), "{} is not closed: its closing prices or its opening file are missing", in_words(day));
     let results = client_days(&mut db, (day, day), client.as_deref()).await?;
     let booked = positions::read_opening(&mut db, day).await?.map(|o| o.booked).unwrap_or_default();
     let booked = booked.into_iter().filter(|b| client.as_ref().is_none_or(|c| b.client == *c)).collect();
@@ -36,6 +29,14 @@ pub async fn print(site: &Installation, day: Option<Date>, client: Option<String
     }
     print!("{out}");
     Ok(ExitCode::SUCCESS)
+}
+
+/// The day that was asked for, if at least a part of it is closed, or the newest such day.
+pub async fn closed_or_newest(db: &mut PgConnection, day: Option<Date>) -> Result<Date> {
+    let Some(day) = day else { return newest_closed(db).await?.context("no day is closed yet") };
+    let is_closed = !closed_segments(db, day).await?.is_empty();
+    ensure!(is_closed, "{} is not closed: its closing prices or its opening file are missing", in_words(day));
+    Ok(day)
 }
 
 fn text(day: Date, closed: &[Segment], results: &[ClientDay], booked: Vec<Booked>) -> String {

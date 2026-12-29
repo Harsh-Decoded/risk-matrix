@@ -21,7 +21,7 @@ use margin::{
     day_files,
 };
 use market_data::{Mark, Market, News};
-use positions::{Opened, OpeningLine, store_opening};
+use positions::{Opened, OpenedBy, OpeningLine, store_opening};
 use reference::{
     Client, ClientFunds, ClientStatus, ClosingLine, ClosingPrices, ContractLine, DayState, FundsLine, Identity, Pan,
     Side, Terms, TradeId, UnderlyingKind, UnderlyingName, finish_day, read_snapshot, set_ad_hoc_funds, store_clients,
@@ -190,7 +190,7 @@ async fn open_with(db: &PgPool, day: Date, clients: &[&str], quantity: i64) {
     let contract = market(db, day).await.day().days[&NseFo].contracts()[0].id;
     let lines = clients.iter().map(|c| OpeningLine { client: c.to_string(), contract, quantity, cost: dec!(9000) });
     let opened = Opened { lines: lines.collect(), ..Opened::default() };
-    store_opening(&mut db.acquire().await.unwrap(), day, &opened).await.unwrap();
+    store_opening(&mut db.acquire().await.unwrap(), day, OpenedBy::Broker, &opened).await.unwrap();
 }
 
 fn short(alerts: &[Alert]) -> Vec<(&str, Reason, Severity, bool)> {

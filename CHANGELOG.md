@@ -87,6 +87,10 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - A warning on the status page from 30 days before the certificate of the pages ends.
 - The container `backup` copies every change of the database as it happens and everything once a night, and tries the newest
   copy once a week. `docker compose run --rm restore` brings the database back, also as it was at a chosen moment.
+- What becomes of contracts that end: money, the shares, or the future of a commodity option. `settlement` lists it.
+- The broker's opening file is compared with our own count of the evening before. The status page says how many positions
+  differ, and `compare-opening` names them.
+- `open-from-own` opens a day from our own positions when the broker's file does not come. The file takes their place later.
 
 ### Changed
 - The folders follow the engineering standard: modules in `crates/modules`, `deploy/` is now `infra/`, runbooks in

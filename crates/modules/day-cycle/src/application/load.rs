@@ -14,7 +14,7 @@ use jiff::civil::Date;
 use kernel::{Exchange, Segment};
 use margin::day_files;
 use margin::{DayFile, FileKind, StoredFile};
-use positions::{BrokerLine, Layout, LeftOut, Matching};
+use positions::{BrokerLine, Layout, LeftOut, Matching, OpenedBy};
 use reference::files::{self, FileProblem, Lines, Refusal, Refused};
 use reference::{BrokerAccount, Calendar, Client, DayState, Finder, Snapshot, StoreError, in_words};
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
@@ -36,6 +36,9 @@ pub enum LoadError {
     Folder { folder: String, problem: std::io::Error },
     #[error("the database: {0}")]
     Database(#[from] sqlx::Error),
+    /// What somebody asked for cannot be done, and why.
+    #[error("{0}")]
+    NotPossible(String),
     #[error("a margin file: {0}")]
     Margin(#[from] day_files::StoreError),
 }
@@ -468,7 +471,7 @@ impl Run<'_> {
         let same_file =
             journal::hash_in_use(self.db, input, self.day, &list.file_name).await?.as_ref() == Some(&list.hash);
         let mut tx = self.db.begin().await?;
-        let is_new = positions::store_opening(&mut tx, self.day, &opened).await?;
+        let is_new = positions::store_opening(&mut tx, self.day, OpenedBy::Broker, &opened).await?;
         let report = if same_file && !is_new {
             FileReport::new(input, Some(&list.file_name), Outcome::Unchanged, list.notes)
         } else {

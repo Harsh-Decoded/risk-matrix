@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 use kernel::{Check, Segment, State, ist};
-use positions::Layout;
+use positions::{Closing, Layout};
 use reference::Calendar;
 use sqlx::PgConnection;
 
@@ -15,6 +15,7 @@ use crate::adapters::runs;
 use crate::application::clean_up::clean_up;
 use crate::application::closing::{SegmentClosing, close_days};
 use crate::application::load::{LoadError, Places, load_days};
+use crate::application::own_opening::open_from_own;
 use crate::domain::plan::{Settling, days_to_load, is_time_to_clean_up};
 use crate::domain::run::{Job, Run, RunResult, Wish};
 use crate::domain::{backup, outlook};
@@ -81,6 +82,9 @@ pub struct Automatic {
     closed_at: Option<Timestamp>,
     closings: Vec<SegmentClosing>,
     cleaned: Option<Date>,
+    /// What the status page says about the opening of a day, with the number of the opening. Working it out reads the
+    /// whole day before.
+    opening: Option<(Date, i64, Check)>,
     /// Of the last try of each job, for as long as it has not gone well since.
     problems: Vec<(Job, String)>,
 }
@@ -95,6 +99,7 @@ impl Automatic {
             closed_at: None,
             closings: Vec::new(),
             cleaned: None,
+            opening: None,
             problems: Vec::new(),
         }
     }
@@ -122,12 +127,13 @@ impl Automatic {
 
         let calendar = reference::calendar(db).await?;
         let mut standing = Vec::new();
-        for day in days {
-            standing.push((day, runs::standing(db, day).await?));
+        for day in &days {
+            standing.push((*day, runs::standing(db, *day).await?));
         }
         let files = outlook::files(&calendar, now, &standing);
         let is_new = reference::newest_day(db, today).await?.is_none();
         checks.extend(if is_new { outlook::before_the_first_day(files) } else { files });
+        checks.extend(self.opening(db, &calendar, &days).await?);
         let closings: Vec<_> = self.closings.iter().map(|c| (c.day, c.segment, c.closing)).collect();
         checks.push(outlook::closings(now, &closings));
         checks.push(outlook::holidays(&calendar, now));
@@ -144,7 +150,12 @@ impl Automatic {
     /// Does what a person asked for on a page.
     async fn answer(&mut self, db: &mut PgConnection, now: Timestamp) -> Result<(), sqlx::Error> {
         let Some(request) = runs::take_request(db).await? else { return Ok(()) };
-        let answer = match self.load(db, &[request.day], request.wish == Wish::LoadDoubtful, now).await {
+        let result = match request.wish {
+            Wish::Load => self.load(db, &[request.day], false, now).await,
+            Wish::LoadDoubtful => self.load(db, &[request.day], true, now).await,
+            Wish::OpenFromOwn => open_from_own(db, request.day).await,
+        };
+        let answer = match result {
             Ok(summary) => summary,
             Err(LoadError::Database(e)) => return Err(e),
             // taken again by the next step
@@ -196,9 +207,36 @@ impl Automatic {
         }
         self.note(db, Job::Close, None, result.as_ref().err()).await?;
         if let Ok(closings) = result {
+            if closings.iter().any(|c| matches!(c.closing, Closing::Done { .. })) {
+                self.opening = None;
+            }
             self.closings = closings;
         }
         Ok(())
+    }
+
+    /// About the newest of `days` that something has opened.
+    async fn opening(
+        &mut self,
+        db: &mut PgConnection,
+        calendar: &Calendar,
+        days: &[Date],
+    ) -> Result<Option<Check>, sqlx::Error> {
+        for day in days.iter().rev() {
+            let Some(load) = positions::opening_load(db, *day).await? else { continue };
+            if let Some((of, by, check)) = &self.opening
+                && (of, *by) == (day, load)
+            {
+                return Ok(Some(check.clone()));
+            }
+            let Some(by) = positions::opened_by(db, *day).await? else { continue };
+            let before = positions::before(db, calendar, *day).await?;
+            let seen = positions::compare_opening(db, *day, &before).await?;
+            let check = outlook::opening(*day, by, seen.as_ref(), &before.open);
+            self.opening = Some((*day, load, check.clone()));
+            return Ok(Some(check));
+        }
+        Ok(None)
     }
 
     /// Whether a job went well. A new fault gets an entry among the runs, and the same one again does not.

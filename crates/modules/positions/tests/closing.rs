@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use jiff::civil::{Date, date};
 use kernel::Segment::NseFo;
-use positions::{Closing, Opened, OpeningLine, client_days, close_segment, is_due, store_opening};
+use positions::{Closing, Opened, OpenedBy, OpeningLine, client_days, close_segment, is_due, store_opening};
 use reference::{
     ClosingLine, ClosingPrices, ContractLine, DayState, Identity, Side, Terms, UnderlyingKind, UnderlyingName,
     finish_day, read_snapshot, store_closing_prices, store_contracts,
@@ -60,7 +60,9 @@ async fn a3_50_000_positions_are_closed_within_ten_seconds(pool: PgPool) {
         quantity: 75,
         cost: dec!(7123.45),
     });
-    store_opening(&mut db, DAY, &Opened { lines: lines.collect(), ..Opened::default() }).await.unwrap();
+    store_opening(&mut db, DAY, OpenedBy::Broker, &Opened { lines: lines.collect(), ..Opened::default() })
+        .await
+        .unwrap();
 
     let started = Instant::now();
     let due = is_due(&mut db, DAY, NseFo).await.unwrap().unwrap();

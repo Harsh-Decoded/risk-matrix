@@ -1,5 +1,16 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.4
+DONE: What becomes of contracts that end: money, shares or a future (app settlement). What a day should open with by our own
+  count, and how the broker's file differs from it (app compare-opening, line "Opening positions" of intake). A day can be
+  opened from our own count until the broker's file comes (app open-from-own, Wish::OpenFromOwn).
+IN PROGRESS: nothing half done.
+NEXT STEP: P-7.5, company actions. Our own count must apply them too, see positions/src/domain/expected.rs.
+BLOCKERS / WAITING ON: a real expiry day with the broker's file of the morning after (Q-1, Q-30).
+DECISIONS MADE: 0072.
+NOTES: For the pages: positions::{before, compare_opening, settlements}, day_cycle::ask with Wish::OpenFromOwn. All are worked
+  out when they are asked for and have no tables.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.7
 DONE: The page Day load with the files of a day and the runs, and special trading sessions in the page Market calendar. Tried
   in a browser against a running intake: a refused file, a file taken all the same, two people at the same session, a trader,

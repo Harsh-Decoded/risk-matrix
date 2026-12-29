@@ -3,15 +3,15 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Error, Result, ensure};
+use anyhow::{Error, Result};
 use day_cycle::{Folders, LoadError, Places, SegmentClosing, read_layout};
 use jiff::civil::Date;
-use kernel::{State, ist};
-use platform::db;
+use kernel::ist;
 use positions::Closing;
 use reference::in_words;
 
 use crate::automatic_day::folders;
+use crate::database;
 use crate::settings::Installation;
 
 /// Intake loads by itself, and a person who runs the command in that moment has nothing to do but wait too.
@@ -21,11 +21,7 @@ const ASKS_EVERY: Duration = Duration::from_millis(200);
 pub async fn run(site: &Installation, day: Date, accept_doubtful: bool) -> Result<ExitCode> {
     let Folders { days: folder, margin_files, opening } = folders(site);
     let opening = read_layout(&opening).map_err(Error::msg)?;
-    let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
-    let pool = db::pool(&login, 1);
-    let check = db::check(&pool).await;
-    ensure!(check.state == State::Ok, "the database {}", check.detail);
-    let mut db = pool.acquire().await.context("connecting to the database")?;
+    let mut db = database::connect(site).await?;
     let places = Places { folder: &folder, margin_files: &margin_files, opening: opening.as_ref() };
     let report = patiently(async || day_cycle::load_day(&mut db, &places, day, accept_doubtful).await).await?;
     print!("{report}");
@@ -34,7 +30,7 @@ pub async fn run(site: &Installation, day: Date, accept_doubtful: bool) -> Resul
     Ok(if report.is_good() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-async fn patiently<T>(mut work: impl AsyncFnMut() -> Result<T, LoadError>) -> Result<T, LoadError> {
+pub async fn patiently<T>(mut work: impl AsyncFnMut() -> Result<T, LoadError>) -> Result<T, LoadError> {
     let since = Instant::now();
     loop {
         match work().await {

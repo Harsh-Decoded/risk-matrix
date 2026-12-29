@@ -1,0 +1,100 @@
+//! The morning after: what became of the positions of the last day, and whether the broker says the same.
+
+use std::collections::{BTreeMap, HashMap};
+
+use jiff::civil::Date;
+use kernel::Segment;
+use reference::Calendar;
+use sqlx::PgConnection;
+
+use crate::adapters::{closings, database};
+use crate::domain::comparison::{CASH, Comparison, compare};
+use crate::domain::ending::{EndOfDay, Endings, Settlement};
+use crate::domain::expected::{Expected, expect};
+
+/// The segments with the trading day before a day. Each has its own, because their holidays differ.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Before {
+    /// What was held at the end is known.
+    pub closed: Vec<(Segment, Date)>,
+    /// Loaded, and not closed yet.
+    pub open: Vec<(Segment, Date)>,
+}
+
+pub async fn before(db: &mut PgConnection, calendar: &Calendar, day: Date) -> Result<Before, sqlx::Error> {
+    let mut out = Before::default();
+    for segment in Segment::ALL {
+        let last = calendar.previous_trading_day(segment, day);
+        if closings::closed_segments(db, last).await?.contains(&segment) {
+            out.closed.push((segment, last));
+        } else if reference::has_contracts(db, segment, last).await? {
+            out.open.push((segment, last));
+        }
+    }
+    Ok(out)
+}
+
+/// `None` when nothing was closed.
+async fn end_of(db: &mut PgConnection, segments: &[(Segment, Date)]) -> Result<Option<EndOfDay>, sqlx::Error> {
+    let Some(newest) = segments.iter().map(|(_, day)| *day).max() else { return Ok(None) };
+    let snapshot = reference::read_snapshot(db, newest).await?;
+    let (mut prices, mut positions) = (HashMap::new(), Vec::new());
+    let mut by_day: BTreeMap<Date, Vec<Segment>> = BTreeMap::new();
+    for (segment, day) in segments {
+        prices.extend(reference::closings_of(db, *segment, *day).await?);
+        by_day.entry(*day).or_default().push(*segment);
+    }
+    for (day, of_day) in by_day {
+        let held = closings::closed_positions(db, day, None).await?;
+        positions.extend(held.into_iter().filter(|(segment, _)| of_day.contains(segment)));
+    }
+    Ok(Some(EndOfDay { snapshot, closings: prices, positions }))
+}
+
+/// What became of the positions whose contract ended on `day`, as far as the day is closed.
+pub async fn settlements(db: &mut PgConnection, day: Date) -> Result<Vec<Settlement>, sqlx::Error> {
+    let calendar = reference::calendar(db).await?;
+    let closed: Vec<_> = closings::closed_segments(db, day).await?.into_iter().map(|s| (s, day)).collect();
+    let Some(end) = end_of(db, &closed).await? else { return Ok(Vec::new()) };
+    Ok(Endings::new(&end).settlements(|segment| calendar.next_trading_day(segment, day)))
+}
+
+/// With what `day` should open by our own count. `None` when nothing before it is closed.
+pub async fn expected_opening(
+    db: &mut PgConnection,
+    day: Date,
+    before: &Before,
+) -> Result<Option<Expected>, sqlx::Error> {
+    let Some(end) = end_of(db, &before.closed).await? else { return Ok(None) };
+    let mut booked = Vec::new();
+    let mut days: Vec<Date> = before.closed.iter().map(|(_, day)| *day).collect();
+    days.sort_unstable();
+    days.dedup();
+    let newest = days.last().copied();
+    for of in days {
+        let all = database::read_opening(db, of).await?.map(|o| o.booked).unwrap_or_default();
+        booked.extend(all.into_iter().filter(|b| match b.segment {
+            Some(segment) => before.closed.contains(&(segment, of)),
+            // nobody knows whose day it was, so it counts with the newest
+            None => Some(of) == newest,
+        }));
+    }
+    Ok(Some(expect(&end, booked, |_| day)))
+}
+
+/// How the broker's file for `day` differs from our own count. `None` when one of the two is not there.
+pub async fn compare_opening(
+    db: &mut PgConnection,
+    day: Date,
+    before: &Before,
+) -> Result<Option<Comparison>, sqlx::Error> {
+    let Some(broker) = database::read_opening(db, day).await? else { return Ok(None) };
+    let Some(end) = end_of(db, &before.closed).await? else { return Ok(None) };
+    let expected = expect(&end, Vec::new(), |_| day);
+    let mut segments: Vec<Segment> = before.closed.iter().map(|(segment, _)| *segment).collect();
+    // the broker does not say on which exchange a share is held, so both have to be known
+    if before.open.iter().any(|(segment, _)| CASH.contains(segment)) {
+        segments.retain(|segment| !CASH.contains(segment));
+    }
+    Ok(Some(compare(&expected, &broker, &Endings::new(&end), &segments)))
+}

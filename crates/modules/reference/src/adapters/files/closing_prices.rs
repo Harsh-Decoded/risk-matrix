@@ -60,9 +60,7 @@ pub fn closing_prices(bytes: &[u8], segment: Segment) -> Result<Lines<ClosingLin
             underlying: row.above_zero(underlying),
             open_interest: row.integer(interest),
         };
-        if matches!(segment, Segment::NseFo | Segment::BseFo) {
-            correct_expiring_option(&identity, date, &mut prices);
-        }
+        correct_expiring_option(segment, &identity, date, &mut prices);
         Ok(ClosingLine { date, identity, token: row.token(token)?, isin: row.text(isin).map(String::from), prices })
     }))
 }

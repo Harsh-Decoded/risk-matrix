@@ -223,14 +223,14 @@ fn with_expiry(contract: &Identity, expiry: Date) -> Identity {
     }
 }
 
-/// From the closing prices of the contract's last day. On that day the exchanges give an option the settlement price of
-/// its underlying, so what the option was worth is counted from that.
+/// From the closing prices of the contract's last day. What an option was worth is counted from the price of its
+/// underlying, and without that price it is its close.
 fn final_price(contract: &Contract) -> Option<Decimal> {
     let closing = contract.closing.as_ref()?;
     let settlement = closing.settlement.filter(|p| *p > Decimal::ZERO);
     match &contract.identity {
         Identity::Option { strike, side, .. } => {
-            let underlying = closing.underlying.filter(|p| *p > Decimal::ZERO).or(settlement)?;
+            let Some(underlying) = closing.underlying.filter(|p| *p > Decimal::ZERO) else { return closing.close };
             let worth = match side {
                 Side::Call => underlying - strike,
                 Side::Put => strike - underlying,

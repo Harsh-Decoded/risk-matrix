@@ -3,7 +3,9 @@
 mod add_admin;
 mod automatic_day;
 mod check_recording;
+mod compare_opening;
 mod core;
+mod database;
 mod day;
 mod day_results;
 mod intake;
@@ -21,6 +23,7 @@ mod own_trades;
 mod positions;
 mod screens;
 mod settings;
+mod settlement;
 mod show_alerts;
 mod show_margins;
 mod show_positions;
@@ -74,6 +77,21 @@ enum Command {
         /// The code of one client, for its positions too
         #[arg(long)]
         client: Option<String>,
+    },
+    /// Show how the broker's opening file differs from what our own count says was held at the close before
+    CompareOpening {
+        /// The day that the file opens, such as 2026-12-29. Without it: the newest loaded day
+        day: Option<Date>,
+    },
+    /// Open a day from our own closing positions, when the broker's file does not come. The file takes its place later
+    OpenFromOwn {
+        /// The day to open, such as 2026-12-29
+        day: Date,
+    },
+    /// Show what became of the contracts that ended on a day that is closed: money, shares or a future
+    Settlement {
+        /// Such as 2026-12-29. Without it: the newest day of which a segment is closed
+        day: Option<Date>,
     },
     /// List what did not become a trade or a position, and trades that two order systems report differently
     LeftOut {
@@ -152,6 +170,9 @@ async fn run(command: Command) -> anyhow::Result<ExitCode> {
         }
         Command::Positions { code } => show_positions::print(&site, code).await,
         Command::DayResults { day, client } => day_results::print(&site, day, client).await,
+        Command::CompareOpening { day } => compare_opening::print(&site, day).await,
+        Command::OpenFromOwn { day } => compare_opening::open_from_own(&site, day).await,
+        Command::Settlement { day } => settlement::print(&site, day).await,
         Command::LeftOut { day } => left_out::print(&site, day).await,
         Command::Alerts { day } => show_alerts::print(&site, day).await,
         Command::ShowPrices { name, expiry } => show_prices::print(&site, name, expiry).await,

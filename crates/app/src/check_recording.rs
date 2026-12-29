@@ -4,13 +4,13 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, anyhow, ensure};
-use kernel::{Segment, State, ist};
+use anyhow::{Result, anyhow, ensure};
+use kernel::{Segment, ist};
 use market_data::{ExchangeFormats, Market, PacketFormats, PcapFile};
-use platform::db;
 use reference::{in_words, read_snapshot};
 
 use crate::core::mcx_list;
+use crate::database;
 use crate::settings::Installation;
 use crate::show_prices::contract_in_words;
 
@@ -20,11 +20,7 @@ pub async fn run(site: &Installation, segment: Segment, file: &Path) -> Result<E
     let started = recording.started().map_err(cannot_be_read)?;
     let day = ist::from_utc(started).date();
 
-    let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
-    let pool = db::pool(&login, 1);
-    let check = db::check(&pool).await;
-    ensure!(check.state == State::Ok, "the database {}", check.detail);
-    let mut db = pool.acquire().await.context("connecting to the database")?;
+    let mut db = database::connect(site).await?;
     let snapshot = Arc::new(read_snapshot(&mut db, day).await?);
     let loaded = snapshot.days.get(&segment).filter(|d| d.date == day);
     ensure!(loaded.is_some(), "the {segment} contracts of {} are not loaded", in_words(day));

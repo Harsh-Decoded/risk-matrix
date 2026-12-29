@@ -67,6 +67,54 @@ docker compose exec core app day-results 2026-12-28 --client C1  # with every po
 | End price | The settlement price. For a share the closing price, or the last known one when nobody traded it. |
 | `something is missing` | A trade can be missing, a line has no contract, or a position has no end price. The result is too small by that. |
 
+### Contracts that ended
+
+```sh
+docker compose exec core app settlement              # of the newest closed day
+docker compose exec core app settlement 2026-12-29
+```
+
+| Contract | Becomes |
+|---|---|
+| Future of an index, a commodity or a currency, option of an index or a currency pair | Money, at the final price of the exchange |
+| Future on a share | The shares, at the settlement price of the share |
+| Share option in the money | The shares, at the strike |
+| Commodity option in the money | The next future of the commodity, at the strike |
+| Any other option | Nothing |
+
+`not known` says what is missing. The command then ends with an error, so that a script notices it.
+
+### The broker's file against our own count
+
+From the closed day before, less what ended and with what was delivered, follows what the broker's file should say. The
+line `Opening positions` of intake says every morning whether it does, and this lists the differences:
+
+```sh
+docker compose exec core app compare-opening              # of the newest loaded day
+docker compose exec core app compare-opening 2026-12-30
+```
+
+| Difference | Where to look first |
+|---|---|
+| `not in the broker's file` | A trade that the broker does not have, a transfer, or a contract under another name, see `left-out`. |
+| `only in the broker's file` | A trade that no order system reported, shares that came in, or a client that is new to us. |
+| `another quantity` | The trades of the day before, bonus and split, or shares that are delivered later. |
+| `another cost` | A price or charges that the broker counts otherwise. One rupee is allowed, and so is the value at the closing price. |
+
+A company's shares are compared as one, over both exchanges and all series. A difference changes nothing: the broker's
+file opens the day.
+
+### Without the broker's file
+
+When the file does not come in time, the day can start with our own count:
+
+```sh
+docker compose exec core app open-from-own 2026-12-30
+```
+
+It needs the day before to be closed in every segment. The status page warns all day that the broker's file is missing. Put the
+file into the folder as soon as it comes: it takes the place of our own count, and a closed day is worked out again.
+
 ## What the status page says
 
 Every order system has a line in intake, `OMS` and its name.
