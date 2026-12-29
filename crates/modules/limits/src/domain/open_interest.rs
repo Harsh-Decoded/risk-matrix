@@ -32,6 +32,23 @@ impl MarketLine {
     }
 }
 
+/// The most that the whole market may hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MarketWide {
+    /// The day that the limits are of.
+    pub of: Option<Date>,
+    /// By underlying. An index has none.
+    pub limits: HashMap<i64, Decimal>,
+}
+
+impl MarketWide {
+    /// `underlyings` has the underlying of each symbol.
+    pub fn new(of: Date, lines: &[MarketLine], underlyings: &HashMap<&str, i64>) -> Self {
+        let limit = |line: &MarketLine| Some((*underlyings.get(&*line.symbol)?, Decimal::from(line.market_wide_limit)));
+        Self { of: Some(of), limits: lines.iter().filter_map(limit).collect() }
+    }
+}
+
 /// Who got a list of clients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Member {

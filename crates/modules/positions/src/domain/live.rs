@@ -42,6 +42,8 @@ pub struct PositionView<'a> {
     pub cost: Decimal,
     pub mark: &'a Mark,
     pub figures: &'a Figures,
+    /// What one unit of the contract's currency is worth. `None` when the rate is not known.
+    pub rupees_per_unit: Option<Decimal>,
 }
 
 impl PositionView<'_> {
@@ -373,6 +375,7 @@ impl Live {
             cost: p.cost,
             mark: &c.mark,
             figures: &p.figures,
+            rupees_per_unit: c.basis.rupees_per_unit,
         }
     }
 

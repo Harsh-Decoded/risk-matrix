@@ -3,6 +3,7 @@
 
 mod bans;
 mod index_options;
+mod rules;
 
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
@@ -96,6 +97,7 @@ async fn load(
     run.limits(&standing).await?;
     run.own_bans(&standing).await?;
     run.index_limits(&standing).await?;
+    run.rules(&standing).await?;
     let calendar = reference::calendar(run.db).await?;
     let mut used = Vec::new();
     for segment in Segment::ALL {

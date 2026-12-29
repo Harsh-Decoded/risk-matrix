@@ -8,7 +8,8 @@ use reference::{Funds, Snapshot, in_words};
 
 use crate::domain::alert::{Area, Severity};
 use crate::domain::limit::Limits;
-use crate::domain::open_interest::DeltaOpenInterest;
+use crate::domain::open_interest::{DeltaOpenInterest, MarketWide};
+use crate::domain::rule::Rules;
 use crate::domain::tracker::Tracker;
 
 pub fn of_limits(limits: &Limits, snapshot: &Snapshot) -> Check {
@@ -42,7 +43,7 @@ pub fn of_funds(funds: &Funds, day: Date) -> Check {
 pub fn of_delta_open_interest(lists: &DeltaOpenInterest, previous: Date) -> Check {
     const NAME: &str = "Delta open interest";
     let detail = match lists.of {
-        None => "no list of the exchange is loaded, so the limit on it is not checked".to_string(),
+        None => "no list of the exchange is loaded, so what goes by it is not checked".to_string(),
         Some(of) if of < previous => format!("that of {} is in use, because there is no newer list", in_words(of)),
         Some(of) if lists.unknown > 0 => {
             format!("{}; {} lines are of clients or stocks that nobody knows", in_words(of), lists.unknown)
@@ -52,6 +53,28 @@ pub fn of_delta_open_interest(lists: &DeltaOpenInterest, previous: Date) -> Chec
         }
     };
     Check::new(NAME, State::Warning, detail)
+}
+
+pub fn of_rules(rules: &Rules) -> Check {
+    match rules.unknown.first() {
+        None => Check::new("Rules", State::Ok, format!("{} rules", rules.len())),
+        Some(first) => {
+            let detail = format!("they name {} things that nobody knows, first {first}", rules.unknown.len());
+            Check::new("Rules", State::Warning, detail)
+        }
+    }
+}
+
+/// `previous` is the trading day before, whose end the newest limits are of.
+pub fn of_market_wide_limits(limits: &MarketWide, previous: Date) -> Check {
+    let (state, detail) = match limits.of {
+        None => (State::Warning, "none are loaded, so the rules on shares of them are not checked".to_string()),
+        Some(of) if of < previous => {
+            (State::Warning, format!("those of {} are in use, because there are no newer ones", in_words(of)))
+        }
+        Some(of) => (State::Ok, format!("{}, {} stocks", in_words(of), limits.limits.len())),
+    };
+    Check::new("Market-wide limits", state, detail)
 }
 
 /// How many are open, and how many clients cannot be checked in full.
@@ -64,7 +87,7 @@ pub fn of_alerts(tracker: &Tracker) -> Vec<Check> {
     let unsure = tracker.unsure(Area::Client);
     if unsure > 0 {
         let detail = format!(
-            "{unsure} clients have a position, a price, a margin or funds missing, so a broken limit can go unseen"
+            "{unsure} clients have a position, a price, a margin or funds missing, so a broken limit or rule can go unseen"
         );
         out.push(Check::new("Checks of limits", State::Warning, detail));
     }

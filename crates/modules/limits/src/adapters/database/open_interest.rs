@@ -24,6 +24,8 @@ pub async fn store_open_interest(db: &mut PgConnection, day: Date, lines: &[Mark
     .bind(lines.iter().map(|l| l.market_wide_limit).collect::<Vec<_>>())
     .execute(&mut *db)
     .await?;
+    // rules look at shares of the market-wide limits
+    raise_version(db).await?;
     raise_ban_version(db).await
 }
 

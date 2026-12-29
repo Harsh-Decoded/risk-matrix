@@ -5,10 +5,10 @@ use std::collections::HashSet;
 use reference::files::table::{Column, Table};
 use reference::files::{FileProblem, Lines, Refusal};
 
+use super::whole_list::whole;
 use crate::domain::index_options::limits::IndexLimitLine;
 
-/// The desk's list. It counts as one line: without one of its limits a position could be larger than the desk wants. It
-/// can be empty.
+/// The desk's list. It counts as one line: without one of its limits a position could be larger than the desk wants.
 pub fn index_limits(bytes: &[u8]) -> Result<Lines<Vec<IndexLimitLine>>, FileProblem> {
     let t = Table::named(bytes)?;
     let mut columns = Vec::new();
@@ -16,20 +16,14 @@ pub fn index_limits(bytes: &[u8]) -> Result<Lines<Vec<IndexLimitLine>>, FileProb
         columns.push((name, t.column(name)?));
     }
     let mut seen = HashSet::new();
-    let lines = t.read(|row| {
+    whole(t.read(|row| {
         let field = |name: &str| columns.iter().find(|(n, _)| *n == name).and_then(|(_, column)| row.text(*column));
         let line = IndexLimitLine::read(field).map_err(|f| Refusal::Bad(format!("{}: {}", f.field, f.reason)))?;
         if !seen.insert((line.scope.clone(), line.index.clone())) {
             return Err(Refusal::Bad("an earlier line is for the same".into()));
         }
         Ok(line)
-    });
-    if let Some((reason, at)) = lines.bad.reasons().next() {
-        return Err(FileProblem::Unreadable(format!("line {}: {reason}", at.first_line)));
-    }
-    let mut out = Lines::default();
-    out.add(1, Ok(lines.good));
-    Ok(out)
+    }))
 }
 
 /// `FOVOLT`: the volatility of every underlying at the end of a day, by its symbol. 0.12 is 12 % a year.

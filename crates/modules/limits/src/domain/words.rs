@@ -32,6 +32,19 @@ pub fn whole(count: Decimal) -> String {
     quantity(i64::try_from(count.trunc()).unwrap_or(i64::MAX))
 }
 
+/// `1,20,000.75`, as exact as it is.
+pub fn number(amount: Decimal) -> String {
+    let text = amount.abs().normalize().to_string();
+    let (whole, places) = text.split_once('.').unwrap_or((&text, ""));
+    let (sign, point) = (if amount < Decimal::ZERO { "-" } else { "" }, if places.is_empty() { "" } else { "." });
+    format!("{sign}{}{point}{places}", grouped(whole))
+}
+
+/// `once`, `3 times`
+pub fn times(count: usize) -> String {
+    if count == 1 { "once".into() } else { format!("{count} times") }
+}
+
 /// `12.5 %`. Rounded down, so that nobody reads a limit as broken by a figure that seems to equal it.
 pub fn percent(share: Decimal) -> String {
     format!("{} %", share.round_dp_with_strategy(1, RoundingStrategy::ToZero).normalize())
@@ -69,6 +82,8 @@ mod tests {
             assert_eq!(rupees(amount), text);
         }
         assert_eq!((quantity(-120_000).as_str(), quantity(75).as_str()), ("-1,20,000", "75"));
+        let exact = [dec!(-250000.50), dec!(100), dec!(0.25)].map(number);
+        assert_eq!(exact, ["-2,50,000.5", "100", "0.25"]);
     }
 
     #[test]

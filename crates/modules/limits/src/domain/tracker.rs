@@ -67,8 +67,10 @@ impl Tracker {
             match self.open.get_mut(&finding.subject) {
                 Some(open) => {
                     open.now = Some(weight);
+                    // what was traded is a record, so every new trade in it is told
+                    let is_record = area == Area::BothSides && open.alert.message != finding.message;
                     open.alert.message = finding.message;
-                    if weight > open.told {
+                    if weight > open.told || is_record {
                         open.told = weight;
                         open.alert.severity = severity;
                         open.alert.breached_at = open.alert.breached_at.or(breached_at);

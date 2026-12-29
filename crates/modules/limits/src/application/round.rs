@@ -5,24 +5,33 @@ use std::sync::Arc;
 
 use jiff::civil::Date;
 use kernel::{Check, Segment};
-use positions::{Book, Kind, Live, TotalOf, Totals};
-use reference::{Funds, Snapshot};
+use market_data::Market;
+use positions::{Book, Kind, Live, PositionView, TotalOf, Totals};
+use reference::{ClientStatus, Funds, Snapshot};
 use rust_decimal::Decimal;
 
 use crate::application::index_options::IndexOptions;
 use crate::application::margins::MarginsInUse;
+use crate::application::rule_figures::Known;
 use crate::domain::client::{Checked, ClientFigures, HeldPosition, OfUnderlying, Sums, check};
 use crate::domain::limit::{Limited, Limits};
-use crate::domain::open_interest::DeltaOpenInterest;
+use crate::domain::open_interest::{DeltaOpenInterest, MarketWide};
+use crate::domain::rule::Rules;
+use crate::domain::rule::figure::Figure;
 use crate::domain::summary;
+use crate::domain::unusual::{self, Standing};
 
 /// What the checks go by besides the positions.
 pub struct Basis {
     pub snapshot: Arc<Snapshot>,
     pub day: Date,
     pub limits: Limits,
+    pub rules: Rules,
     pub funds: Funds,
     pub delta_open_interest: DeltaOpenInterest,
+    pub market_wide: MarketWide,
+    /// The codes of clients who are none any more.
+    pub closed: HashSet<String>,
     pub index_options: IndexOptions,
     pub versions: Versions,
 }
@@ -31,12 +40,21 @@ impl Basis {
     /// How the lists stand, for the status page.
     pub fn checks(&self) -> Vec<Check> {
         let mut out = vec![summary::of_limits(&self.limits, &self.snapshot)];
-        out.extend(self.limits.need_funds().then(|| summary::of_funds(&self.funds, self.day)));
-        if self.limits.need(Limited::DeltaOpenInterest) {
-            let previous = self.snapshot.calendar.previous_trading_day(Segment::NseFo, self.day);
+        out.extend((!self.rules.is_empty()).then(|| summary::of_rules(&self.rules)));
+        let need_funds = self.limits.need_funds() || self.rules.need(Figure::needs_funds);
+        out.extend(need_funds.then(|| summary::of_funds(&self.funds, self.day)));
+        let previous = self.snapshot.calendar.previous_trading_day(Segment::NseFo, self.day);
+        if self.limits.need(Limited::DeltaOpenInterest) || self.rules.need(Figure::needs_delta_open_interest) {
             out.push(summary::of_delta_open_interest(&self.delta_open_interest, previous));
         }
+        if self.rules.need(Figure::needs_market_wide_limits) {
+            out.push(summary::of_market_wide_limits(&self.market_wide, previous));
+        }
         out
+    }
+
+    pub fn closed(snapshot: &Snapshot) -> HashSet<String> {
+        snapshot.clients.iter().filter(|c| c.status == ClientStatus::Closed).map(|c| c.code.clone()).collect()
     }
 }
 
@@ -69,7 +87,13 @@ pub struct Seen {
 
 /// Checks the clients of whom something changed since `before`. The positions may have gone on to the next day since the
 /// basis was read, and then there is nothing to check.
-pub fn check_changed(live: &Live, basis: &Basis, before: &Seen, margins: MarginsInUse) -> Option<Round> {
+pub fn check_changed(
+    live: &Live,
+    basis: &Basis,
+    before: &Seen,
+    margins: MarginsInUse,
+    market: Option<&Market>,
+) -> Option<Round> {
     if live.day() != basis.day {
         return None;
     }
@@ -85,12 +109,28 @@ pub fn check_changed(live: &Live, basis: &Basis, before: &Seen, margins: Margins
             || now.margins.differ_for(client, &before.margins)
             || now.incomplete.contains(client) != before.incomplete.contains(client)
     };
-    let checked = live.changed_since(0).filter(|(client, _)| is_new(client)).map(|(client, account)| {
-        let figures = figures(live, basis, client, &now);
-        let limits = basis.limits.of_client(client, account.map(|a| &**a));
-        (Arc::clone(client), check(&figures, &limits))
-    });
-    let clients: Vec<_> = checked.collect();
+    let mut clients = Vec::new();
+    for (client, account) in live.changed_since(0).filter(|(client, _)| is_new(client)) {
+        let account = account.map(|a| &**a);
+        let (limits, rules) = (basis.limits.of_client(client, account), basis.rules.of_client(client, account));
+        let positions = held_or_traded(live, client);
+        let figures = figures(live, basis, client, &positions, &now);
+        let mut checked = check(&figures, &limits, rules.iter().any(|r| r.rule.line.figure.needs_funds()));
+        let known = Known {
+            live,
+            figures: &figures,
+            positions: &positions,
+            margins: &now.margins,
+            market_wide: &basis.market_wide,
+        };
+        known.check(&rules, &mut checked);
+        let as_seen: Vec<_> = positions.iter().map(|p| as_seen(p, market)).collect();
+        unusual::check(client, standing(live, basis, client), &as_seen, &mut checked);
+        if figures.misses_positions {
+            checked.unsure.extend(unusual::REASONS);
+        }
+        clients.push((Arc::clone(client), checked));
+    }
     let everybody = (seen == 0).then(|| clients.iter().map(|(who, _)| Arc::clone(who)).collect());
     Some(Round { clients, everybody, seen: now })
 }
@@ -101,17 +141,53 @@ pub fn has_all_positions(book: &Book, client: &str) -> bool {
     book.missing_sources.is_empty() && book.client(client).is_none_or(|c| c.complete)
 }
 
-fn figures<'a>(live: &'a Live, basis: &'a Basis, client: &Arc<str>, now: &Seen) -> ClientFigures<'a> {
+/// A trade that was taken back leaves an empty position behind.
+fn held_or_traded<'a>(live: &'a Live, client: &str) -> Vec<PositionView<'a>> {
+    let mut positions = live.positions_of(client);
+    positions.retain(|p| (p.holding.carried, p.holding.bought, p.holding.sold) != (0, 0, 0));
+    positions
+}
+
+fn standing(live: &Live, basis: &Basis, client: &str) -> Standing {
+    if live.client(client).is_some_and(|c| c.pending) {
+        Standing::Unknown
+    } else if basis.closed.contains(client) {
+        Standing::Closed
+    } else {
+        Standing::Client
+    }
+}
+
+fn as_seen<'a>(view: &PositionView<'a>, market: Option<&Market>) -> unusual::Seen<'a> {
+    let (contract, holding) = (view.contract, view.holding);
+    let is_sold_option = Kind::of(&contract.identity) == Kind::Option && holding.net() < 0;
+    let price = || {
+        let of_today = market.and_then(|m| m.spot(contract.underlying_id));
+        of_today.or_else(|| contract.closing.as_ref()?.underlying)
+    };
+    unusual::Seen {
+        held: HeldPosition { contract, segment: view.segment, net: holding.net() },
+        bought: holding.bought,
+        sold: holding.sold,
+        average: view.average(),
+        underlying: is_sold_option.then(price).flatten(),
+        rupees: view.rupees_per_unit,
+    }
+}
+
+fn figures<'a>(
+    live: &'a Live,
+    basis: &'a Basis,
+    client: &Arc<str>,
+    views: &[PositionView<'a>],
+    now: &Seen,
+) -> ClientFigures<'a> {
     let sums = |of: TotalOf| live.total(&of).map(sums).unwrap_or_default();
     let mut segments: BTreeMap<Segment, Sums> = BTreeMap::new();
     let mut open_interest: BTreeMap<i64, Decimal> = BTreeMap::new();
     let mut positions = Vec::new();
-    for view in live.positions_of(client) {
-        let holding = view.holding;
-        if (holding.carried, holding.bought, holding.sold) == (0, 0, 0) {
-            continue;
-        }
-        let (contract, segment, net) = (view.contract, view.segment, holding.net());
+    for view in views {
+        let (contract, segment, net) = (view.contract, view.segment, view.holding.net());
         segments.entry(segment).or_insert_with(|| sums(TotalOf::Segment(Arc::clone(client), segment)));
         if Kind::of(&contract.identity) != Kind::Share {
             *open_interest.entry(contract.underlying_id).or_default() += Decimal::from(net.unsigned_abs());
@@ -227,8 +303,11 @@ mod tests {
                 snapshot,
                 day: DAY,
                 limits: Limits::new(limits),
+                rules: Rules::default(),
                 funds,
                 delta_open_interest: DeltaOpenInterest::default(),
+                market_wide: MarketWide::default(),
+                closed: HashSet::new(),
                 index_options,
                 versions: Versions::default(),
             },
@@ -255,7 +334,7 @@ mod tests {
     }
 
     fn look(live: &Live, basis: &Basis, before: &Seen) -> Option<Round> {
-        check_changed(live, basis, before, MarginsInUse::default())
+        check_changed(live, basis, before, MarginsInUse::default(), None)
     }
 
     fn codes(round: &Round) -> Vec<&str> {

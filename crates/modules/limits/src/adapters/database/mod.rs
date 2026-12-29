@@ -5,12 +5,14 @@ mod bans;
 mod index_options;
 mod limits;
 mod open_interest;
+mod rules;
 
 pub use alerts::*;
 pub use bans::*;
 pub use index_options::*;
 pub use limits::*;
 pub use open_interest::*;
+pub use rules::*;
 
 use sqlx::PgConnection;
 
