@@ -61,6 +61,8 @@ docker compose exec core app day-results                         # the newest cl
 docker compose exec core app day-results 2026-12-28 --client C1  # with every position that C1 held at the end
 ```
 
+The page Day history shows the same for as many days as are picked.
+
 | In `day-results` | Meaning |
 |---|---|
 | Closed | These segments have their result. The others wait for a file, or had a holiday. |

@@ -3,6 +3,7 @@ import { fmtInt } from '@/lib/format'
 import type { Picture } from '@/lib/live/book'
 import type { ClientRow } from '@/lib/live/rows'
 import type { DayResult, Health } from '@/lib/server/types'
+import { missingIn, SOMETHING } from '@/lib/dayResults'
 import { segmentName } from '@/lib/words'
 
 const several = (n: number, one: string, many: string) => (n === 1 ? one : `${fmtInt(n)} ${many}`)
@@ -42,12 +43,6 @@ export function fundsInWords({ margin, short, unsure }: Totals): string {
 /** A trading day of the month. Without an MTM the day was never closed. */
 export type Bar = { day: string; mtm: number | null; running: number; isToday: boolean; missing: string | null }
 
-const SOMETHING = 'A price, a trade or an opening position is missing'
-const missingIn = ({ mtm, missing, is_complete }: DayResult): string | null => {
-  if (mtm === null) return 'This day was not closed'
-  if (missing.length > 0) return `${missing.map(segmentName).join(', ')} ${missing.length === 1 ? 'was' : 'were'} not closed`
-  return is_complete ? null : SOMETHING
-}
 
 /** What the present figures are without. */
 export const missingNow = ({ missingSources, positions, clients }: Pick<Picture, 'missingSources' | 'positions' | 'clients'>): string | null =>

@@ -75,6 +75,9 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - The page Market watch: prices and Greeks of any contracts, in lists of one's own.
 - On the page Day load: the broker's opening file against our own closing positions, contracts that ended and what became of
   them, and opening a day from our own positions when the file does not come.
+- The page Day history: the results of every client for any closed days, and the positions at the end of each.
+- The page Company actions: bonus, split, rights and dividends with how they were understood, and the futures and options that
+  changed.
 - A count of the alerts to review at the top of every page, and messages about new ones.
 - Special trading sessions are entered on the page Market calendar.
 - The page Contracts shows what one lot needs, bought and sold.
@@ -114,3 +117,4 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   without quotation marks was read as 1.
 - Live figures go to the browser packed, about a quarter of what they were. Twenty pages with 50,000 positions fit into an
   ordinary office network.
+- A sum in a table is empty when every figure in it is unknown. It was zero.
