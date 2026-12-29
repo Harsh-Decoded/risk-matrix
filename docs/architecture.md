@@ -45,11 +45,13 @@ flowchart LR
 | web | The screens | Docker's, one published port |
 | db | PostgreSQL | None |
 | migrate | Brings the schema up to date at start, then ends | None |
+| backup | Copies the database, and tries the copies | None |
 
 The containers talk over local sockets in shared volumes: gRPC between the programs, and PostgreSQL's own socket. So no
 container opens a port for another, although core sits on the server's network.
 
-A backup container follows with phase 7.
+`backup` is the image of the database with the scripts in `infra/backup`, because the tools that copy a database must have
+its version. A second container of this kind, `restore`, runs only when a person starts it.
 
 ## Modules
 
@@ -352,3 +354,25 @@ Each module has its own schema. `migrations/` is applied by the `migrate` contai
 programs use a second login that can read and write rows but not change the schema. It has no search path, so a query
 that does not name its schema fails at once. `migrate` gives it rights on every table at every start, so a new table
 cannot lack them.
+
+## Copies of the database
+
+```mermaid
+flowchart LR
+  db[(PostgreSQL)] -- every change --> changes([Changes])
+  db -- once a night --> copy([Full copy])
+  copy & changes -- once a week --> test[Database beside it, read completely]
+  test & copy -- what was done --> run[day_cycle.run] --> status[Status page]
+```
+
+- **The database's own tools.** `pg_basebackup` copies, `pg_verifybackup` checks each file of a copy, and `pg_receivewal`
+  takes every change. The scripts say when, tidy up and write down what happened.
+- **A series is a unit.** Copies and changes stand in one folder. Whenever changes may be missing, because nobody copied them
+  for too long or the database was restored, a new series begins with a full copy. So a restore never joins what does not
+  belong together.
+- **The test looks for its own trace.** After a copy the backup writes a row. The restored database must have it, which shows
+  that the changes after the copy are complete too.
+- **A login of its own.** It may copy the database and add to `day_cycle.run`, and has no right on any other table.
+- **It never holds up the database.** What is not copied is kept up to 4 GB and then given up.
+
+How to set it up and get a database back: [runbooks/backup.md](runbooks/backup.md).

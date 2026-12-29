@@ -32,7 +32,10 @@ services:
     image: postgres:18.7-trixie
     restart: unless-stopped
     network_mode: none
-    command: ["postgres", "-c", "listen_addresses=", "-c", "timezone=Asia/Kolkata", "-c", "log_timezone=Asia/Kolkata"]
+    # max_slot_wal_keep_size: how much the database holds back for a backup that does not run, before that fills its disk
+    command:
+      ["postgres", "-c", "listen_addresses=", "-c", "timezone=Asia/Kolkata", "-c", "log_timezone=Asia/Kolkata",
+       "-c", "max_slot_wal_keep_size=4GB"]
     environment:
       POSTGRES_USER: app_owner
       POSTGRES_DB: app
@@ -60,7 +63,7 @@ services:
     network_mode: none
     environment:
       <<: *logs
-    secrets: [db_owner_password, db_app_password]
+    secrets: [db_owner_password, db_app_password, db_backup_password]
     volumes:
       - db-socket:/run/postgresql
     depends_on:
@@ -136,9 +139,66 @@ services:
       <<: *healthcheck
       test: ["CMD", "app", "healthy", "web"]
 
+  # Has no network, so it cannot send the copies anywhere: they go into a folder, which can be a share.
+  backup:
+    image: postgres:18.7-trixie
+    restart: unless-stopped
+    network_mode: none
+    user: postgres
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    logging: *logging
+    command: ["bash", "/scripts/backup.sh"]
+    environment: &backup-environment
+      TZ: Asia/Kolkata
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-prod}
+      APP_TAG: ${APP_TAG:-local}
+    secrets: [db_backup_password]
+    tmpfs: [/tmp]
+    volumes:
+      - db-socket:/var/run/postgresql
+      - files:/files:ro
+      # where a copy is restored once a week to see whether that works
+      - restore-test:/var/lib/postgresql
+      - ./backup:/scripts:ro
+      - &backups
+        type: bind
+        source: ${APP_BACKUP_DIR:-./backups}
+        target: /backups
+        bind: { propagation: "${APP_SHARES_PROPAGATION:-rslave}" }
+    depends_on: *after-migrate
+    healthcheck:
+      <<: *healthcheck
+      # whether every change is being copied as it happens
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD=$$(cat /run/secrets/db_backup_password) psql -h /var/run/postgresql -U app_backup -d app -AtqXc
+          "SELECT active FROM pg_catalog.pg_replication_slots WHERE slot_name = 'backup'" | grep -qx t
+
+  # Only by hand, while everything else is stopped: docker compose run --rm restore. See docs/runbooks/backup.md
+  restore:
+    image: postgres:18.7-trixie
+    profiles: [restore]
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["bash", "/scripts/restore.sh"]
+    environment: *backup-environment
+    secrets: [db_owner_password]
+    tmpfs: [/tmp]
+    volumes:
+      - db-data:/var/lib/postgresql
+      - db-socket:/var/run/postgresql
+      - files:/files
+      - ./backup:/scripts:ro
+      - *backups
+
 secrets:
   db_owner_password: { file: "${APP_SECRETS_DIR:-./secrets}/db_owner_password" }
   db_app_password: { file: "${APP_SECRETS_DIR:-./secrets}/db_app_password" }
+  db_backup_password: { file: "${APP_SECRETS_DIR:-./secrets}/db_backup_password" }
 
 volumes:
   db-data:
@@ -146,3 +206,4 @@ volumes:
   program-socket:
   core-state:
   files:
+  restore-test:

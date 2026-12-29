@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use sqlx::PgConnection;
 
+use crate::domain::backup::Newest;
 use crate::domain::outlook::Standing;
 use crate::domain::report::Report;
 use crate::domain::run::{Job, Request, Run, RunResult, Wish};
@@ -36,27 +37,67 @@ pub async fn add(db: &mut PgConnection, run: &Run) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// The columns of a `RunRow`.
+macro_rules! run_row {
+    () => {
+        "job::text, trading_day::text, (extract(epoch FROM started_at) * 1000000)::bigint,
+         (extract(epoch FROM ended_at) * 1000000)::bigint, result::text, summary"
+    };
+}
+
+type RunRow = (String, Option<String>, i64, i64, String, String);
+
+fn run((job, day, started, ended, result, summary): RunRow) -> Result<Run, sqlx::Error> {
+    Ok(Run {
+        job: Job::ALL.into_iter().find(|j| j.code() == job).ok_or_else(|| unexpected(&job))?,
+        day: day.as_deref().map(date).transpose()?,
+        started: time(started)?,
+        ended: time(ended)?,
+        result: RunResult::ALL.into_iter().find(|r| r.code() == result).ok_or_else(|| unexpected(&result))?,
+        summary,
+    })
+}
+
 /// The newest runs, the latest first.
 pub async fn runs(db: &mut PgConnection, most: i64) -> Result<Vec<Run>, sqlx::Error> {
-    let rows: Vec<(String, Option<String>, i64, i64, String, String)> = sqlx::query_as(
-        "SELECT job::text, trading_day::text, (extract(epoch FROM started_at) * 1000000)::bigint,
-                (extract(epoch FROM ended_at) * 1000000)::bigint, result::text, summary
-         FROM day_cycle.run ORDER BY started_at DESC, id DESC LIMIT $1",
-    )
+    let rows: Vec<RunRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        run_row!(),
+        " FROM day_cycle.run ORDER BY started_at DESC, id DESC LIMIT $1"
+    ))
     .bind(most)
     .fetch_all(db)
     .await?;
-    let run = |(job, day, started, ended, result, summary): (String, Option<String>, i64, i64, String, String)| {
-        Ok(Run {
-            job: Job::ALL.into_iter().find(|j| j.code() == job).ok_or_else(|| unexpected(&job))?,
-            day: day.as_deref().map(date).transpose()?,
-            started: time(started)?,
-            ended: time(ended)?,
-            result: RunResult::ALL.into_iter().find(|r| r.code() == result).ok_or_else(|| unexpected(&result))?,
-            summary,
-        })
-    };
     rows.into_iter().map(run).collect()
+}
+
+pub async fn newest(db: &mut PgConnection, job: Job) -> Result<Newest, sqlx::Error> {
+    let last: Option<RunRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        run_row!(),
+        " FROM day_cycle.run WHERE job = $1::day_cycle.job ORDER BY id DESC LIMIT 1"
+    ))
+    .bind(job.code())
+    .fetch_optional(&mut *db)
+    .await?;
+    let good: Option<RunRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        run_row!(),
+        " FROM day_cycle.run WHERE job = $1::day_cycle.job AND result <> 'failed' ORDER BY id DESC LIMIT 1"
+    ))
+    .bind(job.code())
+    .fetch_optional(db)
+    .await?;
+    Ok(Newest { good: good.map(run).transpose()?, last: last.map(run).transpose()? })
+}
+
+/// Whether the backup is taking every change from the database right now.
+pub async fn changes_follow(db: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM pg_catalog.pg_replication_slots WHERE slot_name = 'backup' AND active)",
+    )
+    .fetch_one(db)
+    .await
 }
 
 /// How `day` stands after everything that was loaded for it. `None` when nothing was.

@@ -1,4 +1,4 @@
-//! PostgreSQL. Two logins: the owner changes the schema, the programs only read and write rows.
+//! PostgreSQL. Three logins: the owner changes the schema, the programs only read and write rows, and the backup copies.
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -16,6 +16,7 @@ static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 const DATABASE: &str = "app";
 const OWNER: &str = "app_owner";
 const APP: &str = "app";
+const BACKUP: &str = "app_backup";
 
 pub struct Login {
     options: PgConnectOptions,
@@ -32,6 +33,11 @@ pub fn owner_login(host: &str, password_file: &Path) -> Result<Login> {
 
 pub fn app_login(host: &str, password_file: &Path) -> Result<Login> {
     login(host, APP, password_file)
+}
+
+/// Copies the database and says what came of it.
+pub fn backup_login(host: &str, password_file: &Path) -> Result<Login> {
+    login(host, BACKUP, password_file)
 }
 
 fn login(host: &str, user: &str, password_file: &Path) -> Result<Login> {
@@ -57,11 +63,12 @@ pub fn pool(login: &Login, size: u32) -> PgPool {
         .connect_lazy_with(login.options.clone())
 }
 
-/// Bring the schema up to date and give the programs' login its rights. Safe to repeat at every start.
-pub async fn migrate(owner: &Login, app: &Login) -> Result<i64> {
+/// Bring the schema up to date and give the other logins their rights. Safe to repeat at every start.
+pub async fn migrate(owner: &Login, app: &Login, backup: &Login) -> Result<i64> {
     let mut db = PgConnection::connect_with(&owner.options).await.context("connecting to the database")?;
     MIGRATOR.run(&mut db).await.context("updating the schema")?;
     grant(&mut db, &app.password).await.context("giving the programs their rights")?;
+    grant_backup(&mut db, &backup.password).await.context("giving the backup its rights")?;
     db.close().await?;
     Ok(needed_version())
 }
@@ -69,21 +76,7 @@ pub async fn migrate(owner: &Login, app: &Login) -> Result<i64> {
 /// Rights are given on everything that exists, in every module's schema, at every start. A new table can therefore
 /// never lack them. A table that must not be changed protects itself with a trigger, not with a missing right.
 async fn grant(db: &mut PgConnection, app_password: &str) -> Result<()> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1)")
-        .bind(APP)
-        .fetch_one(&mut *db)
-        .await?;
-    if !exists {
-        run(db, format!("CREATE ROLE {APP} LOGIN")).await?;
-    }
-    let set_password: String = sqlx::query_scalar("SELECT format('ALTER ROLE %I PASSWORD %L', $1::text, $2::text)")
-        .bind(APP)
-        .bind(app_password)
-        .fetch_one(&mut *db)
-        .await?;
-    run(db, set_password).await?;
-    // without a search path, a query that does not name its schema fails at once
-    run(db, format!("ALTER ROLE {APP} SET search_path = ''")).await?;
+    make_role(db, APP, "LOGIN", app_password).await?;
     run(db, format!("GRANT SELECT ON public._sqlx_migrations TO {APP}")).await?;
     let schemas: Vec<String> = sqlx::query_scalar(
         "SELECT quote_ident(nspname) FROM pg_namespace WHERE nspowner = current_user::regrole AND nspname <> 'public'",
@@ -96,6 +89,31 @@ async fn grant(db: &mut PgConnection, app_password: &str) -> Result<()> {
         run(db, format!("GRANT USAGE ON ALL SEQUENCES IN SCHEMA {schema} TO {APP}")).await?;
     }
     Ok(())
+}
+
+/// It copies the files of the database as a whole, so it needs no right on a table but the list of what was done.
+async fn grant_backup(db: &mut PgConnection, password: &str) -> Result<()> {
+    make_role(db, BACKUP, "LOGIN REPLICATION", password).await?;
+    run(db, format!("GRANT USAGE ON SCHEMA day_cycle TO {BACKUP}")).await?;
+    run(db, format!("GRANT SELECT, INSERT ON day_cycle.run TO {BACKUP}")).await
+}
+
+async fn make_role(db: &mut PgConnection, name: &'static str, rights: &'static str, password: &str) -> Result<()> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1)")
+        .bind(name)
+        .fetch_one(&mut *db)
+        .await?;
+    if !exists {
+        run(db, format!("CREATE ROLE {name} {rights}")).await?;
+    }
+    let set_password: String = sqlx::query_scalar("SELECT format('ALTER ROLE %I PASSWORD %L', $1::text, $2::text)")
+        .bind(name)
+        .bind(password)
+        .fetch_one(&mut *db)
+        .await?;
+    run(db, set_password).await?;
+    // without a search path, a query that does not name its schema fails at once
+    run(db, format!("ALTER ROLE {name} SET search_path = ''")).await
 }
 
 /// For statements that cannot take parameters. Every caller builds them from constants and quoted names only.

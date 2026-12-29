@@ -1,0 +1,72 @@
+# What the backup and the restore share. Both run in the image of the database, because its tools must have its version.
+#
+# /backups/SERIES/COPY      a full copy, named after its time
+# /backups/SERIES/changes   every change since the series began. A new one begins whenever changes may be missing, so the
+#                           changes of a series always belong to its copies.
+# /backups/files            the kept margin files
+
+here=$(dirname "${BASH_SOURCE[0]}")
+trace=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+
+# The same first fields as the lines of the programs.
+log() {
+    local level=$1 event=$2 message=$3
+    message=${message//\\/\\\\}
+    message=${message//\"/\\\"}
+    message=${message//[$'\n\r\t']/ }
+    printf '{"timestamp":"%s","level":"%s","service":"backup","version":"%s","environment":"%s","trace_id":"%s","event":"%s","message":"%s"}\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" "$level" "${APP_TAG:-local}" "${APP_ENVIRONMENT:-prod}" "$trace" "$event" "$message"
+}
+
+# Runs a long command in the background, so that a stop is heard at once. What it says goes to $said.
+said=/tmp/said
+quietly() {
+    "$@" > "$said" 2>&1 &
+    wait $!
+}
+
+readonly NAMED_AFTER_A_TIME='20[0-9][0-9]-[01][0-9]-[0-3][0-9]_[0-2][0-9][0-5][0-9][0-5][0-9]'
+name_now() { date +%Y-%m-%d_%H%M%S; }
+# 2026-12-29_143000 as a time that date understands
+time_of() { local n=${1##*/}; echo "${n:0:10} ${n:11:2}:${n:13:2}:${n:15:2}"; }
+
+series() { find /backups -mindepth 1 -maxdepth 1 -type d -name "$NAMED_AFTER_A_TIME" -printf '%P\n' 2>/dev/null | sort; }
+# The finished copies as SERIES/COPY, the oldest first.
+copies() { find /backups -mindepth 2 -maxdepth 2 -type d -name "$NAMED_AFTER_A_TIME" -printf '%P\n' 2>/dev/null | sort; }
+
+in_scratch() { psql -h "${scratch:?}" -U app_owner -d app -AtqX -v ON_ERROR_STOP=1 "$@"; }
+
+# recover SERIES/COPY FOLDER [TIME]: unpacks a copy into a new folder and replays every change since, or those up to a
+# time. The database then runs in FOLDER/data and can be asked with in_scratch, until stop_recovered.
+recover() {
+    local copy=/backups/$1 until=${3:-} answer
+    scratch=$2
+    recovered=""
+    { mkdir -m 700 "$scratch" && mkdir -m 700 "$scratch/data"; } > "$said" 2>&1 || return 1
+    quietly tar --zstd -xf "$copy/base.tar.zst" -C "$scratch/data" || return 1
+    quietly tar -xf "$copy/pg_wal.tar" -C "$scratch/data/pg_wal" || return 1
+    touch "$scratch/data/recovery.signal"
+    # nobody else can enter the folder of the socket
+    echo "local all all trust" > "$scratch/hba.conf"
+    local settings=(-c listen_addresses= -c "unix_socket_directories=$scratch" -c "hba_file=$scratch/hba.conf"
+        -c "restore_command=bash $here/fetch-change.sh ${copy%/*}/changes %f %p" -c shared_buffers=64MB)
+    [ -z "$until" ] || settings+=(-c "recovery_target_time=$until" -c recovery_target_action=promote)
+    postgres -D "$scratch/data" "${settings[@]}" > "$said" 2>&1 &
+    recovered=$!
+    while kill -0 "$recovered" 2>/dev/null; do
+        answer=$(in_scratch -c "SELECT pg_is_in_recovery()" 2>/dev/null)
+        [ "$answer" != f ] || return 0
+        sleep 0.5 &
+        wait $!
+    done
+    # the reason, and not the lines about the end that come after it
+    grep -E 'FATAL|PANIC' "$said" | tail -1 > "$said.reason"
+    [ ! -s "$said.reason" ] || cp "$said.reason" "$said"
+    return 1
+}
+
+stop_recovered() {
+    [ -n "$recovered" ] || return 0
+    kill -INT "$recovered" 2>/dev/null
+    wait "$recovered"
+}
