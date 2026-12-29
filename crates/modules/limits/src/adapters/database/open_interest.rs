@@ -92,3 +92,12 @@ pub async fn read_delta_open_interest(
     };
     Ok(Some((of, rows.into_iter().map(line).collect::<Result<_, sqlx::Error>>()?)))
 }
+
+/// Forgets what the clearing corporation counted before `day`, and says how many lines they were.
+pub async fn delete_delta_open_interest_before(db: &mut PgConnection, day: Date) -> Result<u64, sqlx::Error> {
+    let gone = sqlx::query("DELETE FROM limits.delta_open_interest WHERE trading_day < $1::date")
+        .bind(day.to_string())
+        .execute(db)
+        .await?;
+    Ok(gone.rows_affected())
+}

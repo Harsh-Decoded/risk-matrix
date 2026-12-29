@@ -89,3 +89,18 @@ pub async fn earlier_day_of(
     .await?;
     date.map(|d| d.parse().map_err(|_| sqlx::Error::Decode("a date of the database cannot be read".into()))).transpose()
 }
+
+/// Forgets the entries of the days before `day`, and says how many they were. The last file that was loaded stays: for a
+/// standing list it says that the list is in use, and for the others how long a file usually is.
+pub async fn delete_before(db: &mut PgConnection, day: Date, standing: &[String]) -> Result<u64, sqlx::Error> {
+    let gone = sqlx::query(
+        "DELETE FROM day_cycle.input_file WHERE trading_day < $1::date AND id NOT IN (
+             SELECT max(id) FROM day_cycle.input_file WHERE result = 'loaded'
+             GROUP BY input, CASE WHEN input = ANY ($2) THEN file_name END)",
+    )
+    .bind(day.to_string())
+    .bind(standing)
+    .execute(db)
+    .await?;
+    Ok(gone.rows_affected())
+}

@@ -1,9 +1,14 @@
-//! Day cycle module: loads the files of a trading day, says what became of each, and closes the days that have ended.
+//! Day cycle module: loads the files of a trading day, says what became of each, closes the days that have ended, and
+//! deletes what is no longer needed. `Automatic` does all of it without a person.
 
 mod adapters;
 mod application;
 mod domain;
 
+pub use adapters::runs::{ask, requests, runs, standing};
+pub use application::automatic::{Automatic, Folders, read_layout};
 pub use application::closing::{SegmentClosing, close_days};
 pub use application::load::{LoadError, Places, load_day};
+pub use domain::outlook::Standing;
 pub use domain::report::{FileReport, Outcome, Report, SegmentReport};
+pub use domain::run::{Job, Request, Run, RunResult, Wish};

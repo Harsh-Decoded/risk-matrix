@@ -8,8 +8,8 @@ use sqlx::PgConnection;
 
 use super::codes::{self, Code};
 use super::contracts::undo_day;
-use super::{StoreError, to_date};
-use crate::domain::calendar::{Calendar, Closure, Holiday};
+use super::{StoreError, to_date, unexpected};
+use crate::domain::calendar::{Calendar, Closure, Holiday, SpecialSession};
 use crate::domain::snapshot::DayState;
 
 /// Replaces everything known about the years and segments in the list.
@@ -43,19 +43,75 @@ pub async fn calendar(db: &mut PgConnection) -> Result<Calendar, sqlx::Error> {
     let rows: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT segment::text, date::text, closure::text, occasion FROM reference.market_calendar ORDER BY date",
     )
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
     let mut holidays = Vec::with_capacity(rows.len());
     for (segment, date, closure, occasion) in rows {
         let (segment, date) = (codes::segment(&segment)?, to_date(&date)?);
         holidays.push(Holiday { segment, date, closure: Closure::from_code(&closure)?, occasion });
     }
-    Ok(Calendar::new(holidays))
+    Ok(Calendar::new(holidays).with_sessions(special_sessions(db).await?))
+}
+
+/// By date.
+pub async fn special_sessions(db: &mut PgConnection) -> Result<Vec<SpecialSession>, sqlx::Error> {
+    let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT segment::text, date::text, opens::text, closes::text, occasion FROM reference.special_session
+         ORDER BY date, segment",
+    )
+    .fetch_all(db)
+    .await?;
+    let session = |(segment, date, open, close, occasion): (String, String, String, String, String)| {
+        let time = |text: &str| text.parse().map_err(|_| unexpected("a time", text));
+        let (open, close) = (time(&open)?, time(&close)?);
+        Ok(SpecialSession { segment: codes::segment(&segment)?, date: to_date(&date)?, open, close, occasion })
+    };
+    rows.into_iter().map(session).collect()
+}
+
+/// Replaces the whole list.
+pub async fn store_special_sessions(db: &mut PgConnection, sessions: &[SpecialSession]) -> Result<(), StoreError> {
+    sqlx::query("DELETE FROM reference.special_session").execute(&mut *db).await?;
+    for session in sessions {
+        save_special_session(db, session).await?;
+    }
+    Ok(())
+}
+
+/// Adds a session, or gives the one that the segment has on this day other hours. It counts from the next load on.
+pub async fn save_special_session(db: &mut PgConnection, session: &SpecialSession) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO reference.special_session (segment, date, opens, closes, occasion)
+         VALUES ($1::reference.segment, $2::date, $3::time, $4::time, $5)
+         ON CONFLICT (segment, date) DO UPDATE SET opens = excluded.opens, closes = excluded.closes,
+             occasion = excluded.occasion, updated_at = now()",
+    )
+    .bind(session.segment.code())
+    .bind(session.date.to_string())
+    .bind(session.open.to_string())
+    .bind(session.close.to_string())
+    .bind(&session.occasion)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Whether there was one.
+pub async fn remove_special_session(db: &mut PgConnection, segment: Segment, date: Date) -> Result<bool, sqlx::Error> {
+    let removed =
+        sqlx::query("DELETE FROM reference.special_session WHERE segment = $1::reference.segment AND date = $2::date")
+            .bind(segment.code())
+            .bind(date.to_string())
+            .execute(db)
+            .await?;
+    Ok(removed.rows_affected() > 0)
 }
 
 /// The segment does not trade on `date`. What was loaded for it before anyone knew is taken back.
 pub async fn close_day(db: &mut PgConnection, segment: Segment, date: Date) -> Result<(), StoreError> {
-    undo_day(db, segment, date).await?;
+    if has_contracts(db, segment, date).await? {
+        undo_day(db, segment, date).await?;
+    }
     set_state(db, segment, date, DayState::Closed).await?;
     Ok(())
 }

@@ -12,15 +12,18 @@ mod snapshot;
 
 pub use clients::{ClientsStored, read_clients, store_clients};
 pub use contracts::{ContractsStored, index_symbols, store_contracts};
-pub use days::{calendar, close_day, data_version, finish_day, has_contracts, newest_day, states_of, store_holidays};
+pub use days::{
+    calendar, close_day, data_version, finish_day, has_contracts, newest_day, remove_special_session,
+    save_special_session, special_sessions, states_of, store_holidays, store_special_sessions,
+};
 pub use funds::{change_ad_hoc_funds, funds_version, read_ad_hoc_funds, read_funds, set_ad_hoc_funds, store_funds};
 pub use names::{
     ContractName, all_client_names, broker_account_names, client_names, contract_names, multipliers, underlying_names,
 };
 pub use other_names::{OtherName, store_other_names};
 pub use prices::{
-    ClosesStored, closing_prices, closings_of, closings_version, has_closing_prices, has_index_closes,
-    store_closing_prices, store_index_closes,
+    ClosesStored, closing_prices, closings_of, closings_version, delete_index_closes_before, has_closing_prices,
+    has_index_closes, store_closing_prices, store_index_closes,
 };
 pub use snapshot::{read_expired, read_snapshot};
 
