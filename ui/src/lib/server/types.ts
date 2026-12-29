@@ -325,8 +325,9 @@ export type DayStanding = {
   segments: { segment: string; state: SegmentState; notes: string[] }[]
   files: DayFile[]
 }
-/** `is_doubtful`: files that look wrong are taken as well. */
-export type LoadRequest = { asked_at: string; is_doubtful: boolean; started_at: string | null; ended_at: string | null; answer: string | null }
+/** `load_doubtful`: files that look wrong are taken as well. `open_from_own`: the day opens with our own count. */
+export type DayWish = 'load' | 'load_doubtful' | 'open_from_own'
+export type LoadRequest = { asked_at: string; wish: DayWish; started_at: string | null; ended_at: string | null; answer: string | null }
 export type DayLoad = {
   /** the newest first */
   days: string[]
@@ -336,6 +337,53 @@ export type DayLoad = {
   standing: DayStanding | null
   request: LoadRequest | null
 }
+export type SegmentDay = { segment: string; day: string }
+/** `cost`: the quantity is the same. */
+export type OpeningDifferenceKind = 'only_ours' | 'only_brokers' | 'quantity' | 'cost'
+/** One position that is not the same in the broker's file and in our own count. Costs are in the currency of the contract. */
+export type OpeningDifference = {
+  client: string
+  contract_id: number
+  contract: string | null
+  segment: string | null
+  kind: OpeningDifferenceKind
+  ours: number
+  brokers: number
+  our_cost: string
+  brokers_cost: string
+}
+export type OpeningCheck = {
+  day: string
+  /** nothing while the day is not opened */
+  opened_by: 'broker' | 'own' | null
+  can_open_from_own: boolean
+  /** the trading day before, of the segments that are closed and of the others, which are not compared */
+  closed: SegmentDay[]
+  not_closed: SegmentDay[]
+  /** lines of the broker's file without a client or a contract, which are not compared */
+  left_out: number
+  /** nothing when one side is not there */
+  compared: number | null
+  differences: OpeningDifference[]
+}
+/** `nothing`: it was not in the money. */
+export type EndingKind = 'money' | 'nothing' | 'delivery' | 'unknown'
+/** A position whose contract ended. */
+export type EndingLine = {
+  client: string
+  segment: string
+  contract_id: number
+  contract: string | null
+  quantity: number
+  becomes: EndingKind
+  delivered: string | null
+  /** below zero when the client gives it */
+  delivered_quantity: number | null
+  /** the final price, or that of the delivery */
+  price: string | null
+  why: string | null
+}
+export type Endings = { days: string[]; day: string | null; lines: EndingLine[] }
 /** `look`: done, and something is missing or was refused. */
 export type RunResult = 'fine' | 'look' | 'failed'
 export type RunLine = { job: string; day: string | null; started_at: string; ended_at: string; result: RunResult; summary: string }

@@ -833,12 +833,64 @@ async fn the_desk_sees_how_a_day_stands_and_asks_for_it_to_be_loaded(db: PgPool)
     assert_eq!(ask(&day, true).await.status, StatusCode::OK);
     let asked = desk.get("/api/day-load").await.json()["request"].clone();
     assert_eq!(
-        (&asked["is_doubtful"], &asked["started_at"], &asked["answer"]),
-        (&true.into(), &Value::Null, &Value::Null)
+        (&asked["wish"], &asked["started_at"], &asked["answer"]),
+        (&"load_doubtful".into(), &Value::Null, &Value::Null)
     );
     let audit = office.signed_in("boss").await.get("/api/audit?action=days.").await.json();
     assert_eq!(audit["entries"].as_array().unwrap().len(), 2);
     assert_eq!(desk.get("/api/runs").await.json(), json!({ "runs": [] }));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn the_desk_sees_how_the_broker_s_file_differs_and_opens_a_day_without_it(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    let desk = office.with_role(Role::Operations).await;
+    let nothing = desk.get("/api/opening").await.json();
+    assert_eq!((&nothing["opened_by"], &nothing["can_open_from_own"]), (&Value::Null, &false.into()));
+    assert_eq!(desk.get("/api/endings").await.json(), json!({ "days": [], "day": null, "lines": [] }));
+
+    let day: jiff::civil::Date = nothing["day"].as_str().unwrap().parse().unwrap();
+    let calendar = reference::calendar(&mut db.acquire().await.unwrap()).await.unwrap();
+    let before = calendar.previous_trading_day(kernel::Segment::NseFo, day);
+    let held = format!(
+        "INSERT INTO reference.underlying (id, kind, symbol) VALUES (9, 'index', 'INDEX');
+         INSERT INTO reference.contract (id, segment, kind, underlying_id, symbol, expiry) VALUES
+             (5, 'NSEFO', 'future', 9, 'INDEX', '{before}'), (6, 'NSEFO', 'future', 9, 'INDEX', '2999-12-31');
+         INSERT INTO reference.contract_version (contract_id, segment, first_day, token, lot_size, multiplier, units) VALUES
+             (5, 'NSEFO', '{before}', 1, 25, 1, 1), (6, 'NSEFO', '{before}', 2, 25, 1, 1);
+         INSERT INTO reference.trading_day (segment, date, state) VALUES ('NSEFO', '{before}', 'ready')
+             ON CONFLICT DO NOTHING;
+         INSERT INTO positions.closing (trading_day, segment, made_from) VALUES ('{before}', 'NSEFO', '');
+         INSERT INTO positions.closing_line (trading_day, segment, client, contract_id, quantity, bought, sold, paid) VALUES
+             ('{before}', 'NSEFO', 'C1', 5, 50, 0, 0, 1000), ('{before}', 'NSEFO', 'C1', 6, -75, 0, 0, -1500)"
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(held)).execute(&db).await.unwrap();
+    let open = async || desk.ask(Method::POST, "/api/opening", Some(json!({ "day": day }))).await;
+    let seen = desk.get("/api/opening").await.json();
+    let closed = json!([{ "segment": "NSEFO", "day": before }]);
+    assert_eq!((&seen["can_open_from_own"], &seen["closed"], &seen["not_closed"]), (&true.into(), &closed, &json!([])));
+    assert_eq!(open().await.status, StatusCode::OK);
+    let asked = desk.get("/api/day-load").await.json()["request"].clone();
+    assert_eq!((&asked["wish"], &asked["ended_at"]), (&"open_from_own".into(), &Value::Null));
+
+    let ended = desk.get("/api/endings").await.json();
+    let line = &ended["lines"][0];
+    assert_eq!((&ended["day"], &line["contract_id"], &line["becomes"]), (&json!(before), &5.into(), &"unknown".into()));
+
+    let file = format!(
+        "INSERT INTO positions.opening (trading_day) VALUES ('{day}');
+         INSERT INTO positions.opening_line (trading_day, client, contract_id, quantity, cost) VALUES ('{day}', 'C1', 6, -50, -1000)"
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(file)).execute(&db).await.unwrap();
+    let seen = desk.get("/api/opening").await.json();
+    let difference = json!({ "client": "C1", "contract_id": 6, "contract": "INDEX 31 Dec 2999 future", "segment": "NSEFO",
+        "kind": "quantity", "ours": -75, "brokers": -50, "our_cost": "-1500", "brokers_cost": "-1000" });
+    assert_eq!((&seen["compared"], &seen["differences"]), (&1.into(), &json!([difference])));
+    assert_eq!((&seen["opened_by"], &seen["can_open_from_own"]), (&"broker".into(), &false.into()));
+    assert_eq!(open().await.code(), "unusable", "the broker's file is never replaced");
+    let audit = office.signed_in("boss").await.get("/api/audit?action=days.own_opening_asked").await.json();
+    assert_eq!(audit["entries"].as_array().unwrap().len(), 1);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

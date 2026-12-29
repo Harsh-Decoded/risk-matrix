@@ -1,0 +1,25 @@
+DECISION 0069: The broker's opening file and contracts that ended on the page Day load
+DATE: 2026-12-29
+STATUS: accepted
+DECIDED BY: the agent's recommendations. The owner asked on 2026-12-28 to go on with them while no answer comes.
+
+DECISION:
+1. The page Day load has a part "Opening positions": what opened the day, how many positions were compared, every difference
+   between the broker's file and our own closing positions, and where its reason is found most often.
+2. It names the segments that are not closed, and how many lines of the file were left out, because neither is compared.
+3. "Open from our own positions" is there for today and the next trading day, as long as the broker's file has not opened the
+   day and every segment of the day before is closed. It asks first and is in the audit log. Whoever may load a day may do it.
+4. A part "Contracts that ended" shows for every closed day what became of the positions in them: money, a delivery with its
+   shares or future and the price, nothing, or not known with the reason.
+5. Both are worked out when somebody looks, and again when something was loaded. Nothing of them is stored.
+
+OPTIONS CONSIDERED:
+A page of its own; accepting or settling a difference on the page; working them out at every refresh.
+
+WHY:
+A person looks at both in the morning, beside the files of the day. A difference is settled where it comes from, in the
+broker's file or in the trades, so a button that only hides it would hide a wrong position. Working it out reads every
+contract and position of a day, which is too much for every few seconds.
+
+REVISIT WHEN:
+The desk wants to write down why a difference is right.

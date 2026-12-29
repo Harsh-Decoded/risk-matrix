@@ -1,5 +1,14 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.11
+DONE: The page Day load compares the broker's opening file with our own closing positions, shows what became of contracts that
+  ended, and opens a day from our own positions. Tried in a browser with made-up positions and a running intake.
+IN PROGRESS: nothing half done.
+NEXT STEP: the measurement of rule X4, then pages for closed days, company actions and backups.
+BLOCKERS / WAITING ON: a real opening file (Q-30).
+DECISIONS MADE: 0069.
+NOTES: The comparison reads a whole day. The page asks for it when a load or a wish has ended, not every few seconds.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (day cycle)   TASKS: P-7.5
 DONE: Bonus, split, rights and dividends. The list of NSE is one of the lasting files. Every load compares the contracts on
   shares with those of the day before and stores what became of them. Closing prices, our own count and the broker's file

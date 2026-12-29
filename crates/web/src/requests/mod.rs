@@ -19,6 +19,7 @@ mod holders;
 mod index_options;
 mod limits;
 mod margins;
+mod opening;
 mod order_systems;
 mod quotes;
 mod results;
@@ -132,6 +133,9 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .put("/api/special-sessions", LOAD_DAYS, special_sessions::change)
         .get("/api/day-load", One(&[Right::SeeAllClients]), day_load::day)
         .post("/api/day-load", LOAD_DAYS, day_load::load)
+        .get("/api/opening", One(&[Right::SeeAllClients]), opening::check)
+        .post("/api/opening", LOAD_DAYS, opening::open_from_own)
+        .get("/api/endings", One(&[Right::SeeAllClients]), opening::endings)
         .get("/api/runs", One(&[Right::SeeAllClients]), day_load::runs)
         .get("/api/audit", One(&[Right::SeeAudit]), audit::entries)
         .get("/api/audit/choices", One(&[Right::SeeAudit]), audit::choices)

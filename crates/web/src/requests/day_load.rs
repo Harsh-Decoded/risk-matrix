@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use reference::{DayState, in_words};
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 
 use super::{Answer, Asked, DONE, Done, Sent, Web};
 use crate::guard::Asker;
@@ -22,8 +23,8 @@ const RUNS_AT_MOST: i64 = 500;
 
 #[derive(Deserialize)]
 pub struct WhichDay {
-    /// Without it, the first day that can be loaded now.
-    day: Option<Date>,
+    /// Without it, the one that people look for first.
+    pub day: Option<Date>,
 }
 
 #[derive(Serialize)]
@@ -75,8 +76,8 @@ pub struct DayFile {
 #[derive(Serialize)]
 pub struct LoadRequest {
     pub asked_at: Timestamp,
-    /// Files that look wrong are to be taken as well.
-    pub is_doubtful: bool,
+    /// What is to be done: `load`, `load_doubtful` to take files that look wrong as well, or `open_from_own`.
+    pub wish: &'static str,
     pub started_at: Option<Timestamp>,
     pub ended_at: Option<Timestamp>,
     pub answer: Option<String>,
@@ -123,31 +124,44 @@ impl From<FileReport> for DayFile {
 
 impl From<Request> for LoadRequest {
     fn from(of: Request) -> Self {
-        Self {
-            asked_at: of.asked,
-            is_doubtful: of.wish == Wish::LoadDoubtful,
-            started_at: of.started,
-            ended_at: of.ended,
-            answer: of.answer,
-        }
+        Self { asked_at: of.asked, wish: of.wish.code(), started_at: of.started, ended_at: of.ended, answer: of.answer }
     }
+}
+
+/// The days that a page offers, and the one it shows.
+pub struct Picks {
+    /// The newest first.
+    pub days: Vec<Date>,
+    pub day: Date,
+    pub can_load: bool,
+}
+
+/// Without a wish, the first day that can be loaded now.
+pub async fn days_to_pick(db: &mut PgConnection, wanted: Option<Date>) -> Result<Picks, sqlx::Error> {
+    let to_load = day_cycle::days_to_load(&reference::calendar(db).await?, Timestamp::now());
+    let mut days = day_cycle::reported_days(db, DAYS_AT_MOST).await?;
+    days.extend(&to_load);
+    days.sort_unstable_by(|a, b| b.cmp(a));
+    days.dedup();
+    let day = wanted.or(to_load.first().copied()).unwrap_or_else(|| kernel::ist::now().date());
+    Ok(Picks { days, day, can_load: to_load.contains(&day) })
+}
+
+/// What was last asked for on a day.
+pub async fn last_request(db: &mut PgConnection, day: Date) -> Result<Option<LoadRequest>, sqlx::Error> {
+    let requests = day_cycle::requests(db, REQUESTS_AT_MOST).await?;
+    Ok(requests.into_iter().find(|r| r.day == day).map(LoadRequest::from))
 }
 
 pub async fn day(State(web): Web, Asked(which): Asked<WhichDay>) -> Answer<DayLoad> {
     let mut db = web.database.acquire().await?;
-    let to_load = day_cycle::days_to_load(&reference::calendar(&mut db).await?, Timestamp::now());
-    let mut days = day_cycle::reported_days(&mut db, DAYS_AT_MOST).await?;
-    days.extend(&to_load);
-    days.sort_unstable_by(|a, b| b.cmp(a));
-    days.dedup();
-    let day = which.day.or(to_load.first().copied()).unwrap_or_else(|| kernel::ist::now().date());
-    let mut requests = day_cycle::requests(&mut db, REQUESTS_AT_MOST).await?.into_iter();
+    let Picks { days, day, can_load } = days_to_pick(&mut db, which.day).await?;
     Ok(Json(DayLoad {
         days,
         day,
-        can_load: to_load.contains(&day),
+        can_load,
         standing: day_cycle::standing(&mut db, day).await?.map(DayStanding::from),
-        request: requests.find(|r| r.day == day).map(LoadRequest::from),
+        request: last_request(&mut db, day).await?,
     }))
 }
 
@@ -160,8 +174,7 @@ pub struct Load {
 
 pub async fn load(State(web): Web, asker: Asker, Sent(wanted): Sent<Load>) -> Answer<Done> {
     let mut tx = web.database.begin().await?;
-    let to_load = day_cycle::days_to_load(&reference::calendar(&mut tx).await?, Timestamp::now());
-    if !to_load.contains(&wanted.day) {
+    if !days_to_pick(&mut tx, Some(wanted.day)).await?.can_load {
         return Err(Problem::unusable("Files are loaded for today and for the next trading day only."));
     }
     let (wish, action) = match wanted.is_doubtful {

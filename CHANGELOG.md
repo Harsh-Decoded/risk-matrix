@@ -73,6 +73,8 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
   at first, and what is missing.
 - The page Underlying view: all positions by underlying and client, with net calls, puts and futures and the delta in rupees.
 - The page Market watch: prices and Greeks of any contracts, in lists of one's own.
+- On the page Day load: the broker's opening file against our own closing positions, contracts that ended and what became of
+  them, and opening a day from our own positions when the file does not come.
 - A count of the alerts to review at the top of every page, and messages about new ones.
 - Special trading sessions are entered on the page Market calendar.
 - The page Contracts shows what one lot needs, bought and sold.
