@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::{Check, Segment, State};
 use margin::Margins;
+use market_data::CurrentMarket;
 use positions::{Live, Positions};
 use reference::Snapshot;
 use sqlx::{Connection, PgConnection, PgPool};
@@ -17,10 +18,12 @@ use tokio::task::spawn_blocking;
 use crate::adapters::database::{self, StoredBase};
 use crate::application::ban_watch::BanWatch;
 use crate::application::bans::{BanRound, BanStanding};
+use crate::application::index_options::{IndexOptions, IndexPosition, IndexRound, Windows};
 use crate::application::margins::MarginsInUse;
 use crate::application::round::{Basis, Seen, Versions, check_changed};
 use crate::domain::alert::{Alert, Area};
 use crate::domain::client::{Checked, Usage};
+use crate::domain::index_options::limits::IndexLimits;
 use crate::domain::limit::Limits;
 use crate::domain::limit_line::LimitLine;
 use crate::domain::open_interest::DeltaOpenInterest;
@@ -37,11 +40,14 @@ pub struct Standing {
     pub alerts: Vec<Alert>,
     /// `None` while the files about them are read for the first time.
     pub bans: Option<Arc<BanStanding>>,
+    /// What everybody holds in the options of each index.
+    pub index_options: Vec<IndexPosition>,
 }
 
 pub struct Keeper {
     db: PgPool,
     positions: Arc<Positions>,
+    market: CurrentMarket,
     margins: watch::Receiver<Option<Arc<Margins>>>,
     standing: watch::Sender<Option<Arc<Standing>>>,
     basis: Option<Arc<Basis>>,
@@ -52,6 +58,8 @@ pub struct Keeper {
     to_store: ToStore,
     bans: BanWatch,
     bases: Bases,
+    /// Of the options on indices.
+    windows: Windows,
 }
 
 /// What may be held in the banned stocks today.
@@ -77,6 +85,7 @@ impl Keeper {
     pub fn new(
         db: PgPool,
         positions: Arc<Positions>,
+        market: CurrentMarket,
         margins: watch::Receiver<Option<Arc<Margins>>>,
         margin_files: PathBuf,
     ) -> Self {
@@ -85,12 +94,14 @@ impl Keeper {
             bases: Bases::default(),
             db,
             positions,
+            market,
             margins,
             standing: watch::Sender::new(None),
             basis: None,
             seen: Seen::default(),
             tracker: Tracker::default(),
             to_store: BTreeMap::new(),
+            windows: Windows::default(),
         }
     }
 
@@ -113,11 +124,11 @@ impl Keeper {
             return vec![Check::new("Limits", State::Warning, detail)];
         };
         self.bans.follow(&basis.snapshot, day, basis.versions.bans).await;
-        let of_bans = self.check(&basis, now).await;
+        let found = self.check(&basis, now).await;
         let not_written = self.store(day).await.err();
         let mut checks = basis.checks();
         checks.extend(summary::of_alerts(&self.tracker));
-        checks.extend(of_bans);
+        checks.extend(found);
         checks.extend(self.bans.check(day));
         checks.extend(not_read.map(|e| {
             let detail = format!("the database cannot be read, so the last ones stay in use: {e}");
@@ -146,6 +157,9 @@ impl Keeper {
             Some((of, lines)) => DeltaOpenInterest::new(of, &lines, snapshot, &symbols(snapshot)),
             None => DeltaOpenInterest::default(),
         };
+        let index_limits = IndexLimits(database::read_index_limits(&mut db).await?);
+        let volatility = database::read_volatility(&mut db, day).await?;
+        let index_options = IndexOptions::new(snapshot, day, index_limits, volatility);
         if self.basis.as_ref().is_none_or(|b| b.day != day) {
             // what is left of the day before has to be in the database before its alerts are ended there
             if let Some(before) = &self.basis {
@@ -158,28 +172,32 @@ impl Keeper {
             self.tracker = Tracker::resume(open, database::last_alert_number(&mut db).await?);
             self.standing.send_replace(None);
             self.bases = Bases::default();
+            self.windows = Windows::default();
         }
         tracing::info!(event = "limits.in_memory", %day, limits = limits.len(), "the limits are in memory");
         let snapshot = Arc::clone(snapshot);
-        self.basis = Some(Arc::new(Basis { snapshot, day, limits, funds, delta_open_interest, versions }));
+        let basis = Basis { snapshot, day, limits, funds, delta_open_interest, index_options, versions };
+        self.basis = Some(Arc::new(basis));
         self.seen = Seen::default();
         Ok(())
     }
 
-    /// Says how the banned stocks stand.
+    /// Says how the banned stocks and the options on indices stand.
     async fn check(&mut self, basis: &Arc<Basis>, now: Timestamp) -> Vec<Check> {
         let (day, positions) = (basis.day, Arc::clone(&self.positions));
         let basis = Arc::clone(basis);
         let before = std::mem::take(&mut self.seen);
         let margins = MarginsInUse::new(self.margins.borrow().clone(), day, now);
         let bans = self.bans.bans(day).cloned();
+        let (market, windows) = (self.market.borrow().clone(), self.windows.clone());
         let look = move |live: &Live| {
             let round = check_changed(live, &basis, &before, margins)?;
-            Some((round, bans.map(|b| b.look(live))))
+            let of_index = basis.index_options.look(live, market.as_deref(), now, windows);
+            Some((round, bans.map(|b| b.look(live)), of_index))
         };
         // a check that panics must not end quietly
         let work = move || positions.read(look).flatten();
-        let Some((round, of_bans)) = spawn_blocking(work).await.expect("the limits can be checked") else {
+        let Some((round, of_bans, of_index)) = spawn_blocking(work).await.expect("the limits can be checked") else {
             return Vec::new();
         };
         self.seen = round.seen;
@@ -203,14 +221,12 @@ impl Keeper {
                 self.tracker.see(Area::Client, &who, Checked::default(), now);
             }
         }
-        let (bans, checks) = match of_bans {
-            Some(round) => {
-                let (of_bans, standing, checks) = self.take_bans(round, now);
-                news.extend(of_bans);
-                (Some(standing), checks)
-            }
-            None => (held.and_then(|h| h.bans.clone()), Vec::new()),
+        let mut checks = Vec::new();
+        let bans = match of_bans {
+            Some(round) => Some(self.take_bans(round, now, &mut news, &mut checks)),
+            None => held.and_then(|h| h.bans.clone()),
         };
+        let index_options = self.take_index_options(of_index, now, &mut news, &mut checks);
         news.iter().for_each(tell);
         let changed = self.tracker.settle(now);
         changed.iter().for_each(tell);
@@ -218,24 +234,51 @@ impl Keeper {
             self.to_store.insert(alert.number, alert);
         }
         let alerts = self.tracker.open().cloned().collect();
-        self.standing.send_replace(Some(Arc::new(Standing { day, usage, alerts, bans })));
+        self.standing.send_replace(Some(Arc::new(Standing { day, usage, alerts, bans, index_options })));
         checks
     }
 
-    /// Gives the alerts that are new, and how the banned stocks stand.
-    fn take_bans(&mut self, round: BanRound, now: Timestamp) -> (Vec<Alert>, Arc<BanStanding>, Vec<Check>) {
-        let gone = self.tracker.who_has(Area::Bans).filter(|who| !round.holders.contains_key(*who)).cloned();
-        for who in gone.collect::<Vec<_>>() {
-            self.tracker.see(Area::Bans, &who, Checked::default(), now);
-        }
-        let mut news = Vec::new();
-        for (who, checked) in round.holders {
-            news.extend(self.tracker.see(Area::Bans, &who, checked, now));
-        }
+    fn take_bans(
+        &mut self,
+        round: BanRound,
+        now: Timestamp,
+        news: &mut Vec<Alert>,
+        checks: &mut Vec<Check>,
+    ) -> Arc<BanStanding> {
+        news.extend(self.take(Area::Bans, round.holders, now));
+        checks.extend(round.checks);
         if self.bases.known.as_ref() != Some(&round.bases) {
             self.bases = Bases { known: Some(round.bases), are_stored: false };
         }
-        (news, Arc::new(round.standing), round.checks)
+        Arc::new(round.standing)
+    }
+
+    fn take_index_options(
+        &mut self,
+        round: IndexRound,
+        now: Timestamp,
+        news: &mut Vec<Alert>,
+        checks: &mut Vec<Check>,
+    ) -> Vec<IndexPosition> {
+        let areas = [(Area::IndexOptions, round.during_the_day), (Area::IndexOptionsAtTheEnd, round.at_the_end)];
+        for (area, holders) in areas {
+            match holders {
+                Some(holders) => news.extend(self.take(area, holders, now)),
+                None => self.tracker.pause(area),
+            }
+        }
+        checks.extend(round.checks);
+        self.windows = round.windows;
+        round.positions
+    }
+
+    /// Takes in what the checks of an area found about everybody. Gives the alerts that are new or have become worse.
+    fn take(&mut self, area: Area, holders: BTreeMap<Arc<str>, Checked>, now: Timestamp) -> Vec<Alert> {
+        let gone = self.tracker.who_has(area).filter(|who| !holders.contains_key(*who)).cloned();
+        for who in gone.collect::<Vec<_>>() {
+            self.tracker.see(area, &who, Checked::default(), now);
+        }
+        holders.into_iter().flat_map(|(who, checked)| self.tracker.see(area, &who, checked, now)).collect()
     }
 
     async fn store(&mut self, day: Date) -> Result<(), sqlx::Error> {

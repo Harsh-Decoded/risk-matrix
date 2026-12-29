@@ -9,6 +9,7 @@ use positions::{Book, Kind, Live, TotalOf, Totals};
 use reference::{Funds, Snapshot};
 use rust_decimal::Decimal;
 
+use crate::application::index_options::IndexOptions;
 use crate::application::margins::MarginsInUse;
 use crate::domain::client::{Checked, ClientFigures, HeldPosition, OfUnderlying, Sums, check};
 use crate::domain::limit::{Limited, Limits};
@@ -22,6 +23,7 @@ pub struct Basis {
     pub limits: Limits,
     pub funds: Funds,
     pub delta_open_interest: DeltaOpenInterest,
+    pub index_options: IndexOptions,
     pub versions: Versions,
 }
 
@@ -156,7 +158,9 @@ mod tests {
     use rust_decimal::dec;
 
     use super::*;
+    use crate::application::index_options::Volatility;
     use crate::domain::alert::Area;
+    use crate::domain::index_options::limits::IndexLimits;
     use crate::domain::limit::{Limit, Limited, Scope};
     use crate::domain::tracker::Tracker;
 
@@ -214,6 +218,7 @@ mod tests {
             limit(Limited::Position, dec!(1000)),
             limit(Limited::OpenInterest, dec!(100000)),
         ];
+        let index_options = IndexOptions::new(&snapshot, DAY, IndexLimits::default(), Volatility::default());
         let funds = Funds { of: Some(DAY), by_client: (0..clients).map(|c| (format!("C{c}"), funds)).collect() };
         (
             live,
@@ -224,6 +229,7 @@ mod tests {
                 limits: Limits::new(limits),
                 funds,
                 delta_open_interest: DeltaOpenInterest::default(),
+                index_options,
                 versions: Versions::default(),
             },
         )

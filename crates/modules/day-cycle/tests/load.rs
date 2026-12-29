@@ -143,6 +143,7 @@ impl Files {
         self.put(day, &format!("IB_{short}"), &format!("#{name}|IB_{short}|\nNIFTY,65,SENSEX,0.5,70,60\n##1|70,60\n"));
         self.put(day, "funds.csv", "code,ledger,ad_hoc\nC1,1000,0\n");
         self.ban_list(day, "1,ACME\n");
+        self.volatility(day, of, &[("NIFTY", "0.12"), ("SENSEX", "0.13"), ("ACME", "0.3")]);
         let names = "Date,ISIN,Scrip Name,NSE Symbol,MWPL,Open Interest,Future Equivalent Open Interest";
         let name = format!("combineoi_{}.csv", dmy(of));
         self.put(
@@ -150,6 +151,16 @@ impl Files {
             &name,
             &format!("{names}\n{},INE002A01018,ACME LTD,ACME,1000,970,960\n", of.strftime("%d-%b-%Y")),
         );
+    }
+
+    /// The volatilities of the end of `of`, by symbol.
+    fn volatility(&self, day: Date, of: Date, lines: &[(&str, &str)]) {
+        let names = "Date, Symbol, C, D, E, F, G, H, I, J, K, L, M, N, O, Applicable Annualised Volatility";
+        let line = |(symbol, value): &(&str, &str)| {
+            format!("{},{symbol}{}, {value}\n", of.strftime("%d-%b-%y"), ",1".repeat(13))
+        };
+        let lines: String = lines.iter().map(line).collect();
+        self.put(day, &format!("fovolt_{}.csv", of.strftime("%d%m%Y")), &format!("{names}\n{lines}"));
     }
 
     fn ban_list(&self, day: Date, lines: &str) {
@@ -596,6 +607,41 @@ async fn r16_the_banned_stocks_and_the_open_interest_of_a_day_are_loaded(pool: P
     files.list("own-bans.csv", "symbol\n");
     load(&pool, &files, TUESDAY).await;
     assert_eq!(count("SELECT count(*) FROM limits.own_ban").await, 0);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r25_the_volatilities_of_the_indices_and_the_desk_s_own_limits_are_loaded(pool: PgPool) {
+    let files = Files::new();
+    files.whole_day(TUESDAY, MONDAY);
+    let names = "client,broker_account,index,net_crore,gross_crore,end_of_day_net_crore,end_of_day_gross_crore";
+    files.list("index-limits.csv", &format!("{names}\n,,,4000,,1000,\nC1,,NIFTY,500,,,\n"));
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Volatility of the indices").contains("loaded"), "{report}");
+    assert!(about(&report, "Limits on index options").contains("2 lines"), "{report}");
+    let volatilities = async || {
+        let sql = "SELECT trading_day::text, symbol, per_year FROM limits.volatility ORDER BY symbol";
+        sqlx::query_as::<_, (String, String, f64)>(sql).fetch_all(&pool).await.unwrap()
+    };
+    let line = |symbol: &str, per_year| ("2026-12-28".to_string(), symbol.to_string(), per_year);
+    assert_eq!(volatilities().await, [line("NIFTY", 0.12), line("SENSEX", 0.13)], "a share needs none");
+    files.volatility(TUESDAY, MONDAY, &[("NIFTY", "0.14"), ("ACME", "0.3")]);
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(volatilities().await, [line("NIFTY", 0.14)], "a corrected file replaces the first one");
+
+    // more than the exchanges allow is a mistake, so the list from before stays
+    let stored = async || {
+        let sql = "SELECT count(*) FROM limits.index_limit";
+        sqlx::query_scalar::<_, i64>(sql).fetch_one(&pool).await.unwrap()
+    };
+    files.list("index-limits.csv", &format!("{names}\n,,,40000,,1000,\n"));
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Limits on index options").contains("REFUSED"), "{report}");
+    assert_eq!(stored().await, 2);
+    files.list("index-limits.csv", &format!("{names}\n"));
+    let report = load(&pool, &files, TUESDAY).await;
+    assert!(about(&report, "Limits on index options").contains("none, so those of the exchanges count"), "{report}");
+    assert_eq!(stored().await, 0);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

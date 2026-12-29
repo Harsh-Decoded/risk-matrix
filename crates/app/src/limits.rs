@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 use jiff::Timestamp;
 use limits::Keeper;
+use market_data::CurrentMarket;
 use platform::board::Board;
 use platform::db;
 use positions::Positions;
@@ -20,9 +21,15 @@ const VALID_FOR: Duration = Duration::from_secs(60);
 /// One for the checks, and one to read what is known of the banned stocks.
 const POOL: u32 = 2;
 
-pub fn watch(site: &Installation, board: Arc<Board>, positions: Arc<Positions>, margins: CurrentMargins) -> Result<()> {
+pub fn watch(
+    site: &Installation,
+    board: Arc<Board>,
+    positions: Arc<Positions>,
+    market: CurrentMarket,
+    margins: CurrentMargins,
+) -> Result<()> {
     let login = db::app_login(&site.database_host, &site.paths.secret("db_app_password"))?;
-    let mut keeper = Keeper::new(db::pool(&login, POOL), positions, margins, site.paths.margin_files());
+    let mut keeper = Keeper::new(db::pool(&login, POOL), positions, market, margins, site.paths.margin_files());
     tokio::spawn(async move {
         loop {
             let checks = keeper.step(Timestamp::now()).await;

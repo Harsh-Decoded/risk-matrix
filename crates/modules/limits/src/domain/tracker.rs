@@ -88,6 +88,11 @@ impl Tracker {
         news
     }
 
+    /// Nothing of this area is checked for now, so nobody is unsure either. Its alerts stay as they are.
+    pub fn pause(&mut self, area: Area) {
+        self.unsure.retain(|(of, _), _| *of != area);
+    }
+
     /// Lowers and ends what has been gone for long enough. Gives the alerts that changed.
     pub fn settle(&mut self, now: Timestamp) -> Vec<Alert> {
         let mut changed = Vec::new();

@@ -73,6 +73,13 @@ pub fn of_alerts(tracker: &Tracker) -> Vec<Check> {
         let detail = format!("{unsure} clients have a position or a delta missing, so more can be held than allowed");
         out.push(Check::new("Checks of banned stocks", State::Warning, detail));
     }
+    let unsure = tracker.unsure(Area::IndexOptions).max(tracker.unsure(Area::IndexOptionsAtTheEnd));
+    if unsure > 0 {
+        let detail = format!(
+            "{unsure} clients have a position, a delta or the value of the index missing, so more can be held than allowed"
+        );
+        out.push(Check::new("Checks of index options", State::Warning, detail));
+    }
     out
 }
 

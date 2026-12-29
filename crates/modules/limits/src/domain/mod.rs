@@ -5,6 +5,7 @@ pub mod ban;
 pub mod ban_words;
 pub mod client;
 pub mod holders;
+pub mod index_options;
 pub mod limit;
 pub mod limit_line;
 pub mod open_interest;

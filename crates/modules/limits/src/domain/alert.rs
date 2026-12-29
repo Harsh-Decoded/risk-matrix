@@ -6,6 +6,7 @@ use std::sync::Arc;
 use jiff::Timestamp;
 use kernel::Segment;
 
+use crate::domain::index_options::limits::{IndexLook, IndexSide};
 use crate::domain::limit::Limited;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -40,6 +41,8 @@ pub enum Reason {
     Banned,
     /// Somebody added to them on the trading day before.
     AddedInBan,
+    /// The options of one index are worth more than the exchanges or the desk allow.
+    IndexOptions(IndexSide, IndexLook),
 }
 
 /// Checks that run together. What one of them does not find any more says nothing about the others.
@@ -49,11 +52,13 @@ pub enum Area {
     Client,
     /// Stocks in the ban period, by tax number.
     Bans,
+    /// Options of an index while the exchanges look at random moments, by tax number.
+    IndexOptions,
+    /// What is left of them when the day ends.
+    IndexOptionsAtTheEnd,
 }
 
 impl Reason {
-    const OTHERS: [Self; 3] = [Self::FundsMissing, Self::Banned, Self::AddedInBan];
-
     /// Used in the database.
     pub fn code(self) -> &'static str {
         match self {
@@ -61,11 +66,24 @@ impl Reason {
             Self::FundsMissing => "funds_missing",
             Self::Banned => "banned",
             Self::AddedInBan => "added_in_ban",
+            Self::IndexOptions(IndexSide::Net, IndexLook::DuringTheDay) => "index_net",
+            Self::IndexOptions(IndexSide::Long, IndexLook::DuringTheDay) => "index_long",
+            Self::IndexOptions(IndexSide::Short, IndexLook::DuringTheDay) => "index_short",
+            Self::IndexOptions(IndexSide::Net, IndexLook::EndOfDay) => "index_net_at_the_end",
+            Self::IndexOptions(IndexSide::Long, IndexLook::EndOfDay) => "index_long_at_the_end",
+            Self::IndexOptions(IndexSide::Short, IndexLook::EndOfDay) => "index_short_at_the_end",
         }
     }
 
+    /// All but the limits of the desk's list.
+    fn others() -> impl Iterator<Item = Self> {
+        let looks = [IndexLook::DuringTheDay, IndexLook::EndOfDay];
+        let of_index = looks.into_iter().flat_map(|look| IndexSide::ALL.map(|side| Self::IndexOptions(side, look)));
+        [Self::FundsMissing, Self::Banned, Self::AddedInBan].into_iter().chain(of_index)
+    }
+
     pub fn from_code(code: &str) -> Option<Self> {
-        let other = Self::OTHERS.into_iter().find(|r| r.code() == code);
+        let other = Self::others().find(|r| r.code() == code);
         other.or_else(|| Limited::from_code(code).map(Self::Limit))
     }
 
@@ -73,6 +91,8 @@ impl Reason {
         match self {
             Self::Limit(_) | Self::FundsMissing => Area::Client,
             Self::Banned | Self::AddedInBan => Area::Bans,
+            Self::IndexOptions(_, IndexLook::DuringTheDay) => Area::IndexOptions,
+            Self::IndexOptions(_, IndexLook::EndOfDay) => Area::IndexOptionsAtTheEnd,
         }
     }
 }
@@ -203,7 +223,7 @@ mod tests {
     #[test]
     fn what_stands_in_the_database_reads_back() {
         let limits = Limited::ALL.into_iter().map(Reason::Limit);
-        for reason in limits.chain([Reason::FundsMissing]) {
+        for reason in limits.chain(Reason::others()) {
             assert_eq!(Reason::from_code(reason.code()), Some(reason));
         }
         for about in [About::Everything, About::Segment(Segment::NseFo), About::Underlying(5), About::Contract(-1)] {

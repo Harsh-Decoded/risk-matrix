@@ -52,7 +52,7 @@ pub async fn run(site: &Installation, stop: Stop) -> Result<()> {
     let bases = margins::watch(site, Arc::clone(&board), market.clone())?;
     let sources = Sources { bases, market: market.clone(), book: positions.book() };
     let margins_saved = live_margins::start(site, Arc::clone(&board), sources, newest_margins, stop.clone())?;
-    limits::watch(site, Arc::clone(&board), positions, for_limits)?;
+    limits::watch(site, Arc::clone(&board), positions, market.clone(), for_limits)?;
     let saving = Saving::start(store, market.clone()).context("saving prices")?;
     let no_feeds = site.feeds.is_empty();
     let formats = ExchangeFormats::new(mcx_list(site));

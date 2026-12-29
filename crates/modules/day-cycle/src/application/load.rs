@@ -2,6 +2,7 @@
 //! load can stop anywhere and be started again.
 
 mod bans;
+mod index_options;
 
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
@@ -93,6 +94,7 @@ async fn load(
     run.other_names(&standing).await?;
     run.limits(&standing).await?;
     run.own_bans(&standing).await?;
+    run.index_limits(&standing).await?;
     let calendar = reference::calendar(run.db).await?;
     let mut used = Vec::new();
     for segment in Segment::ALL {
@@ -106,6 +108,7 @@ async fn load(
     if run.report.segments.iter().any(is_open) {
         let previous = calendar.previous_trading_day(Segment::NseFo, day);
         run.bans(previous, &of_day, &mut used).await?;
+        run.volatility(previous, &of_day, &mut used).await?;
     }
     run.finish().await?;
     if trades {
