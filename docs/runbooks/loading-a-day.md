@@ -283,6 +283,23 @@ Every night between 01:00 and 06:00:
 Trades, positions, prices, contracts, margins, funds, alerts, results and the audit record are never deleted by the program.
 Files in `shares/day-files` are yours: delete old folders when you like.
 
+## After a day without the server
+
+By itself intake loads only today and the next trading day, and a day cannot be loaded any more once a later one is. So when
+the server stood still for a trading day or longer, load the days between first, the oldest first, before anything starts:
+
+```sh
+docker compose stop
+docker compose run --rm intake load-day 2026-12-24
+docker compose run --rm intake load-day 2026-12-28
+docker compose up -d
+```
+
+Put the files of these days into their folders before. After the start intake reads the trades of the last three trading days
+from the files of the order systems, when these have the day in their names. Of an older day, or when a file is gone, the
+trades stay missing. The results of such a day are marked, and are not to be relied on. A day that was not loaded in time is
+named in the line `Days to close`.
+
 ## Limits
 
 - Days build on each other, so **contracts** can only be loaded for the latest day. For a day before it their file is refused:
