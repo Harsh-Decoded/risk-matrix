@@ -13,6 +13,8 @@ pub enum Right {
     /// Limits, funds that are added by hand, and stocks that the desk bans.
     SetLimits,
     AcknowledgeAlerts,
+    /// The client list and the broker accounts.
+    ManageClients,
     SeeHealth,
     SeeAudit,
     ManageUsers,
@@ -21,11 +23,12 @@ pub enum Right {
 }
 
 impl Right {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::SeeOwnPositions,
         Self::SeeAllClients,
         Self::SetLimits,
         Self::AcknowledgeAlerts,
+        Self::ManageClients,
         Self::SeeHealth,
         Self::SeeAudit,
         Self::ManageUsers,
@@ -39,6 +42,7 @@ impl Right {
             Self::SeeAllClients => "positions.read.all",
             Self::SetLimits => "limits.write",
             Self::AcknowledgeAlerts => "alerts.acknowledge",
+            Self::ManageClients => "clients.manage",
             Self::SeeHealth => "health.read",
             Self::SeeAudit => "audit.read",
             Self::ManageUsers => "users.manage",
@@ -52,6 +56,7 @@ impl Right {
             Self::SeeAllClients => "See positions, limits and alerts of all clients",
             Self::SetLimits => "Set limits, ad hoc funds and bans",
             Self::AcknowledgeAlerts => "Acknowledge alerts",
+            Self::ManageClients => "Change the client list and the broker accounts",
             Self::SeeHealth => "See the state of the system",
             Self::SeeAudit => "Read the audit log",
             Self::ManageUsers => "Manage users and their roles",
@@ -102,7 +107,10 @@ impl Role {
         match self {
             Self::Admin => true,
             Self::RiskManager => !matches!(right, Right::ManageUsers),
-            Self::Operations => matches!(right, Right::SeeOwnPositions | Right::SeeAllClients | Right::SeeHealth),
+            Self::Operations => {
+                use Right::{ManageClients, SeeAllClients, SeeHealth, SeeOwnPositions};
+                matches!(right, SeeOwnPositions | SeeAllClients | ManageClients | SeeHealth)
+            }
             Self::Trader => matches!(right, Right::SeeOwnPositions),
         }
     }
@@ -146,6 +154,11 @@ mod tests {
     fn only_administrators_manage_users() {
         assert_eq!(Role::ALL.map(|role| role.may(Right::ManageUsers)), [true, false, false, false]);
         assert_eq!(Role::Admin.rights(), Right::ALL);
+    }
+
+    #[test]
+    fn everybody_but_a_trader_looks_after_the_client_list() {
+        assert_eq!(Role::ALL.map(|role| role.may(Right::ManageClients)), [true, true, true, false]);
     }
 
     #[test]

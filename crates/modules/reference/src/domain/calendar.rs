@@ -38,6 +38,22 @@ impl Calendar {
         out
     }
 
+    /// Every day of the holiday lists, in order.
+    pub fn holidays(&self) -> Vec<Holiday> {
+        let mut out: Vec<Holiday> = self
+            .closures
+            .iter()
+            .map(|((segment, date), (closure, occasion))| Holiday {
+                segment: *segment,
+                date: *date,
+                closure: *closure,
+                occasion: occasion.clone(),
+            })
+            .collect();
+        out.sort_by_key(|h| (h.date, h.segment));
+        out
+    }
+
     /// Why the segment does not trade at all on `date`. `None` when it does.
     pub fn closed(&self, segment: Segment, date: Date) -> Option<&str> {
         if matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) {
@@ -101,6 +117,13 @@ mod tests {
         let c = calendar();
         assert_eq!(c.closed(Segment::NseFo, date(2026, 12, 25)), Some("Christmas"));
         assert_eq!(c.closed(Segment::NseCash, date(2026, 12, 25)), None);
+    }
+
+    #[test]
+    fn the_holidays_are_listed_by_day_and_segment() {
+        let days: Vec<_> = calendar().holidays().into_iter().map(|h| (h.date, h.segment, h.closure)).collect();
+        let christmas = date(2026, 12, 25);
+        assert_eq!(days, [(christmas, Segment::NseFo, Closure::Full), (christmas, Segment::Mcx, Closure::Morning)]);
     }
 
     #[test]

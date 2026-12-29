@@ -63,7 +63,7 @@ export function AuditPage() {
           data={entries}
           rowKey={(r) => String(r.id)}
           viewKey={JSON.stringify(filter)}
-          loading={q.isPending}
+          loading={!q.data}
           defaultDensity="normal"
           builtIn={auditLook}
           footer={false}

@@ -2,6 +2,7 @@
 
 use kernel::Segment;
 use reference::files::table::decimal;
+use reference::{Fault, fault};
 use rust_decimal::{Decimal, dec};
 
 use crate::domain::limit::{Limit, Limited, Scope, USUAL_WARNING};
@@ -19,18 +20,6 @@ pub struct LimitLine {
     pub amounts: Vec<(Limited, Decimal)>,
     /// The share of each limit in % from which there is a warning. Zero for none.
     pub warn_percent: Decimal,
-}
-
-/// Why a line cannot be used.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fault {
-    pub field: &'static str,
-    /// For the desk. It does not name the field.
-    pub reason: String,
-}
-
-pub fn fault<T>(field: &'static str, reason: impl Into<String>) -> Result<T, Fault> {
-    Err(Fault { field, reason: reason.into() })
 }
 
 /// What the desk wrote into the fields of a line. Nothing and only spaces are the same.

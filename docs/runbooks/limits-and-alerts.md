@@ -177,8 +177,8 @@ These need no entry:
 |---|---|
 | Traded for delivery only | A client traded or holds a share of the series `BE`, `BZ`, `ST` or `SZ` of NSE. Buying and selling on one day do not cancel out there. BSE's groups of this kind are not known yet. |
 | Sold below what it is worth when exercised | The buyer of a sold option gains more by exercising it now than the price at which the position breaks even. That price is what came in this month less what was paid for buying back, for each unit that is still sold. |
-| No client has the ID | A trade or a position came under an ID that is not in `clients.csv`. |
-| Closed client | A client who is closed in `clients.csv` has positions or trades. |
+| No client has the ID | A trade or a position came under an ID that no client has. The page Clients can give it to one. |
+| Closed client | A client who is closed in the client list has positions or trades. |
 | Both sides of a trade | The same client, or two clients of one broker account, bought from each other. It is found by the exchange's trade number, so a file of an order system needs that column. |
 | Traded with another client of ours | The buyer and the seller of one trade are both clients of the broker. |
 

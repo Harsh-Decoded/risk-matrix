@@ -30,10 +30,13 @@ pub enum Action {
     LimitsRemoved,
     AdHocFundsSet,
     AlertsAcknowledged,
+    ClientSaved,
+    BrokerAccountSaved,
+    ClientListLoaded,
 }
 
 impl Action {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 25] = [
         Self::SignedIn,
         Self::SignInFailed,
         Self::SignInWhileLocked,
@@ -56,6 +59,9 @@ impl Action {
         Self::LimitsRemoved,
         Self::AdHocFundsSet,
         Self::AlertsAcknowledged,
+        Self::ClientSaved,
+        Self::BrokerAccountSaved,
+        Self::ClientListLoaded,
     ];
 
     pub fn code(self) -> &'static str {
@@ -82,6 +88,9 @@ impl Action {
             Self::LimitsRemoved => "limits.removed",
             Self::AdHocFundsSet => "funds.ad_hoc_set",
             Self::AlertsAcknowledged => "alerts.acknowledged",
+            Self::ClientSaved => "clients.saved",
+            Self::BrokerAccountSaved => "clients.account_saved",
+            Self::ClientListLoaded => "clients.list_loaded",
         }
     }
 
@@ -109,6 +118,9 @@ impl Action {
             Self::LimitsRemoved => "Limits removed",
             Self::AdHocFundsSet => "Ad hoc funds changed",
             Self::AlertsAcknowledged => "Alerts acknowledged",
+            Self::ClientSaved => "Client saved",
+            Self::BrokerAccountSaved => "Broker account saved",
+            Self::ClientListLoaded => "List of clients loaded",
         }
     }
 

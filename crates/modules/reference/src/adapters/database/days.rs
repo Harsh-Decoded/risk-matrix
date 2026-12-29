@@ -85,6 +85,13 @@ pub async fn finish_day(db: &mut PgConnection, date: Date, states: &[(Segment, D
     for (segment, state) in states {
         set_state(db, *segment, date, *state).await?;
     }
+    raise_data_version(db).await?;
+    Ok(())
+}
+
+/// Tells the running programs that there is something newer. Until the transaction ends, everybody else who does the
+/// same waits here, so whoever changes a list by hand begins with it.
+pub async fn raise_data_version(db: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE reference.data_version SET version = version + 1, updated_at = now()").execute(db).await?;
     Ok(())
 }
@@ -123,7 +130,7 @@ pub async fn newest_day(db: &mut PgConnection, today: Date) -> Result<Option<Dat
     date.as_deref().map(to_date).transpose()
 }
 
-/// Grows with every finished load.
+/// Grows with every finished load and every change of the client list.
 pub async fn data_version(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT version FROM reference.data_version").fetch_one(db).await
 }

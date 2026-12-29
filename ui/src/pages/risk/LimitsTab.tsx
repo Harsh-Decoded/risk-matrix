@@ -8,20 +8,19 @@ import { ErrorState } from '@/components/app/states'
 import { Note } from '@/components/app/text'
 import { DataGrid } from '@/grid/DataGrid'
 import type { RowAction } from '@/grid/types'
-import { useClientNames } from '@/lib/server/clients'
+import { useBrokerAccountNames, useClientNames } from '@/lib/server/clients'
 import type { ClientName, LimitFields } from '@/lib/server/types'
 import { toast } from '@/lib/toast'
 import { PageToolbar } from '@/workspace/PageToolbar'
-import { useBrokerAccountNames, useLimitChange, useLimits } from './data'
+import { useLimitChange, useLimits } from './data'
 import { LimitDialog } from './LimitDialog'
-import type { TabProps } from './RiskControlPage'
 import { lineKey, limitsInWords, whomInWords } from './rules'
 import { limitsSchema } from './schema'
 
 const NO_LINES: LimitFields[] = []
 const NO_NAMES: ClientName[] = []
 
-export function LimitsTab({ canChange }: TabProps) {
+export function LimitsTab({ canChange }: { canChange: boolean }) {
   const q = useLimits()
   const clients = useClientNames().data?.clients ?? NO_NAMES
   const accounts = useBrokerAccountNames().data?.accounts ?? NO_NAMES
@@ -62,7 +61,7 @@ export function LimitsTab({ canChange }: TabProps) {
           schema={schema}
           data={lines}
           rowKey={lineKey}
-          loading={q.isPending}
+          loading={!q.data}
           defaultDensity="normal"
           footer={false}
           onRowClick={canChange ? edit : undefined}

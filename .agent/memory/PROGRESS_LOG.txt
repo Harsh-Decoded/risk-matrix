@@ -1,5 +1,15 @@
 PROGRESS LOG (newest first)
 
+DATE: 2026-12-29   AGENT/PERSON: agent (web app)   TASKS: P-6.7
+DONE: The pages Clients, Contracts and Market calendar, and the requests behind them. Tried in a browser with the keyboard and
+  127 000 made-up contracts: a search takes 60 to 440 milliseconds.
+IN PROGRESS: P-6.7 stays open for the page Day load, which needs the runs and requests of P-7.2.
+NEXT STEP: P-6.8, ban period, index position limits and the desk's own rules.
+BLOCKERS / WAITING ON: P-7.2 for the page Day load.
+DECISIONS MADE: 0064.
+NOTES: Forms in a dialog use FormDialog, pages with parts use TabbedPage, both shared now. Whoever changes the client list calls
+  raise_data_version first: it also makes two people wait for each other.
+
 DATE: 2026-12-29   AGENT/PERSON: agent (limits)   TASKS: P-5.6
 DONE: The owner chose to have no e-mail for now, so P-5.6 is dropped and the module notices stays without code.
 IN PROGRESS: nothing half done.

@@ -106,13 +106,28 @@ impl From<access::Problem> for Problem {
     }
 }
 
-impl From<limits::Fault> for Problem {
-    fn from(fault: limits::Fault) -> Self {
-        let mut reason = fault.reason;
-        // a sentence of its own, because the page shows it below the field
-        reason[..1].make_ascii_uppercase();
-        Self::unusable_field(fault.field, reason + ".")
+impl From<reference::Fault> for Problem {
+    fn from(fault: reference::Fault) -> Self {
+        Self::unusable_field(fault.field, sentence(&fault.reason))
     }
+}
+
+impl From<reference::StoreError> for Problem {
+    fn from(problem: reference::StoreError) -> Self {
+        match problem {
+            reference::StoreError::Clients(problems) => {
+                Self::unusable(problems.iter().map(|p| sentence(p)).collect::<Vec<_>>().join(" "))
+            }
+            reference::StoreError::Database(problem) => problem.into(),
+            problem @ reference::StoreError::LaterDayLoaded(_) => Self::unusable(sentence(&problem.to_string())),
+        }
+    }
+}
+
+/// Reasons begin small, because the commands put them behind a name. On a page each one stands alone.
+pub fn sentence(reason: &str) -> String {
+    let mut letters = reason.chars();
+    letters.next().map(|first| format!("{}{}.", first.to_uppercase(), letters.as_str())).unwrap_or_default()
 }
 
 impl From<SignInProblem> for Problem {

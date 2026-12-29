@@ -6,21 +6,27 @@ import type {
   AuditChoices,
   AuditEntries,
   BrokerAccountNames,
+  Calendar,
   Changed,
   ClientFundsList,
+  ClientList,
   ClientNames,
   ClientsOfUser,
+  ContractDay,
+  Contracts,
   DayAlerts,
   DayTrades,
   Health,
   Layouts,
   Limits,
+  ListResult,
   LiveMessages,
   OrderSystems,
   Preferences,
   ProblemBody,
   RoleLines,
   SignedInUser,
+  UnknownTraders,
   Users,
 } from './types'
 
@@ -42,6 +48,7 @@ export const signedInUser = {
     "positions.read.all",
     "limits.write",
     "alerts.acknowledge",
+    "clients.manage",
     "health.read",
     "audit.read",
     "users.manage",
@@ -78,6 +85,7 @@ export const roleLines = [
       "See positions, limits and alerts of all clients",
       "Set limits, ad hoc funds and bans",
       "Acknowledge alerts",
+      "Change the client list and the broker accounts",
       "See the state of the system",
       "Read the audit log",
       "Manage users and their roles",
@@ -94,6 +102,7 @@ export const roleLines = [
       "See positions, limits and alerts of all clients",
       "Set limits, ad hoc funds and bans",
       "Acknowledge alerts",
+      "Change the client list and the broker accounts",
       "See the state of the system",
       "Read the audit log",
       "Share saved layouts with everybody"
@@ -107,6 +116,7 @@ export const roleLines = [
     "rights": [
       "See the positions and alerts of the own clients",
       "See positions, limits and alerts of all clients",
+      "Change the client list and the broker accounts",
       "See the state of the system"
     ],
     "sees_all_clients": true
@@ -160,6 +170,85 @@ export const brokerAccountNames = {
     }
   ]
 } satisfies BrokerAccountNames
+
+export const clientList = {
+  "clients": [
+    {
+      "code": "C001",
+      "name": "A client",
+      "status": "open",
+      "pan": "…234F",
+      "broker_account": null,
+      "trade_ids": "T1 MCX:T2"
+    },
+    {
+      "code": "C001",
+      "name": "A client",
+      "status": "open",
+      "pan": null,
+      "broker_account": "B01",
+      "trade_ids": "T1 MCX:T2"
+    }
+  ],
+  "accounts": [
+    {
+      "code": "B01",
+      "name": "An account",
+      "pan": "…234F",
+      "cross_margin": true
+    }
+  ]
+} satisfies ClientList
+
+export const listResult = {
+  "new": [
+    "C001"
+  ],
+  "changed": [
+    "C002"
+  ],
+  "unchanged": 3,
+  "not_listed": 4,
+  "refused": [
+    {
+      "reason": "The PAN is not valid.",
+      "lines": 2,
+      "first_line": 3
+    }
+  ],
+  "problems": [
+    "Text."
+  ]
+} satisfies ListResult
+
+export const unknownTraders = {
+  "unknown": [
+    {
+      "id": "T9",
+      "segments": [
+        "NSEFO"
+      ],
+      "trades": 2,
+      "last_trade_at": "1970-01-01T00:00:00Z",
+      "sources": [
+        "One"
+      ],
+      "positions": 1
+    },
+    {
+      "id": "T9",
+      "segments": [
+        "NSEFO"
+      ],
+      "trades": 2,
+      "last_trade_at": null,
+      "sources": [
+        "One"
+      ],
+      "positions": 1
+    }
+  ]
+} satisfies UnknownTraders
 
 export const limits = {
   "lines": [
@@ -304,6 +393,90 @@ export const orderSystems = {
     }
   ]
 } satisfies OrderSystems
+
+export const contractDay = {
+  "days": [
+    "2026-12-29"
+  ],
+  "day": "2026-12-29",
+  "segments": [
+    {
+      "segment": "NSEFO",
+      "contracts": 2
+    }
+  ]
+} satisfies ContractDay
+
+export const contracts = {
+  "found": 2,
+  "contracts": [
+    {
+      "id": 1,
+      "segment": "NSECM",
+      "contract": "ONE EQ",
+      "kind": "Share",
+      "symbol": "ONE",
+      "series": "EQ",
+      "underlying": "ONE",
+      "isin": "INE000A01010",
+      "name": "A company",
+      "token": 7,
+      "expiry": null,
+      "strike": null,
+      "side": null,
+      "lot_size": 1,
+      "multiplier": "1",
+      "tick_size": "0.05",
+      "close": "100.5",
+      "settlement": null,
+      "open_interest": null
+    },
+    {
+      "id": 2,
+      "segment": "NSEFO",
+      "contract": "ONE 29 Dec 2026 100 call",
+      "kind": "Option",
+      "symbol": "ONE",
+      "series": null,
+      "underlying": "ONE",
+      "isin": null,
+      "name": null,
+      "token": 7,
+      "expiry": "2026-12-29",
+      "strike": "100",
+      "side": "Call",
+      "lot_size": 1,
+      "multiplier": "1",
+      "tick_size": null,
+      "close": null,
+      "settlement": "2.5",
+      "open_interest": 1000
+    }
+  ]
+} satisfies Contracts
+
+export const calendar = {
+  "holidays": [
+    {
+      "date": "2026-12-29",
+      "segment": "MCX",
+      "occasion": "A holiday",
+      "closure": "full"
+    },
+    {
+      "date": "2026-12-29",
+      "segment": "MCX",
+      "occasion": "A holiday",
+      "closure": "morning"
+    },
+    {
+      "date": "2026-12-29",
+      "segment": "MCX",
+      "occasion": "A holiday",
+      "closure": "evening"
+    }
+  ]
+} satisfies Calendar
 
 export const auditEntries = {
   "entries": [

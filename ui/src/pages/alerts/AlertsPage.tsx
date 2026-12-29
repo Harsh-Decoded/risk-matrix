@@ -99,7 +99,7 @@ export function AlertsPage() {
           data={rows}
           rowKey={rowKey}
           viewKey={`${day} ${view} ${picked}`}
-          loading={q.isPending}
+          loading={!q.data}
           defaultDensity="normal"
           builtIn={alertsLook}
           footer={false}

@@ -1,9 +1,11 @@
 //! A rule as the desk enters it.
 
+use reference::{Fault, fault};
+
 use super::condition::Condition;
 use super::figure::{Figure, Part};
 use crate::domain::alert::Severity;
-use crate::domain::limit_line::{Fault, Fields, fault};
+use crate::domain::limit_line::Fields;
 
 /// Of a name and of a message. An alert has to be read in one look.
 const LONGEST: usize = 200;
