@@ -169,7 +169,8 @@ fn as_seen<'a>(view: &PositionView<'a>, market: Option<&Market>) -> unusual::See
         held: HeldPosition { contract, segment: view.segment, net: holding.net() },
         bought: holding.bought,
         sold: holding.sold,
-        average: view.average(),
+        // only a sold option is measured by them, and there can be many positions
+        average: is_sold_option.then(|| view.average()).flatten(),
         underlying: is_sold_option.then(price).flatten(),
         rupees: view.rupees_per_unit,
     }
@@ -256,6 +257,8 @@ mod tests {
     use super::*;
     use crate::domain::alert::Area;
     use crate::domain::limit::{Limit, Limited, Scope};
+    use crate::domain::rule::Rule;
+    use crate::domain::rule::line::RuleLine;
     use crate::domain::tracker::Tracker;
 
     const DAY: Date = date(2026, 12, 29);
@@ -385,12 +388,29 @@ mod tests {
         assert_eq!((doubtful(0), doubtful(1)), (false, true));
     }
 
+    fn rule(figure: &'static str, condition: &'static str) -> Rule {
+        let field = |name: &str| match name {
+            "name" | "figure" => Some(figure),
+            "condition" => Some(condition),
+            _ => None,
+        };
+        Rule { id: 1, line: RuleLine::read(field).unwrap() }
+    }
+
     /// For the real figure: cargo test --release -p limits --lib within -- --nocapture
     #[test]
     fn a3_one_price_in_twenty_is_revalued_and_checked_for_50_000_positions_within_50_milliseconds() {
         let contracts = 5_000;
-        let (mut live, market, basis) = desk(500, contracts, 50_000);
+        let (mut live, market, mut basis) = desk(500, contracts, 50_000);
         live.revalue(&market);
+        let rules = [
+            ("mtm", "< -500000"),
+            ("loss_percent", "> 50"),
+            ("options_cost", "< -10000000"),
+            ("underlying_delta", "> 5000 or < -5000"),
+            ("position_mtm", "< -100000"),
+        ];
+        basis.rules = Rules::new(rules.map(|(figure, condition)| rule(figure, condition)).into(), &basis.snapshot);
         let now = ist::at(DAY, 10, 0);
         let (mut tracker, mut seen) = (Tracker::default(), Seen::default());
         let (mut longest, mut alerts) = (Duration::ZERO, 0);

@@ -1,9 +1,9 @@
 //! The figures of one client that the rules of the desk look at.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use positions::{Kind, Live, PositionView, TotalOf, Totals};
+use positions::{Figures, Kind, Live, Money, PositionView, Sensitivity, TotalOf, Totals};
 use rust_decimal::Decimal;
 
 use crate::application::margins::MarginsInUse;
@@ -12,7 +12,7 @@ use crate::domain::client::{Checked, ClientFigures, MarginInUse, OfUnderlying};
 use crate::domain::open_interest::MarketWide;
 use crate::domain::rule::InUse;
 use crate::domain::rule::check::{Value, check};
-use crate::domain::rule::figure::{Measure, Part};
+use crate::domain::rule::figure::{Figure, Measure, Part};
 
 /// What is known of a client who holds something or traded today.
 pub struct Known<'a> {
@@ -69,26 +69,32 @@ impl Known<'_> {
 
     /// What follows from the positions and their prices.
     fn of_positions(&self, in_use: &InUse) -> Vec<Value> {
-        let figure = in_use.rule.line.figure;
+        let Figure { part, measure } = in_use.rule.line.figure;
         let client = || Arc::clone(&self.figures.client);
-        let sum =
-            |about, of: TotalOf| self.value(figure.measure, about, &self.live.total(&of).cloned().unwrap_or_default());
-        match figure.part {
-            Part::Client => vec![sum(About::Everything, TotalOf::Client(client()))],
-            Part::Options => vec![sum(About::Everything, TotalOf::Kind(client(), Kind::Option))],
-            Part::Futures => vec![sum(About::Everything, TotalOf::Kind(client(), Kind::Future))],
-            Part::Shares => vec![sum(About::Everything, TotalOf::Kind(client(), Kind::Share))],
+        let total = |about, of: TotalOf| {
+            let sum = self.live.total(&of).map_or(Sum::NOTHING, |t| Sum::of_totals(measure, t));
+            self.value(measure, about, sum)
+        };
+        match part {
+            Part::Client => vec![total(About::Everything, TotalOf::Client(client()))],
+            Part::Options => vec![total(About::Everything, TotalOf::Kind(client(), Kind::Option))],
+            Part::Futures => vec![total(About::Everything, TotalOf::Kind(client(), Kind::Future))],
+            Part::Shares => vec![total(About::Everything, TotalOf::Kind(client(), Kind::Share))],
             Part::Segment => {
                 let segments = self.figures.segments.iter().map(|(segment, _)| *segment);
-                segments.map(|s| sum(About::Segment(s), TotalOf::Segment(client(), s))).collect()
+                segments.map(|s| total(About::Segment(s), TotalOf::Segment(client(), s))).collect()
             }
             Part::Underlying => {
-                let underlyings: BTreeSet<i64> = self.positions.iter().map(|p| p.contract.underlying_id).collect();
-                underlyings.into_iter().map(|u| sum(About::Underlying(u), TotalOf::Underlying(client(), u))).collect()
+                // adding up is faster than finding hundreds of totals by their names
+                let mut sums: BTreeMap<i64, Sum> = BTreeMap::new();
+                for p in self.positions_for(in_use) {
+                    sums.entry(p.contract.underlying_id).or_insert(Sum::NOTHING).add(Sum::of_one(measure, p.figures));
+                }
+                sums.into_iter().map(|(id, sum)| self.value(measure, About::Underlying(id), sum)).collect()
             }
             Part::Position => {
                 let of = |p: &PositionView<'_>| {
-                    self.value(figure.measure, About::Contract(p.contract.id), &Totals::from(p.figures))
+                    self.value(measure, About::Contract(p.contract.id), Sum::of_one(measure, p.figures))
                 };
                 self.positions_for(in_use).map(of).collect()
             }
@@ -99,29 +105,12 @@ impl Known<'_> {
         self.positions.iter().filter(|p| in_use.looks_at(p.contract.underlying_id))
     }
 
-    fn value(&self, measure: Measure, about: About, totals: &Totals) -> Value {
-        let money = &totals.money;
-        let amount = match measure {
-            Measure::Mtm => money.day_mtm,
-            Measure::TradesMtm => money.trades_mtm,
-            Measure::GrossExposure => money.exposure,
-            Measure::NetExposure => money.value,
-            Measure::Cost => money.cost,
-            Measure::Bought => money.bought,
-            Measure::Sold => money.sold,
-            Measure::Turnover => money.bought + money.sold,
-            Measure::MtmPercent => return self.share_of_funds(about, money.day_mtm, totals.in_doubt == 0),
-            Measure::LossPercent => {
-                let loss = (-money.day_mtm).max(Decimal::ZERO);
-                return self.share_of_funds(about, loss, totals.in_doubt == 0);
-            }
-            Measure::Delta => {
-                return Value { about, amount: Some(totals.sensitivity.delta), is_certain: totals.without_greeks == 0 };
-            }
-            // no sum over positions has them
-            _ => return unknown(about),
-        };
-        Value { about, amount: Some(amount), is_certain: totals.in_doubt == 0 }
+    fn value(&self, measure: Measure, about: About, sum: Sum) -> Value {
+        match measure {
+            Measure::MtmPercent => self.share_of_funds(about, sum.amount, sum.is_certain),
+            Measure::LossPercent => self.share_of_funds(about, (-sum.amount).max(Decimal::ZERO), sum.is_certain),
+            _ => Value { about, amount: Some(sum.amount), is_certain: sum.is_certain },
+        }
     }
 
     fn share_of_funds(&self, about: About, amount: Decimal, is_certain: bool) -> Value {
@@ -191,6 +180,58 @@ impl Known<'_> {
     }
 }
 
+/// Something that adds up over positions.
+#[derive(Clone, Copy)]
+struct Sum {
+    amount: Decimal,
+    is_certain: bool,
+}
+
+impl Sum {
+    const NOTHING: Self = Self { amount: Decimal::ZERO, is_certain: true };
+
+    fn of_totals(measure: Measure, totals: &Totals) -> Self {
+        let is_certain = if measure == Measure::Delta { totals.without_greeks == 0 } else { totals.in_doubt == 0 };
+        Self::new(measure, &totals.money, &totals.sensitivity, is_certain)
+    }
+
+    fn of_one(measure: Measure, figures: &Figures) -> Self {
+        let is_certain = if measure == Measure::Delta { figures.sensitivity.is_some() } else { !figures.in_doubt };
+        Self::new(measure, &figures.money.unwrap_or_default(), &figures.sensitivity.unwrap_or_default(), is_certain)
+    }
+
+    fn new(measure: Measure, money: &Money, sensitivity: &Sensitivity, is_certain: bool) -> Self {
+        let amount = match measure {
+            // the shares of the funds follow from the MTM
+            Measure::Mtm | Measure::MtmPercent | Measure::LossPercent => money.day_mtm,
+            Measure::TradesMtm => money.trades_mtm,
+            Measure::GrossExposure => money.exposure,
+            Measure::NetExposure => money.value,
+            Measure::Cost => money.cost,
+            Measure::Bought => money.bought,
+            Measure::Sold => money.sold,
+            Measure::Turnover => money.bought + money.sold,
+            Measure::Delta => sensitivity.delta,
+            Measure::Margin
+            | Measure::MarginPercent
+            | Measure::MarginAvailable
+            | Measure::PeakMargin
+            | Measure::PeakShortfall
+            | Measure::Quantity
+            | Measure::OpenInterest
+            | Measure::OpenInterestPercent
+            | Measure::DeltaOpenInterest
+            | Measure::DeltaOpenInterestPercent => return Self { amount: Decimal::ZERO, is_certain: false },
+        };
+        Self { amount, is_certain }
+    }
+
+    fn add(&mut self, other: Self) {
+        self.amount += other.amount;
+        self.is_certain &= other.is_certain;
+    }
+}
+
 const fn unknown(about: About) -> Value {
     Value { about, amount: None, is_certain: false }
 }
@@ -221,7 +262,6 @@ mod tests {
     use super::*;
     use crate::application::round::{Basis, Seen, figures, held_or_traded};
     use crate::domain::open_interest::DeltaOpenInterest;
-    use crate::domain::rule::figure::Figure;
     use crate::domain::rule::line::RuleLine;
     use crate::domain::rule::{Rule, Rules};
 
