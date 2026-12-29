@@ -132,10 +132,12 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 
 ### Fixed
 - A fetched file that the load refuses is asked for again until a good one comes, and the status page names it. It was kept
-  for the whole day.
-- Contracts of BSE and MCX that come out later in the morning are fetched too. From half past eight on, those of the day
-  before were good enough without a word.
-- One site that does not answer, or one file of MCX that cannot be used, no longer keeps the other files away.
+  for the whole day. The same goes for the lists of holidays and company actions.
+- Contracts of BSE and MCX that come out later in the day are fetched too, until the segment closes. From half past eight
+  on, those of the day before were good enough without a word. When nobody can tell whether the file is of the day, such as on
+  the first day of use, the status page says so.
+- One site that does not answer, one file of MCX that cannot be used, or one SPAN file of MCX at which the connection breaks
+  no longer keeps the other files away.
 - A refused login at NSE or MCX is not tried again after a new start, and MCX's server is not asked again with a login that
   it calls wrong.
 - A file in `infra/settings/certificates` that is no certificate no longer stops intake. The status page names it.

@@ -71,12 +71,13 @@ docker compose restart intake
 | `… not there yet` | Nothing. The exchange has not published them. |
 | `late: …` | Look on the exchange's website. If the file is there, place it by hand. |
 | `… is the same as on an earlier day` | BSE or MCX has not replaced its contracts yet. If the website has newer ones, place them by hand. |
+| `nobody can tell whether … is of this day …` | The first day of use, or one after a day without contracts of BSE or MCX. An old file looks like a new one then. Get the contracts from the website and place them by hand. |
 | `in use until a newer one comes: …` | Nothing. BSE's contracts have the date of the day before, and may be the right ones. |
 | `refused by the load, and asked for again: …` | The page Day load says what is wrong with the file. If it stays, get it from the website, or use `Take refused files` when it is right after all. |
 | `the newest MCX SPAN is …` | Compare the time in its name with the clock. Nobody knows when the next one is due, so an old one is no warning. |
 | `the site has not answered yet` | Nothing at first. The other sites go on. |
 | `… refused the sign-in …: tried again at …` | Nothing at first. If it stays, check the login on the website. |
-| `… not tried again until the login is changed` | The password is wrong or has ended. Try it on the website, write the right one into the file, and start intake again. Starting alone tries nothing, because more tries would lock the login. If the login was right after all, save the file again before the start. |
+| `… not tried again until the login is changed` | The password is wrong or has ended. Try it on the website, write the right one into the file, and start intake again. Starting alone tries nothing, because more tries would lock the login. If the login was right after all, save the file again without a change before the start: it gets one new try. |
 | `nobody we know has signed its certificate` | See below. |
 | `certificate …: …, so it is not used` | The file in `infra/settings/certificates` is no certificate. Often it is a page that was saved instead. |
 | `nothing is fetched, so every file is placed by hand: …` | The program cannot read the certificates that the system knows. Everything else goes on. |
