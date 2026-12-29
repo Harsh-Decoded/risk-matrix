@@ -54,7 +54,7 @@ export function HistoryTab({ which, onWhich, onHeld }: Props) {
           empty={q.data?.last === null ? 'No day is closed yet' : shortOnly && lines.length > 0 ? 'No day is known to be short of funds' : 'Nobody had a position on these days'}
         />
       </div>
-      {since !== null && <Note>The sums of the month and of the financial year have the closed days from {fmtDate(since)} on. Nothing from before is in them.</Note>}
+      {since !== null && <Note>The first day that was closed is {fmtDate(since)}. The sums of the month and of the financial year have nothing from before it.</Note>}
     </>
   )
 }

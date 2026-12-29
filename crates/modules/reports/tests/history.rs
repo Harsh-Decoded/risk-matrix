@@ -30,9 +30,12 @@ const DAYS: &str = "
         ('2026-12-28', 1, 'random', now(), now()), ('2026-12-28', 2, 'close', now(), now()),
         ('2026-12-29', 1, 'random', now(), now()), ('2026-12-29', 2, 'close', now(), NULL);
     INSERT INTO margin.sample_margin
-        (trading_day, number, client, segment, span, exposure, additional, tender, cash, delivery, is_complete) VALUES
-        ('2026-12-28', 1, 'C1', 'NSEFO', 80, 10, 0, 0, 0, 0, true), ('2026-12-28', 1, 'C1', 'MCX', -5, 0, 3, 0, 12, 99, true),
-        ('2026-12-28', 2, 'C1', 'NSEFO', 60, 10, 0, 0, 0, 0, true), ('2026-12-29', 1, 'C1', 'NSEFO', 150, 0, 0, 0, 0, 0, true);
+        (trading_day, number, client, segment, span, exposure, additional, tender, cash, delivery, is_complete, was_open)
+        VALUES
+        ('2026-12-28', 1, 'C1', 'NSEFO', 80, 10, 0, 0, 0, 0, true, true),
+        ('2026-12-28', 1, 'C1', 'MCX', -5, 0, 3, 0, 12, 99, true, true),
+        ('2026-12-28', 2, 'C1', 'NSEFO', 60, 10, 0, 0, 0, 0, true, true),
+        ('2026-12-29', 1, 'C1', 'NSEFO', 150, 0, 0, 0, 0, 0, true, true);
     INSERT INTO margin.peak (trading_day, client, segment, margin, reached_at, is_complete) VALUES
         ('2026-12-28', 'C1', 'ALL', 130, now(), false), ('2026-12-28', 'C1', 'NSEFO', 125, now(), true);
 ";
@@ -59,6 +62,7 @@ async fn r34_a_client_has_one_line_a_day_over_all_segments(pool: PgPool) {
     assert_eq!((results.day, results.month, results.year), (dec!(5), dec!(74.5), dec!(74.5)));
     assert!(!results.day_is_complete && !results.month_is_complete);
     assert_eq!((tuesday.funds, tuesday.peak), (Some(dec!(120)), None), "the ledger of the day before is the newest");
+    assert_eq!((monday.funds_are_old, tuesday.funds_are_old), (false, true));
     assert_eq!(tuesday.short, Short::By(dec!(30)));
     assert_eq!(tuesday.short_days, ShortDays { in_a_row: 2, in_month: 2, unknown_in_month: days_before_monday() });
     assert_eq!((other.funds, other.short), (None, Short::Unknown), "nobody knows what the close would have shown");
@@ -66,6 +70,30 @@ async fn r34_a_client_has_one_line_a_day_over_all_segments(pool: PgPool) {
     let one = history(&mut db, (TUESDAY, TUESDAY), Some(&["C1".to_string()])).await.unwrap();
     assert_eq!(one.lines, std::slice::from_ref(tuesday), "what came before the first day is in the sums");
     assert_eq!(history(&mut db, (MONDAY, TUESDAY), Some(&[])).await.unwrap().lines, []);
+}
+
+/// The segments of the shares close at 15:30, those of futures and options after them, and MCX at night. The funds stand
+/// for all of them at once.
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r36_the_margins_of_all_segments_count_together_also_when_some_are_closed_already(pool: PgPool) {
+    let sql = "
+        INSERT INTO reference.client (code, name, status, pan) VALUES ('C1', 'One', 'open', 'AAAAA0001A');
+        INSERT INTO reference.client_funds (trading_day, client_id, ledger, ad_hoc)
+            SELECT '2026-12-28', id, 100, 0 FROM reference.client;
+        INSERT INTO margin.sample (trading_day, number, kind, planned_for, taken_at) VALUES
+            ('2026-12-28', 1, 'close', now(), now()), ('2026-12-28', 2, 'close', now(), now());
+        INSERT INTO margin.sample_margin
+            (trading_day, number, client, segment, span, exposure, additional, tender, cash, delivery, is_complete,
+             was_open) VALUES
+            ('2026-12-28', 1, 'C1', 'NSECM', 0, 0, 0, 0, 50, 0, true, true),
+            ('2026-12-28', 1, 'C1', 'NSEFO', 80, 0, 0, 0, 0, 0, true, false),
+            ('2026-12-28', 2, 'C1', 'NSECM', 0, 0, 0, 0, 50, 0, true, false),
+            ('2026-12-28', 2, 'C1', 'NSEFO', 80, 0, 0, 0, 0, 0, true, true);
+    ";
+    sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+    let all = history(&mut pool.acquire().await.unwrap(), (MONDAY, MONDAY), None).await.unwrap();
+    assert_eq!(all.lines[0].short, Short::By(dec!(30)));
 }
 
 /// The trading days of December of which nothing was kept.

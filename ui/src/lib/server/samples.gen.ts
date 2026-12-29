@@ -1178,7 +1178,9 @@ export const clientHistory = {
         "is_complete": false
       },
       "funds": "1000",
+      "funds_are_old": true,
       "not_covered": "350",
+      "nobody_looked": false,
       "short_in_a_row": 2,
       "short_in_month": 3,
       "unknown_in_month": 1
@@ -1189,7 +1191,33 @@ export const clientHistory = {
       "results": null,
       "peak": null,
       "funds": null,
+      "funds_are_old": true,
       "not_covered": null,
+      "nobody_looked": false,
+      "short_in_a_row": 2,
+      "short_in_month": 3,
+      "unknown_in_month": 1
+    },
+    {
+      "day": "2026-12-29",
+      "client": "C001",
+      "results": {
+        "mtm": "120",
+        "trades_mtm": "-5.5",
+        "month_mtm": "900",
+        "year_mtm": "1200",
+        "is_complete": true,
+        "month_is_complete": false,
+        "year_is_complete": false
+      },
+      "peak": {
+        "margin": "1500",
+        "is_complete": false
+      },
+      "funds": "1000",
+      "funds_are_old": true,
+      "not_covered": null,
+      "nobody_looked": true,
       "short_in_a_row": 2,
       "short_in_month": 3,
       "unknown_in_month": 1

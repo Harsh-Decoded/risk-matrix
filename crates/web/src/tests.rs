@@ -1123,9 +1123,9 @@ const KEPT_MARGINS: &str = "
         ('2026-12-28', 2, 'random', '2026-12-28 07:00Z', NULL),
         ('2026-12-28', 3, 'close', '2026-12-28 10:00Z', '2026-12-28 10:00Z');
     INSERT INTO margin.sample_margin (trading_day, number, client, segment, span, exposure, additional, tender, cash,
-                                      delivery, is_complete) VALUES
-        ('2026-12-28', 1, 'C1', 'NSEFO', 600, 200, 0, 0, 0, 0, true),
-        ('2026-12-28', 1, 'C1', 'NSECM', 0, 0, 0, 0, 100, 0, false);
+                                      delivery, is_complete, was_open) VALUES
+        ('2026-12-28', 1, 'C1', 'NSEFO', 600, 200, 0, 0, 0, 0, true, true),
+        ('2026-12-28', 1, 'C1', 'NSECM', 0, 0, 0, 0, 100, 0, false, true);
     INSERT INTO reference.client_funds (trading_day, client_id, ledger, ad_hoc)
         SELECT '2026-12-28', id, 500, 200.25 FROM reference.client";
 
@@ -1215,9 +1215,9 @@ async fn r2_l5_the_history_of_clients_shows_the_own_ones_and_leaves_empty_what_n
          INSERT INTO margin.sample (trading_day, number, kind, planned_for, taken_at) VALUES
              ('2026-12-28', 1, 'close', now(), now());
          INSERT INTO margin.sample_margin
-             (trading_day, number, client, segment, span, exposure, additional, tender, cash, delivery, is_complete) VALUES
-             ('2026-12-28', 1, 'C1', 'NSEFO', 120, 0, 0, 0, 0, 0, true),
-             ('2026-12-28', 1, 'C2', 'NSEFO', 120, 0, 0, 0, 0, 0, true);
+             (trading_day, number, client, segment, span, exposure, additional, tender, cash, delivery, is_complete, was_open)
+             VALUES ('2026-12-28', 1, 'C1', 'NSEFO', 120, 0, 0, 0, 0, 0, true, true),
+             ('2026-12-28', 1, 'C2', 'NSEFO', 120, 0, 0, 0, 0, 0, true, true);
          INSERT INTO margin.peak (trading_day, client, segment, margin, reached_at, is_complete) VALUES
              ('2026-12-28', 'C1', 'ALL', 130, now(), false)",
     )
@@ -1227,15 +1227,21 @@ async fn r2_l5_the_history_of_clients_shows_the_own_ones_and_leaves_empty_what_n
 
     let month = desk.get("/api/results/clients").await.json();
     assert_eq!((&month["first"], &month["last"]), (&json!("2026-12-01"), &json!("2026-12-28")));
-    assert_eq!((&month["since"], month["days"].as_array().unwrap().len()), (&json!("2026-11-02"), 20));
+    assert_eq!(
+        (&month["since"], month["days"].as_array().unwrap().len()),
+        (&Value::Null, 20),
+        "a year reaches back less"
+    );
+    let of_the_first_year = desk.get("/api/results/clients?first=2025-06-02&last=2025-06-30").await.json();
+    assert_eq!(of_the_first_year["since"], "2025-06-02");
     let mut line = month["lines"][0].clone();
     line.as_object_mut().unwrap().remove("unknown_in_month");
     let known = json!({
         "day": "2026-12-28", "client": "C1",
         "results": { "mtm": "69.5", "trades_mtm": "10", "month_mtm": "69.5", "year_mtm": "99.5",
                      "is_complete": true, "month_is_complete": false, "year_is_complete": false },
-        "peak": { "margin": "130", "is_complete": false }, "funds": "100", "not_covered": "20",
-        "short_in_a_row": 1, "short_in_month": 1
+        "peak": { "margin": "130", "is_complete": false }, "funds": "100", "funds_are_old": false,
+        "not_covered": "20", "nobody_looked": false, "short_in_a_row": 1, "short_in_month": 1
     });
     assert_eq!(line, known);
     let other = &month["lines"][1];

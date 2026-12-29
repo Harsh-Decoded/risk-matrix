@@ -166,7 +166,7 @@ export type ClientResult = {
 }
 /** `first` and `last` are nothing while no day is closed. The results are by day, client and segment. */
 export type DayHistory = { first: string | null; last: string | null; days: DayResult[]; results: ClientResult[] }
-/** `since` is the first closed day of the financial year: the sums have nothing from before it. The lines are by day and client. */
+/** `since` is the first day that was ever closed, when the sums would reach further back: they have nothing from before it. The lines are by day and client. */
 export type ClientHistory = { first: string | null; last: string | null; since: string | null; days: DayResult[]; lines: HistoryLine[] }
 /** A day of a client over all segments, in rupees. */
 export type HistoryLine = {
@@ -178,8 +178,12 @@ export type HistoryLine = {
   peak: { margin: string; is_complete: boolean } | null
   /** nothing when nobody has entered them */
   funds: string | null
-  /** what the funds did not cover at a moment at which the clearing corporations look; nothing when it is not known */
+  /** they are those of an earlier day, because the day has no list of its own */
+  funds_are_old: boolean
+  /** what the funds did not cover at a moment at which the clearing corporations look; nothing when it is not known, and when nobody looked */
   not_covered: string | null
+  /** no segment in which the client held something traded, so the day is in none of the counts */
+  nobody_looked: boolean
   /** trading days short of funds, up to this one */
   short_in_a_row: number
   short_in_month: number

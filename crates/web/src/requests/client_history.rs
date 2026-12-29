@@ -22,7 +22,7 @@ pub struct ClientHistory {
     /// The days that were looked at. Empty while no day is closed.
     pub first: Option<Date>,
     pub last: Option<Date>,
-    /// The first closed day of the financial year. The sums have nothing from before it.
+    /// The first day that was ever closed, when the sums would reach further back. They have nothing from before it.
     pub since: Option<Date>,
     /// The trading days among them, in order.
     pub days: Vec<DayResult>,
@@ -41,8 +41,13 @@ pub struct HistoryLine {
     pub peak: Option<HighestMargin>,
     /// Empty when nobody has entered them.
     pub funds: Option<String>,
-    /// What the funds did not cover at a moment at which the clearing corporations look. Empty when it is not known.
+    /// Whether they are those of an earlier day, because the day has no list of its own.
+    pub funds_are_old: bool,
+    /// What the funds did not cover at a moment at which the clearing corporations look. Empty when it is not known, and
+    /// when nobody looked.
     pub not_covered: Option<String>,
+    /// No segment in which the client held something traded, so the day is in none of the counts.
+    pub nobody_looked: bool,
     /// Trading days in a row that were short of funds, up to this one.
     pub short_in_a_row: u32,
     pub short_in_month: u32,
@@ -83,8 +88,10 @@ impl From<reports::HistoryLine> for HistoryLine {
             not_covered: match of.short {
                 Short::No => Some(text(Decimal::ZERO)),
                 Short::By(amount) => Some(text(amount)),
-                Short::Unknown => None,
+                Short::Unknown | Short::NotLookedAt => None,
             },
+            nobody_looked: of.short == Short::NotLookedAt,
+            funds_are_old: of.funds_are_old,
             short_in_a_row: of.short_days.in_a_row,
             short_in_month: of.short_days.in_month,
             unknown_in_month: of.short_days.unknown_in_month,
@@ -129,7 +136,7 @@ pub async fn history(State(web): Web, asker: Asker, Asked(which): Asked<WhichRes
     Ok(Json(ClientHistory {
         first: Some(first),
         last: Some(last),
-        since: history.since,
+        since: history.since.filter(|since| *since > reports::year_of(first)),
         days: days_of(&calendar, kept, &closed),
         lines: history.lines.into_iter().map(HistoryLine::from).collect(),
     }))

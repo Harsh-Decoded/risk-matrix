@@ -676,16 +676,18 @@ fn client_history_samples(out: &mut Samples) {
         results: Some(results),
         peak: Some(margin::Highest { margin: dec!(1500), is_complete: false }),
         funds: Some(dec!(1000)),
+        funds_are_old: true,
         short: Short::By(dec!(350)),
         short_days: ShortDays { in_a_row: 2, in_month: 3, unknown_in_month: 1 },
     };
     let unknown = HistoryLine { results: None, peak: None, funds: None, short: Short::Unknown, ..known.clone() };
+    let holiday = HistoryLine { short: Short::NotLookedAt, ..known.clone() };
     let history = client_history::ClientHistory {
         first: Some(DAY),
         last: Some(DAY),
         since: Some(DAY),
         days: vec![results::DayResult { day: DAY, mtm: Some("120".into()), missing: Vec::new(), is_complete: true }],
-        lines: vec![known.into(), unknown.into()],
+        lines: vec![known.into(), unknown.into(), holiday.into()],
     };
     out.add("ClientHistory", history);
 }

@@ -5,7 +5,10 @@ use std::sync::Arc;
 use jiff::civil::{Date, date};
 use jiff::{Timestamp, ToSpan};
 use kernel::{Segment, ist};
-use margin::{Parts, Peak, PeakOf, Sample, SampleKind, SampleMargin, SampledMargin, day_record, read_kept_margins};
+use margin::{
+    AtMoments, Highest, Parts, Peak, PeakOf, Sample, SampleKind, SampleMargin, SampledMargin, day_margins, day_record,
+    read_kept_margins,
+};
 use rust_decimal::{Decimal, dec};
 use sqlx::PgPool;
 
@@ -64,6 +67,7 @@ async fn r13_the_moments_of_a_day_are_drawn_once_and_each_is_taken_once(pool: Pg
         of: PeakOf::Segment(Segment::NseCash),
         parts: Parts { cash, span: dec!(-5.5), ..Parts::default() },
         is_complete: true,
+        was_open: true,
         file: None,
     };
     let taken = Sample { taken_at: Some(at(31)), ..planned[0] };
@@ -102,17 +106,19 @@ async fn r13_the_peak_and_the_moments_of_a_day_are_read_for_one_segment_or_all_t
     day_record::save_peaks(&mut db, DAY, &peaks).await.unwrap();
     let moment = Sample { number: 1, kind: SampleKind::Random, at: at(30), taken_at: None };
     day_record::samples(&mut db, DAY, |_| vec![moment]).await.unwrap();
-    let margin = |client: &str, segment, span, cash, is_complete| SampleMargin {
+    let margin = |client: &str, segment, (span, cash), is_complete, was_open| SampleMargin {
         client: client.into(),
         of: PeakOf::Segment(segment),
         parts: Parts { span, cash, delivery: dec!(50), ..Parts::default() },
         is_complete,
+        was_open,
         file: None,
     };
     let margins = [
-        margin("C1", Segment::NseFo, dec!(-300), dec!(0), true),
-        margin("C1", Segment::NseCash, dec!(0), dec!(40), false),
-        margin("C2", Segment::NseFo, dec!(200), dec!(0), true),
+        margin("C1", Segment::NseFo, (dec!(-300), dec!(0)), true, true),
+        margin("C1", Segment::NseCash, (dec!(0), dec!(40)), false, false),
+        margin("C2", Segment::NseFo, (dec!(200), dec!(0)), true, true),
+        margin("C3", Segment::NseCash, (dec!(0), dec!(70)), true, false),
     ];
     day_record::save_sample(&mut db, DAY, 1, at(31), &margins).await.unwrap();
 
@@ -122,7 +128,17 @@ async fn r13_the_peak_and_the_moments_of_a_day_are_read_for_one_segment_or_all_t
     assert_eq!(all.clients["C1"].peak.as_ref().map(|p| p.margin), Some(dec!(900)));
     assert_eq!(all.clients["C1"].samples, sampled(dec!(40), false), "a credit in one segment lowers no other");
     assert_eq!((&all.clients["C2"].peak, &all.clients["C2"].samples), (&None, &sampled(dec!(200), true)));
+    assert!(!all.clients.contains_key("C3"), "nobody looks at a client whose segments are closed");
     let one = read_kept_margins(&mut db, DAY, fo).await.unwrap();
     assert_eq!(one.clients["C1"].peak.as_ref().map(|p| p.margin), Some(dec!(700)));
     assert_eq!(one.clients["C1"].samples, sampled(dec!(0), true));
+    let cash = read_kept_margins(&mut db, DAY, PeakOf::Segment(Segment::NseCash)).await.unwrap();
+    assert!(cash.clients.is_empty(), "it was not open then");
+
+    let of_day = day_margins(&mut db, (DAY, DAY), None).await.unwrap();
+    let highest = |margin, is_complete| AtMoments::Needed(Highest { margin, is_complete });
+    let found: Vec<_> = of_day.iter().map(|m| (m.client.as_str(), m.at_moments)).collect();
+    assert_eq!(found.len(), 3);
+    assert!(found.contains(&("C1", highest(dec!(40), false))) && found.contains(&("C2", highest(dec!(200), true))));
+    assert!(found.contains(&("C3", AtMoments::NotLookedAt)));
 }
