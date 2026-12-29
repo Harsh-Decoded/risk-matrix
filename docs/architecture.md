@@ -278,6 +278,8 @@ flowchart LR
 - **Web holds the figures once** and sends the same text to everybody who may see all clients. The page of a trader gets the
   own clients only: the others never reach that browser.
 - **A page asks for positions only while it shows them.** Alerts and the state of the connection come always.
+- **Trades come from the database, not from core.** The page asks every two seconds and names the last change that it knows,
+  so the answer has only what is new. A new day or another list of clients begins the list again.
 - **Silence is a fault.** After 15 seconds without a word a page connects again. It keeps the last figures and says that they
   stand still, and why.
 - **Names have one home.** The names of segments and limits are written from the Rust code to `ui/src/lib/server/words.gen.ts`,

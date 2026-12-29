@@ -42,7 +42,7 @@ function Entry({ entry }: { entry: AuditEntry }) {
           {fmtTime(entry.at)}, entry {entry.id}
         </SheetDescription>
       </SheetHeader>
-      <ScrollArea className="min-h-0 flex-1 px-4 pb-4">
+      <ScrollArea className="min-h-0 flex-1 px-6 pb-6">
         <div className="flex flex-col gap-4">
           <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
             {facts.map(([name, value]) => (

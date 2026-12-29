@@ -1,7 +1,8 @@
 // What the page Users and roles asks and changes. After a change the list is asked again, and the clients of the user
 // with it, so the table and the open sheet show what the server now has.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/server/api'
+import { useChange } from '@/lib/server/change'
 import type { Added, Changed, ClientsOfUser, RoleLines, UserChange, UserLine, Users } from '@/lib/server/types'
 
 const USERS = ['users'] as const
@@ -27,16 +28,4 @@ export const addUser = (user: NewUser) => api<Added>('/api/users', { method: 'PO
 export const changeUser = (user: UserLine, change: UserChange) =>
   api<Changed>(`/api/users/${user.id}`, { method: 'PUT', json: { version: user.version, change } })
 
-/** A change of users. `onDone` runs once the new list is here. After a refusal the list comes again too: it may be old. */
-export function useUsersChange<V, R>(run: (wanted: V) => Promise<R>, onDone: (result: R, wanted: V) => void) {
-  const client = useQueryClient()
-  const refresh = () => client.invalidateQueries({ queryKey: USERS })
-  return useMutation({
-    mutationFn: run,
-    onSuccess: async (result, wanted) => {
-      await refresh()
-      onDone(result, wanted)
-    },
-    onError: refresh,
-  })
-}
+export const useUsersChange = <V, R>(run: (wanted: V) => Promise<R>, onDone: (result: R, wanted: V) => void) => useChange(USERS, run, onDone)

@@ -66,6 +66,33 @@ pub async fn set_ad_hoc_funds(
     Ok(true)
 }
 
+/// The amounts that were set by hand for a day, by client.
+pub async fn read_ad_hoc_funds(db: &mut PgConnection, day: Date) -> Result<Vec<(String, Decimal)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT c.code, a.amount FROM reference.ad_hoc_funds a JOIN reference.client c ON c.id = a.client_id
+         WHERE a.trading_day = $1::date",
+    )
+    .bind(day.to_string())
+    .fetch_all(db)
+    .await
+}
+
+/// The same as `set_ad_hoc_funds`, if the amount is still what somebody saw. False when it is not, or when there is no
+/// such client.
+pub async fn change_ad_hoc_funds(
+    db: &mut PgConnection,
+    day: Date,
+    client: &str,
+    was: Option<Decimal>,
+    now: Option<Decimal>,
+) -> Result<bool, sqlx::Error> {
+    // until this one is through, another change waits here
+    raise_version(db).await?;
+    let amounts = read_ad_hoc_funds(db, day).await?;
+    let found = amounts.into_iter().find(|(code, _)| code == client).map(|(_, amount)| amount);
+    Ok(found == was && set_ad_hoc_funds(db, day, client, now).await?)
+}
+
 async fn raise_version(db: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE reference.funds_version SET version = version + 1, updated_at = now()").execute(db).await?;
     Ok(())

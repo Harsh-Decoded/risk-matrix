@@ -1,13 +1,27 @@
 // The list of pages: the sidebar, the phone's bottom bar, the search and the router all read it. A page is in the list
 // when it can be opened, and shows only for a role that has one of its rights.
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
-import { ActivityIcon, BriefcaseIcon, FileClockIcon, LayersIcon, ListIcon, Settings2Icon, UserCogIcon, type LucideIcon } from 'lucide-react'
+import {
+  ActivityIcon,
+  ArrowLeftRightIcon,
+  BriefcaseIcon,
+  FileClockIcon,
+  GaugeIcon,
+  LayersIcon,
+  ListIcon,
+  Settings2Icon,
+  ShieldAlertIcon,
+  SlidersHorizontalIcon,
+  UserCogIcon,
+  type LucideIcon,
+} from 'lucide-react'
 import { may } from '@/lib/server/api'
 import type { Right, SignedInUser } from '@/lib/server/types'
 
 /** The groups of pages, in this order. */
 const GROUPS = [
   { id: 'positions', label: 'Positions', icon: LayersIcon },
+  { id: 'risk', label: 'Risk', icon: GaugeIcon },
   { id: 'admin', label: 'Admin', icon: Settings2Icon },
 ] as const
 type GroupId = (typeof GROUPS)[number]['id']
@@ -42,6 +56,33 @@ export const PAGES: readonly Page[] = [
     rights: ['positions.read.own'],
     keywords: 'net quantity contracts scrip greeks delta mtm',
     component: lazy(() => import('@/pages/positions/PositionsPage').then((m) => ({ default: m.AllPositionsPage }))),
+  },
+  {
+    path: '/trades',
+    label: 'Trades',
+    group: 'positions',
+    icon: ArrowLeftRightIcon,
+    rights: ['positions.read.own'],
+    keywords: 'order systems oms files bought sold left out opening',
+    component: lazy(() => import('@/pages/trades/TradesPage').then((m) => ({ default: m.TradesPage }))),
+  },
+  {
+    path: '/alerts',
+    label: 'Alerts',
+    group: 'risk',
+    icon: ShieldAlertIcon,
+    rights: ['positions.read.own'],
+    keywords: 'violations breach warning acknowledge ban review',
+    component: lazy(() => import('@/pages/alerts/AlertsPage').then((m) => ({ default: m.AlertsPage }))),
+  },
+  {
+    path: '/risk-control',
+    label: 'Risk control',
+    group: 'risk',
+    icon: SlidersHorizontalIcon,
+    rights: ['positions.read.all'],
+    keywords: 'limits funds ad hoc loss exposure margin used',
+    component: lazy(() => import('@/pages/risk/RiskControlPage').then((m) => ({ default: m.RiskControlPage }))),
   },
   {
     path: '/health',
@@ -82,4 +123,4 @@ export const pagesByGroup = (pages: readonly Page[]): PageGroup[] =>
   GROUPS.map((g) => ({ ...g, pages: pages.filter((p) => p.group === g.id) })).filter((g) => g.pages.length > 0)
 
 /** The pages with a key of their own: Ctrl 1 to 9 and Alt 1 to 9, by their place here. */
-export const NUMBERED: readonly string[] = ['/portfolio', '/positions']
+export const NUMBERED: readonly string[] = ['/portfolio', '/positions', '/alerts', '/risk-control', '/trades']

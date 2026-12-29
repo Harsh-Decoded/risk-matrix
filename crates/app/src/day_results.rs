@@ -7,7 +7,7 @@ use jiff::civil::Date;
 use kernel::{Segment, State};
 use platform::db::{self, PgConnection};
 use positions::{Booked, ClientDay, Gains, client_days, closed_positions, closed_segments, newest_closed};
-use reference::{identities, in_words};
+use reference::{contract_names, in_words};
 use rust_decimal::Decimal;
 
 use crate::settings::Installation;
@@ -69,9 +69,9 @@ fn text(day: Date, closed: &[Segment], results: &[ClientDay], booked: Vec<Booked
 
 async fn held(db: &mut PgConnection, day: Date, client: &str) -> Result<String> {
     let all = closed_positions(db, day, Some(client)).await?;
-    let names = identities(db, &all.iter().map(|(_, p)| p.contract).collect::<Vec<_>>()).await?;
+    let names = contract_names(db, &all.iter().map(|(_, p)| p.contract).collect::<Vec<_>>()).await?;
     let rows = all.into_iter().map(|(segment, p)| {
-        let name = names.get(&p.contract).map_or_else(String::new, |(_, identity)| full_name(identity));
+        let name = names.get(&p.contract).map_or_else(String::new, |c| full_name(&c.identity));
         let [of_day, trades, month] = amounts(p.gains);
         let price = p.price.map_or_else(|| "not known".into(), |price| price.normalize().to_string());
         let carried = p.quantity - p.bought + p.sold;

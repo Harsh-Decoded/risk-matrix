@@ -1,5 +1,6 @@
 // The columns of a position: its contract, quantities, prices, money and Greeks.
 import type { GridColumn } from '@/grid/core/gridColumn'
+import { priceDecimals } from '@/lib/format'
 import type { Instrument, PositionRow } from '@/lib/live/rows'
 import { segmentName } from '@/lib/words'
 
@@ -8,8 +9,6 @@ type Column = GridColumn<PositionRow>
 const KINDS: Record<Instrument['kind'], string> = { option: 'Option', future: 'Future', share: 'Share' }
 
 const of = <V,>(read: (i: Instrument) => V) => (r: PositionRow) => (r.instrument ? read(r.instrument) : null)
-/** Currency contracts have prices with four decimals. */
-const priceDecimals = (r: PositionRow) => (r.instrument?.segment === 'NSECD' ? 4 : undefined)
 
 const text = (id: string, header: string, width: number, value: Column['value']): Column => ({ id, header, width, value })
 const quantity = (id: string, header: string, width: number, value: Column['value']): Column => ({ id, header, kind: 'int', width, value })
@@ -17,7 +16,7 @@ const price = (id: string, header: string, width: number, value: Column['value']
   id,
   header,
   kind: 'number',
-  rowDecimals: priceDecimals,
+  rowDecimals: (r) => priceDecimals(r.instrument?.segment),
   width,
   summary: 'none',
   value,

@@ -3273,9 +3273,11 @@ dependencies = [
  "kernel",
  "limits",
  "platform",
+ "positions",
  "rcgen",
  "reference",
  "rpc",
+ "rust_decimal",
  "rust_xlsxwriter",
  "rustls-pki-types",
  "serde",
@@ -3286,6 +3288,7 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+ "trades",
 ]
 
 [[package]]

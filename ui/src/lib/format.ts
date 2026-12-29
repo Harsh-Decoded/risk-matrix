@@ -39,11 +39,20 @@ export function fmtClock(iso: string | number | Date | null | undefined): string
   return `${p2(x.h)}:${p2(x.mi)}:${p2(x.s)} IST`
 }
 
-/** Today's date in IST as YYYY-MM-DD (date pickers, relative filters). */
-export function istToday(now: Date = new Date()): string {
-  const x = istParts(now)
+/** The day of a moment in India, YYYY-MM-DD. */
+export function istDate(at: string | Date): string {
+  const x = istParts(toDate(at))
   return `${x.y}-${p2(x.mo + 1)}-${p2(x.d)}`
 }
+
+/** The time of day of a moment in India, HH:MM:SS. */
+export function istTime(at: string | Date): string {
+  const x = istParts(toDate(at))
+  return `${p2(x.h)}:${p2(x.mi)}:${p2(x.s)}`
+}
+
+/** Today in India, for date boxes and filters. */
+export const istToday = (now: Date = new Date()) => istDate(now)
 
 const nf = new Intl.NumberFormat('en-IN')
 
@@ -52,6 +61,11 @@ export function fmtInt(n: number | null | undefined): string {
   return n === null || n === undefined ? '—' : nf.format(n)
 }
 
+const short = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 })
+
+/** With at most one decimal place: 92.54 → 92.5, 5 → 5. */
+export const fmtShort = (n: number) => short.format(n)
+
 /** A calendar date (YYYY-MM-DD, no time zone): `19-Oct-2026`. */
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return '—'
@@ -59,3 +73,6 @@ export function fmtDate(iso: string | null | undefined): string {
   if (!m) return iso
   return `${m[3]}-${MONTHS[Number(m[2]) - 1] ?? m[2]}-${m[1]}`
 }
+
+/** The decimals of a price, when they are not the usual two. Currency contracts have four. */
+export const priceDecimals = (segment: string | null | undefined) => (segment === 'NSECD' ? 4 : undefined)

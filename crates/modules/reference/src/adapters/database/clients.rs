@@ -58,7 +58,8 @@ pub(super) async fn read_accounts(db: &mut PgConnection) -> Result<Vec<BrokerAcc
     rows.into_iter().map(account).collect()
 }
 
-pub(super) async fn read_clients(db: &mut PgConnection) -> Result<Vec<Client>, sqlx::Error> {
+/// Every client with the IDs it trades under, by code.
+pub async fn read_clients(db: &mut PgConnection) -> Result<Vec<Client>, sqlx::Error> {
     #[derive(sqlx::FromRow)]
     struct Row {
         code: String,

@@ -1,15 +1,22 @@
 // Made by the tests of crates/web: UPDATE_CONTRACT=1 cargo test -p web contract. Do not change it by hand.
 // One sample of every answer of the server. The type check compares them with the types that the screens use.
 import type {
+  Acknowledged,
   Added,
   AuditChoices,
   AuditEntries,
+  BrokerAccountNames,
   Changed,
+  ClientFundsList,
   ClientNames,
   ClientsOfUser,
+  DayAlerts,
+  DayTrades,
   Health,
   Layouts,
+  Limits,
   LiveMessages,
+  OrderSystems,
   Preferences,
   ProblemBody,
   RoleLines,
@@ -33,6 +40,8 @@ export const signedInUser = {
   "rights": [
     "positions.read.own",
     "positions.read.all",
+    "limits.write",
+    "alerts.acknowledge",
     "health.read",
     "audit.read",
     "users.manage",
@@ -65,8 +74,10 @@ export const roleLines = [
     "name": "Administrator",
     "description": "Everything, including users",
     "rights": [
-      "See the positions of the own clients",
-      "See the positions of all clients",
+      "See the positions and alerts of the own clients",
+      "See positions, limits and alerts of all clients",
+      "Set limits, ad hoc funds and bans",
+      "Acknowledge alerts",
       "See the state of the system",
       "Read the audit log",
       "Manage users and their roles",
@@ -79,8 +90,10 @@ export const roleLines = [
     "name": "Risk manager",
     "description": "All clients, limits, alerts, and the audit log",
     "rights": [
-      "See the positions of the own clients",
-      "See the positions of all clients",
+      "See the positions and alerts of the own clients",
+      "See positions, limits and alerts of all clients",
+      "Set limits, ad hoc funds and bans",
+      "Acknowledge alerts",
       "See the state of the system",
       "Read the audit log",
       "Share saved layouts with everybody"
@@ -92,8 +105,8 @@ export const roleLines = [
     "name": "Operations",
     "description": "All clients, files of the day, order systems, client list",
     "rights": [
-      "See the positions of the own clients",
-      "See the positions of all clients",
+      "See the positions and alerts of the own clients",
+      "See positions, limits and alerts of all clients",
       "See the state of the system"
     ],
     "sees_all_clients": true
@@ -103,7 +116,7 @@ export const roleLines = [
     "name": "Trader",
     "description": "Only the clients given to this user, nothing to change",
     "rights": [
-      "See the positions of the own clients"
+      "See the positions and alerts of the own clients"
     ],
     "sees_all_clients": false
   }
@@ -138,6 +151,159 @@ export const clientNames = {
     }
   ]
 } satisfies ClientNames
+
+export const brokerAccountNames = {
+  "accounts": [
+    {
+      "code": "B01",
+      "name": "An account"
+    }
+  ]
+} satisfies BrokerAccountNames
+
+export const limits = {
+  "lines": [
+    {
+      "client": "C001",
+      "loss_percent": "5",
+      "segment": "NSEFO",
+      "warn_percent": "80"
+    }
+  ]
+} satisfies Limits
+
+export const clientFundsList = {
+  "day": "2026-12-29",
+  "list_of": "2026-12-29",
+  "clients": [
+    {
+      "code": "C001",
+      "name": "A client",
+      "ledger": "100000",
+      "ad_hoc": "5000.5",
+      "by_hand": "5000.5"
+    }
+  ]
+} satisfies ClientFundsList
+
+export const dayAlerts = {
+  "day": "2026-12-29",
+  "alerts": [
+    {
+      "number": 9,
+      "who": "C001",
+      "is_account": false,
+      "name": "A client",
+      "kind": "Loss of the day",
+      "severity": "breach",
+      "segment": "NSE F&O",
+      "underlying": "INDEX",
+      "contract": "INDEX 29 Dec 2026 future",
+      "message": "Text",
+      "raised_at": "1970-01-01T00:00:00Z",
+      "breached_at": "1970-01-01T00:00:00Z",
+      "ended_at": "1970-01-01T00:00:00Z",
+      "acknowledged_at": "1970-01-01T00:00:00Z",
+      "acknowledged_by": "first.user",
+      "comment": "Called",
+      "is_unseen": false
+    }
+  ]
+} satisfies DayAlerts
+
+export const acknowledged = {
+  "acknowledged": 2,
+  "already": 1
+} satisfies Acknowledged
+
+export const dayTrades = {
+  "day": "2026-12-29",
+  "list": "a1",
+  "is_start": true,
+  "last": 9,
+  "has_more": false,
+  "contracts": [
+    {
+      "id": 1,
+      "segment": "NSEFO",
+      "underlying": "INDEX",
+      "contract": "INDEX 29 Dec 2026 future",
+      "kind": "Future",
+      "expiry": "2026-12-29",
+      "rupees_per_point": "1"
+    }
+  ],
+  "trades": [
+    {
+      "id": 5,
+      "at": "1970-01-01T00:00:00Z",
+      "source": "One",
+      "client": null,
+      "trade_id": "T1",
+      "contract": 1,
+      "side": "Buy",
+      "quantity": 65,
+      "price": "100.5",
+      "number": "71"
+    }
+  ],
+  "gone": [
+    4
+  ]
+} satisfies DayTrades
+
+export const orderSystems = {
+  "day": "2026-12-29",
+  "sources": [
+    {
+      "name": "One",
+      "segment": "NSEFO",
+      "problem": "Text",
+      "file": "one.txt",
+      "lines": 5,
+      "read_at": "1970-01-01T00:00:00Z",
+      "trades": 1,
+      "repeats": 1,
+      "without_time": 1,
+      "last_trade_at": "1970-01-01T00:00:00Z",
+      "waiting": 1,
+      "left_out": 1
+    }
+  ],
+  "left_out": [
+    {
+      "source": "One",
+      "file": "one.txt",
+      "line": 4,
+      "reason": "Text",
+      "is_waiting": true,
+      "text": "Text"
+    }
+  ],
+  "different": [
+    {
+      "contract": "INDEX 29 Dec 2026 future",
+      "number": "71",
+      "source": "One",
+      "trade_id": "T1",
+      "quantity": 65,
+      "price": "100.5",
+      "other_source": "Two",
+      "other_line": 7,
+      "other_trade_id": "T2",
+      "other_quantity": 60,
+      "other_price": "100.5"
+    }
+  ],
+  "opening": [
+    {
+      "line": 3,
+      "client": "C001",
+      "contract": "OLD",
+      "reason": "Text"
+    }
+  ]
+} satisfies OrderSystems
 
 export const auditEntries = {
   "entries": [

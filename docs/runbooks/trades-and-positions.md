@@ -30,6 +30,10 @@ listed one.
 
 ## Looking at it
 
+The page Trades has every trade of the day. Its part Order systems is for those who see all clients: how far each file is
+read, the lines without a trade and why, trades that two systems report in different ways, and the lines of the opening file
+without a position. On the server the same can be asked for with:
+
 ```sh
 docker compose exec core app positions C1          # a client, a broker account, or an ID that somebody trades under
 docker compose exec core app left-out              # every line that did not become a trade or a position

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use jiff::civil::Date;
 use kernel::Segment;
 use market_data::{Greeks, Market, Slot};
-use reference::{Contract, Snapshot};
+use reference::{Contract, Owners, Snapshot};
 use rust_decimal::Decimal;
 use trades::{Gaps, Side, Standing, TradeChange, WaitingLine};
 
@@ -15,7 +15,6 @@ use crate::domain::book::{Book, ClientBook, Holding};
 use crate::domain::corrections::{Felt, corrected};
 use crate::domain::figures::{Basis, Figures, Kind, Mark, Sensitivity, Totals};
 use crate::domain::opening::{Booked, Opening};
-use crate::domain::owners::Owners;
 use crate::domain::price::{ValuationPrice, previous_price, valuation_price};
 use crate::domain::rupees::rupees_per_unit;
 
@@ -106,7 +105,6 @@ pub struct Live {
     day: Date,
     /// Where each contract stands in the snapshot.
     places: HashMap<i64, (Segment, usize)>,
-    by_code: HashMap<String, usize>,
     owners: Owners,
     clients: Vec<ClientState>,
     contracts: Vec<ContractState>,
@@ -141,9 +139,7 @@ impl Live {
             day.contracts().iter().enumerate().map(move |(place, c)| (c.id, (*segment, place)))
         });
         let places = places.collect();
-        let codes = || snapshot.clients.iter().enumerate();
-        let by_code = codes().map(|(at, c)| (c.code.clone(), at)).collect();
-        let owners = Owners::new(codes().flat_map(|(at, c)| c.trade_ids.iter().map(move |id| (id, at))));
+        let owners = Owners::new(&snapshot.clients);
         let clients = snapshot
             .clients
             .iter()
@@ -152,7 +148,6 @@ impl Live {
         let mut out = Self {
             day: opening.day,
             places,
-            by_code,
             owners,
             clients,
             contracts: Vec::new(),
@@ -229,13 +224,13 @@ impl Live {
 
     /// Whose code this is, or whose trades come under it.
     pub fn client(&self, code: &str) -> Option<&Arc<ClientBook>> {
-        let at = self.by_code.get(code).copied().or_else(|| self.owners.of(code, None))?;
+        let at = self.owners.of_line(code, None)?;
         self.book.client(&self.clients[at].code)
     }
 
     /// The client whose trades in this contract come under a trade ID.
     pub fn client_under(&self, trade_id: &str, contract: i64) -> Option<&Arc<str>> {
-        let at = self.owners.of(trade_id, self.segment_of(contract)).or_else(|| self.by_code.get(trade_id).copied())?;
+        let at = self.owners.of_trade(trade_id, self.segment_of(contract))?;
         Some(&self.clients[at].code)
     }
 
@@ -247,15 +242,15 @@ impl Live {
 
     /// The positions of a client, sorted by contract.
     pub fn positions_of(&self, client: &str) -> Vec<PositionView<'_>> {
-        let Some(at) = self.by_code.get(client) else { return Vec::new() };
-        let mut out: Vec<_> = self.clients[*at].positions.iter().map(|p| self.view(*p)).collect();
+        let Some(at) = self.owners.with_code(client) else { return Vec::new() };
+        let mut out: Vec<_> = self.clients[at].positions.iter().map(|p| self.view(*p)).collect();
         out.sort_by_key(|v| v.contract.id);
         out
     }
 
     /// What a client gained this month in contracts that have expired. It is in the client's totals.
     pub fn booked_of(&self, client: &str) -> &[Booked] {
-        self.by_code.get(client).map_or(&[], |at| &self.clients[*at].booked)
+        self.owners.with_code(client).map_or(&[], |at| &self.clients[at].booked)
     }
 
     /// The contracts with an option position, so that somebody calculates their Greeks.
@@ -466,7 +461,9 @@ impl Live {
             }
         }
         for client in corrected(gone, new) {
-            self.clients[self.by_code[&*client]].restated += 1;
+            if let Some(at) = self.owners.with_code(&client) {
+                self.clients[at].restated += 1;
+            }
         }
         changed
     }
@@ -549,23 +546,17 @@ impl Live {
         self.places.get(&contract).map(|(segment, _)| *segment)
     }
 
-    /// The broker's file can name a client by its code, or by an ID that it trades under.
     fn client_by_code(&mut self, code: &str, segment: Option<Segment>) -> usize {
-        let own = segment.and_then(|segment| self.owners.only_in(code, segment));
-        let found = own.or_else(|| self.by_code.get(code).copied()).or_else(|| self.owners.of(code, segment));
-        found.unwrap_or_else(|| self.pending(code))
+        self.owners.of_line(code, segment).unwrap_or_else(|| self.pending(code))
     }
 
     fn client_by_trade_id(&mut self, id: &str, segment: Option<Segment>) -> usize {
-        let found = self.owners.of(id, segment).or_else(|| self.by_code.get(id).copied());
-        found.unwrap_or_else(|| self.pending(id))
+        self.owners.of_trade(id, segment).unwrap_or_else(|| self.pending(id))
     }
 
     /// Whose a line can be when its segment is not known. Each of them can have a position that is not the true one.
     fn everybody_under(&mut self, code: &str) -> Vec<usize> {
-        let mut found: Vec<usize> = self.owners.all(code).chain(self.by_code.get(code).copied()).collect();
-        found.sort_unstable();
-        found.dedup();
+        let mut found = self.owners.everybody_under(code);
         if found.is_empty() {
             found.push(self.pending(code));
         }
@@ -575,7 +566,7 @@ impl Live {
     fn pending(&mut self, code: &str) -> usize {
         self.clients.push(ClientState::new(code, true, None));
         let at = self.clients.len() - 1;
-        self.by_code.insert(code.to_string(), at);
+        self.owners.add(code, at);
         at
     }
 
@@ -670,7 +661,7 @@ impl Live {
         }
         for at in 0..self.clients.len() {
             let code = &self.clients[at].code;
-            let Some(old) = before.by_code.get(&**code).copied() else { continue };
+            let Some(old) = before.owners.with_code(code) else { continue };
             let is_corrected = before.day != self.day || found.contains(code) || before.opened(old) != self.opened(at);
             self.clients[at].restated = before.clients[old].restated + u64::from(is_corrected);
         }

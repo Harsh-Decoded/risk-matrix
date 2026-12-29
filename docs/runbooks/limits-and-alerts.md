@@ -36,7 +36,11 @@ docker compose exec web app alerts 2026-12-29
 - The list always takes the place of the whole earlier one. One line that cannot be read refuses the list, and the limits
   from before stay in use.
 
-After a change run `load-day` for the day again. It takes a moment and changes nothing else.
+After a change of the list run `load-day` for the day again. It takes a moment and changes nothing else.
+
+Limits can also be set on the page Risk control. They count within a second and stay from day to day. **Whoever uses the page
+leaves `limits.csv` as it is:** a list that has not changed is not loaded again, and a changed one takes the place of
+everything that was set on the page.
 
 ## Funds
 
@@ -44,6 +48,9 @@ After a change run `load-day` for the day again. It takes a moment and changes n
 
 - `ledger`: what the client has with the broker. **Above zero is the client's money, below zero what the client owes.**
 - `ad_hoc`: what the broker adds on top.
+
+The page Risk control shows the funds of every client and can set another ad hoc amount for the day. That amount counts until
+somebody takes it back there, also when the list is loaded again, and not on the next day.
 
 Until a day has its own list, the last one is used and `app status core` names its date. A code that is not in the client
 list is left out and named.
@@ -182,6 +189,11 @@ The last two stay for the rest of the day, because what happened cannot be undon
 - There is one alert while something holds. When it gets worse, the same alert becomes a breach, and it is written again.
 - It ends when its reason has been gone for 30 seconds. If the reason comes back, there is a new alert.
 - After a restart of core the open alerts go on. Those of the day before are ended when the new day starts.
+
+- The page Alerts lists them, first those that nobody has acknowledged, also when they have ended by themselves. A warning
+  that somebody has acknowledged is there again when it becomes a breach. An acknowledgement cannot be taken back.
+- A trader sees the alerts of the own clients. An alert about a broker account, whose clients count as one, is for the desk
+  only.
 
 ## What the status page says
 

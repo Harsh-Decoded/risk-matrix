@@ -1,14 +1,19 @@
 //! The requests of the screens, one file for each subject. Every form of a question or an answer stands beside the
 //! request that uses it, and `contract` hands the answers to the screens' own checks.
 
+mod alerts;
 mod audit;
 mod clients;
 #[cfg(test)]
 mod contract;
 mod export;
+mod funds;
 mod health;
+mod limits;
+mod order_systems;
 mod saved;
 mod session;
+mod trades;
 mod users;
 
 use std::sync::Arc;
@@ -16,7 +21,10 @@ use std::sync::Arc;
 use access::Right;
 use axum::Json;
 use axum::extract::{FromRequest, FromRequestParts, State};
+use jiff::civil::Date;
+use kernel::ist;
 use serde::Serialize;
+use sqlx::PgConnection;
 
 use crate::Shared;
 use crate::problem::Problem;
@@ -47,8 +55,15 @@ struct Done {}
 
 const DONE: Json<Done> = Json(Done {});
 
+/// The trading day that everything is about now.
+async fn newest_day(db: &mut PgConnection) -> Result<Option<Date>, sqlx::Error> {
+    reference::newest_day(db, ist::now().date()).await
+}
+
 pub fn all(shared: Arc<Shared>) -> Requests {
     const USERS: crate::router::Needs = One(&[Right::ManageUsers]);
+    const SEE_LIMITS: crate::router::Needs = One(&[Right::SeeAllClients]);
+    const SET_LIMITS: crate::router::Needs = One(&[Right::SetLimits]);
     Requests::new(shared)
         .post("/api/session", Nothing, session::sign_in)
         .get("/api/session", SignedIn, session::who)
@@ -59,6 +74,15 @@ pub fn all(shared: Arc<Shared>) -> Requests {
         .get("/api/users/{id}/clients", USERS, users::clients)
         .get("/api/roles", USERS, users::roles)
         .get("/api/client-names", One(&[Right::ManageUsers, Right::SeeOwnPositions]), clients::names)
+        .get("/api/broker-account-names", SEE_LIMITS, clients::broker_accounts)
+        .get("/api/alerts", One(&[Right::SeeOwnPositions]), alerts::list)
+        .post("/api/alerts/acknowledge", One(&[Right::AcknowledgeAlerts]), alerts::acknowledge)
+        .get("/api/limits", SEE_LIMITS, limits::list)
+        .put("/api/limits", SET_LIMITS, limits::change)
+        .get("/api/funds", SEE_LIMITS, funds::list)
+        .put("/api/funds", SET_LIMITS, funds::change)
+        .get("/api/trades", One(&[Right::SeeOwnPositions]), trades::list)
+        .get("/api/order-systems", One(&[Right::SeeAllClients]), order_systems::state)
         .get("/api/audit", One(&[Right::SeeAudit]), audit::entries)
         .get("/api/audit/choices", One(&[Right::SeeAudit]), audit::choices)
         .get("/api/preferences", SignedIn, saved::preferences)

@@ -3,6 +3,7 @@
 // - ToolbarToggle: an on or off filter (Only open). On = the soft primary tint of a selected row, with a tick.
 // - ToolbarChoice + ToolbarChoiceItem: pick one of a few (the Segment row). One joined box on the page ground, the
 //   picked item tinted. It does not wrap its arrows: Right on the last item goes on to the next toolbar item.
+// - FilterTiles + FilterTile: a row of bigger filters, each a few lines (a name, a figure, a line of words).
 // - RefreshButton: asks the server for the page's rows again, for pages without live updates.
 // - ToolbarToolButton: a grid toolbar's tool with its word (Group by, Columns, Look …), on a ground mixed from the text
 //   colour onto the card, so it shows on the card in light and dark alike; no border.
@@ -34,6 +35,15 @@ export function ToolbarChoice(props: Omit<ComponentProps<typeof ToggleGroup>, 'v
 /** One item of a ToolbarChoice: the page ground, tinted when picked. */
 export function ToolbarChoiceItem(props: Omit<ComponentProps<typeof ToggleGroupItem>, 'className'>) {
   return <ToggleGroupItem className={`bg-background ${TINT}`} {...props} />
+}
+
+/** At most one tile is on, and none means everything. Arrows move between tiles, Space and Enter pick. */
+export function FilterTiles(props: Omit<ComponentProps<typeof ToggleGroup>, 'variant' | 'size' | 'spacing' | 'className'>) {
+  return <ToggleGroup variant="outline" spacing={2} className="flex-wrap justify-start" {...props} />
+}
+
+export function FilterTile(props: Omit<ComponentProps<typeof ToggleGroupItem>, 'className'>) {
+  return <ToggleGroupItem className={`h-auto flex-col items-start gap-0.5 bg-card px-3 py-1.5 text-left ${TINT}`} {...props} />
 }
 
 /** Reads a page's rows again; it turns while they are on their way. */

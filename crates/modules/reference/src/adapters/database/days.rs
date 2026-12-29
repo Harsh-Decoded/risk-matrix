@@ -111,6 +111,18 @@ pub async fn has_contracts(db: &mut PgConnection, segment: Segment, date: Date) 
     .await
 }
 
+/// The latest day up to `today` that is loaded for any segment.
+pub async fn newest_day(db: &mut PgConnection, today: Date) -> Result<Option<Date>, sqlx::Error> {
+    let date: Option<String> = sqlx::query_scalar(
+        "SELECT max(date)::text FROM reference.trading_day
+         WHERE state IN ('ready', 'ready_with_gaps') AND date <= $1::date",
+    )
+    .bind(today.to_string())
+    .fetch_one(db)
+    .await?;
+    date.as_deref().map(to_date).transpose()
+}
+
 /// Grows with every finished load.
 pub async fn data_version(db: &mut PgConnection) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT version FROM reference.data_version").fetch_one(db).await

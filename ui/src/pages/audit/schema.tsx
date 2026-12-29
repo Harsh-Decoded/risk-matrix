@@ -3,8 +3,9 @@ import { StatusBadge } from '@/components/app/badges'
 import type { GridColumn } from '@/grid/core/gridColumn'
 import { LEVEL_KEY } from '@/grid/core/levelColumns'
 import { levelTable, type SheetBody } from '@/grid/core/sheet'
+import { istDate, istTime } from '@/lib/format'
 import type { AuditEntry } from '@/lib/server/types'
-import { changeSummary, istDate, istTime } from './rules'
+import { changeSummary } from './rules'
 
 export const auditSchema: GridColumn<AuditEntry>[] = [
   { id: 'day', header: 'Date', kind: 'date', width: 100, value: (r) => istDate(r.at) },

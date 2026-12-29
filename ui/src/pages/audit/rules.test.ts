@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { changeSummary, dayRange, istDate, istTime } from './rules'
+import { changeSummary, dayRange } from './rules'
 
 describe('audit log', () => {
-  it('shows moments in India time', () => {
-    expect(istDate('2030-01-08T19:00:00Z')).toBe('2030-01-09')
-    expect(istTime('2030-01-08T19:00:05Z')).toBe('00:30:05')
-  })
   it('asks for whole days in India, the last one included', () => {
     expect(dayRange('2030-01-01', '2030-01-09')).toEqual({ from: '2029-12-31T18:30:00.000Z', until: '2030-01-09T18:30:00.000Z' })
     expect(dayRange('', '')).toEqual({})

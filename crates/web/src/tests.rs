@@ -254,6 +254,207 @@ async fn x3_a_trader_finds_only_the_own_clients_by_name(db: PgPool) {
     assert_eq!(all["clients"].as_array().unwrap().len(), 2);
 }
 
+/// Two clients on a loaded day.
+async fn with_clients(db: PgPool) -> Office {
+    sqlx::raw_sql(
+        "INSERT INTO reference.client (code, name, status) VALUES ('C1', 'First', 'pending'), ('C2', 'Second', 'pending');
+         INSERT INTO reference.trading_day (segment, date, state) VALUES ('NSEFO', '2026-12-29', 'ready')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    Office::new(db).await
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn e2_a_limit_changes_only_as_long_as_it_is_what_the_person_saw(db: PgPool) {
+    let office = with_clients(db).await;
+    let desk = office.with_role(Role::RiskManager).await;
+    let change = async |was: Value, now: Value| {
+        desk.ask(Method::PUT, "/api/limits", Some(json!({ "was": was, "now": now }))).await
+    };
+    let first = json!({ "client": "C1", "loss_percent": "5", "warn_percent": "80" });
+    let second = json!({ "client": "C1", "loss_percent": "7.5", "position": "100", "warn_percent": "90" });
+    let none = Value::Null;
+
+    assert_eq!(change(none.clone(), json!({ "client": "c1", "loss_percent": "5.0" })).await.status, StatusCode::OK);
+    assert_eq!(desk.get("/api/limits").await.json(), json!({ "lines": [first] }));
+    let twice = change(none.clone(), second.clone()).await;
+    assert!(twice.json()["message"].as_str().unwrap().contains("line for C1 already"), "{}", twice.json());
+
+    assert_eq!(change(first.clone(), second.clone()).await.status, StatusCode::OK);
+    for now in [&first, &none] {
+        let late = change(first.clone(), now.clone()).await;
+        assert_eq!((late.status, late.code().as_str()), (StatusCode::CONFLICT, "changed_meanwhile"));
+    }
+    assert_eq!(desk.get("/api/limits").await.json(), json!({ "lines": [second] }));
+    assert_eq!(change(second, none.clone()).await.status, StatusCode::OK);
+    assert_eq!(desk.get("/api/limits").await.json(), json!({ "lines": [] }));
+
+    let wrong = change(none, json!({ "client": "C1", "loss_percent": "much" })).await.json();
+    assert_eq!((&wrong["field"], &wrong["message"]), (&json!("loss_percent"), &json!("It is not a number.")));
+    let audit = office.signed_in("boss").await.get("/api/audit?action=limits.").await.json();
+    let actions: Vec<_> =
+        audit["entries"].as_array().unwrap().iter().map(|e| e["action_name"].as_str().unwrap()).collect();
+    assert_eq!(actions, ["Limits removed", "Limits set", "Limits set"], "a1, a2: only what was changed");
+    assert_eq!(audit["entries"][1]["before"]["Loss of the day"], "5 % of the funds");
+    assert_eq!(audit["entries"][1]["after"]["Position in one contract"], "100");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn ad_hoc_funds_are_set_for_a_day_and_given_back_to_the_list(db: PgPool) {
+    let office = with_clients(db).await;
+    let desk = office.with_role(Role::RiskManager).await;
+    let change = async |was: Value, now: Value| {
+        let body = json!({ "client": "C1", "day": "2026-12-29", "was": was, "now": now });
+        desk.ask(Method::PUT, "/api/funds", Some(body)).await
+    };
+    let first = async || desk.get("/api/funds").await.json()["clients"][0].clone();
+    assert_eq!(first().await["ledger"], Value::Null, "nobody has entered funds");
+    assert_eq!(change(Value::Null, json!("5000.50")).await.status, StatusCode::OK);
+    let funds = first().await;
+    assert_eq!((&funds["ad_hoc"], &funds["by_hand"]), (&json!("5000.5"), &json!("5000.5")));
+    assert_eq!(change(Value::Null, json!("1")).await.code(), "changed_meanwhile");
+    assert_eq!(change(json!("5000.5"), Value::Null).await.status, StatusCode::OK);
+    assert_eq!(first().await["by_hand"], Value::Null);
+    for wrong in ["ten", "1.234", "1e20"] {
+        assert_eq!(change(Value::Null, json!(wrong)).await.json()["field"], "ad_hoc", "{wrong}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn x3_a_trader_reads_the_alerts_of_the_own_clients_and_the_desk_acknowledges_them(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    sqlx::raw_sql(
+        "INSERT INTO limits.alert (number, trading_day, reason, who, about, severity, message, raised_at, ended_at) VALUES
+           (1, '2026-12-29', 'loss', 'C1', '', 'breach', 'Loss is too high', '2026-12-29 05:00Z', NULL),
+           (2, '2026-12-29', 'net_exposure', 'C2', 'segment NSEFO', 'warning', 'Text', '2026-12-29 05:00Z', '2026-12-29 06:00Z'),
+           (3, '2026-12-28', 'loss', 'C2', '', 'breach', 'Text', '2026-12-28 05:00Z', '2026-12-28 06:00Z'),
+           (4, '2026-12-28', 'cross_trade', 'C2', '', 'warning', 'Sold to C1', '2026-12-28 05:00Z', '2026-12-28 06:00Z'),
+           (5, '2026-12-28', 'rule 77', 'C1', '', 'warning', 'Text', '2026-12-28 05:00Z', '2026-12-28 06:00Z')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let numbers = |reply: Value| -> Vec<i64> {
+        reply["alerts"].as_array().unwrap().iter().map(|a| a["number"].as_i64().unwrap()).collect()
+    };
+    let trader = office.with_role(Role::Trader).await;
+    office.give_clients("one.trader", &["C2"]).await;
+    let own = trader.get("/api/alerts").await.json();
+    assert_eq!((&own["day"], &own["alerts"][0]["segment"]), (&json!("2026-12-29"), &json!("NSE F&O")));
+    assert_eq!(numbers(own), [2]);
+    assert_eq!(numbers(trader.get("/api/alerts?day=2026-12-28").await.json()), [3], "r2: 4 names another client");
+
+    let desk = office.with_role(Role::RiskManager).await;
+    let before = desk.get("/api/alerts?day=2026-12-28").await.json();
+    let kinds: Vec<_> = (1..3).map(|at| before["alerts"][at]["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["Trade between two clients", "Rule of the desk"], "the rule has been removed");
+    let seen = json!({ "day": "2026-12-29", "numbers": [1, 2], "comment": " Called " });
+    assert_eq!(trader.ask(Method::POST, "/api/alerts/acknowledge", Some(seen.clone())).await.code(), "not_allowed");
+    let reply = desk.ask(Method::POST, "/api/alerts/acknowledge", Some(seen.clone())).await;
+    assert_eq!(reply.json(), json!({ "acknowledged": 2, "already": 0 }));
+    let again = desk.ask(Method::POST, "/api/alerts/acknowledge", Some(seen)).await;
+    assert_eq!(again.json(), json!({ "acknowledged": 0, "already": 2 }));
+    let alert = &desk.get("/api/alerts").await.json()["alerts"][0];
+    assert_eq!((&alert["comment"], &alert["is_unseen"]), (&json!("Called"), &json!(false)));
+    assert_eq!((&alert["kind"], &alert["name"]), (&json!("Loss of the day"), &json!("First")));
+    let missing = json!({ "day": "2026-12-28", "numbers": [1, 3] });
+    assert_eq!(desk.ask(Method::POST, "/api/alerts/acknowledge", Some(missing)).await.code(), "not_there");
+    let audit = office.signed_in("boss").await.get("/api/audit?action=alerts.").await.json();
+    assert_eq!(audit["entries"].as_array().unwrap().len(), 1);
+}
+
+/// Trades of both clients and of an ID that nobody has, in a future and in a pair that is quoted in dollars.
+const TRADES: &str = "
+    INSERT INTO reference.client_trade_id (client_id, trade_id, segment)
+        SELECT id, 'T' || code, NULL FROM reference.client;
+    INSERT INTO reference.underlying (id, kind, symbol) VALUES (1, 'index', 'INDEX'), (2, 'currency', 'EURUSD');
+    INSERT INTO reference.contract (id, segment, kind, underlying_id, symbol, expiry) VALUES
+        (1, 'NSEFO', 'future', 1, 'INDEX', '2026-12-29'), (2, 'NSECD', 'future', 2, 'EURUSD', '2026-12-29');
+    INSERT INTO reference.contract_version (contract_id, segment, first_day, token, lot_size, multiplier, units) VALUES
+        (1, 'NSEFO', '2026-12-24', 1, 65, 1, 1), (2, 'NSECD', '2026-12-24', 2, 1, 1000, 1000);
+    INSERT INTO trades.source (name, segment, trading_day, problem) VALUES
+        ('One', 'NSEFO', '2026-12-29', NULL), ('Two', 'NSECD', '2026-12-29', 'two.txt is not there');
+    INSERT INTO trades.source_file (id, source, trading_day, file_name, settings_hash, read_bytes, read_lines, start_hash, end_hash)
+        VALUES (1, 'One', '2026-12-29', 'one.txt', '', 9, 6, '', '');
+    INSERT INTO trades.trade (id, file_id, line, trading_day, contract_id, trade_number, trade_id, side, quantity, price,
+                              traded_at, standing, change_number) VALUES
+        (1, 1, 1, '2026-12-29', 1, '71', 'TC1', 'buy', 65, 100.50, '2026-12-29 04:00Z', 'counts', 1),
+        (2, 1, 2, '2026-12-29', 1, '72', 'C2', 'sell', 65, 101, NULL, 'counts', 2),
+        (3, 1, 3, '2026-12-29', 2, '73', 'XX', 'buy', 1, 1.05, '2026-12-29 04:00Z', 'counts', 3),
+        (4, 1, 4, '2026-12-29', 1, '71', 'TC1', 'buy', 60, 100.50, '2026-12-29 04:00Z', 'repeat', 4);
+    INSERT INTO trades.left_out (file_id, line, text, reason, waits_as_trade_id) VALUES
+        (1, 5, '5,ABCDE1234F,x', 'no price', NULL), (1, 6, '6,NEW', 'nobody knows the contract NEW', 'TC1');
+    INSERT INTO positions.opening (trading_day) VALUES ('2026-12-29');
+    INSERT INTO positions.opening_left_out (trading_day, line, client, contract, reason) VALUES
+        ('2026-12-29', 3, 'C1', 'OLD', 'not known');
+    UPDATE trades.last_change SET number = 4";
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn x3_the_trades_of_the_day_come_whole_and_then_as_changes_and_a_trader_gets_the_own(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    sqlx::raw_sql(TRADES).execute(&db).await.unwrap();
+    let desk = office.with_role(Role::Operations).await;
+    let ids = |of: &Value| -> Vec<i64> { of.as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()).collect() };
+    let whole = desk.get("/api/trades").await.json();
+    assert_eq!((ids(&whole["trades"]), &whole["is_start"], &whole["last"]), (vec![1, 2, 3], &json!(true), &json!(4)));
+    let first = json!({ "id": 1, "at": "2026-12-29T04:00:00Z", "source": "One", "client": "C1", "trade_id": "TC1",
+        "contract": 1, "side": "Buy", "quantity": 65, "price": "100.5", "number": "71" });
+    assert_eq!(whole["trades"][0], first);
+    assert_eq!((&whole["trades"][1]["client"], &whole["trades"][2]["client"]), (&json!("C2"), &Value::Null));
+    let worth: Vec<_> = (0..2).map(|at| whole["contracts"][at]["rupees_per_point"].clone()).collect();
+    assert_eq!(worth, [json!("1"), Value::Null], "l5: a price in dollars has no value in rupees");
+
+    let trader = office.with_role(Role::Trader).await;
+    office.give_clients("one.trader", &["C2"]).await;
+    let own = trader.get("/api/trades").await.json();
+    assert_eq!((ids(&own["trades"]), ids(&own["contracts"])), (vec![2], vec![1]));
+
+    let next = |of: &Value, after: i64| format!("/api/trades?list={}&after={after}", of["list"].as_str().unwrap());
+    let nothing = desk.get(&next(&whole, 4)).await.json();
+    assert_eq!((&nothing["is_start"], &nothing["trades"], &nothing["last"]), (&json!(false), &json!([]), &json!(4)));
+    let change = "UPDATE trades.trade SET standing = 'replaced', change_number = 5 WHERE id = 1;
+                  UPDATE trades.trade SET standing = 'counts', change_number = 6 WHERE id = 4;
+                  UPDATE trades.last_change SET number = 6";
+    sqlx::raw_sql(change).execute(&db).await.unwrap();
+    let news = desk.get(&next(&whole, 4)).await.json();
+    assert_eq!((ids(&news["trades"]), &news["gone"], &news["last"]), (vec![4], &json!([1]), &json!(6)));
+    let others = trader.get(&next(&own, 4)).await.json();
+    assert_eq!((&others["trades"], &others["gone"], &others["last"]), (&json!([]), &json!([]), &json!(6)));
+
+    office.give_clients("one.trader", &["C1", "C2"]).await;
+    let more = trader.get(&next(&own, 6)).await.json();
+    assert_eq!((ids(&more["trades"]), &more["is_start"]), (vec![2, 4], &json!(true)), "another client, another list");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+#[ignore = "needs a database"]
+async fn the_desk_sees_how_far_every_order_system_is_read_and_what_was_left_out(db: PgPool) {
+    let office = with_clients(db.clone()).await;
+    let desk = office.with_role(Role::Operations).await;
+    assert_eq!(desk.get("/api/order-systems").await.json()["sources"], json!([]));
+    sqlx::raw_sql(TRADES).execute(&db).await.unwrap();
+    let state = desk.get("/api/order-systems").await.json();
+    let (one, two) = (&state["sources"][0], &state["sources"][1]);
+    let counts =
+        ["lines", "trades", "repeats", "without_time", "waiting", "left_out"].map(|k| one[k].as_i64().unwrap());
+    assert_eq!((counts, &one["last_trade_at"]), ([6, 3, 1, 1, 1, 1], &json!("2026-12-29T04:00:00Z")));
+    assert_eq!((&two["problem"], &two["file"]), (&json!("two.txt is not there"), &Value::Null));
+    let lines = state["left_out"].as_array().unwrap();
+    let texts: Vec<_> =
+        lines.iter().map(|l| (l["text"].as_str().unwrap(), l["is_waiting"].as_bool().unwrap())).collect();
+    assert_eq!(texts, [("5,******234F,x", false), ("6,NEW", true)], "a4: a PAN shows its last four characters");
+    let different = &state["different"][0];
+    assert_eq!((&different["quantity"], &different["other_quantity"]), (&json!(65), &json!(60)));
+    assert_eq!(different["contract"], "INDEX 29 Dec 2026 future");
+    assert_eq!(state["opening"], json!([{ "line": 3, "client": "C1", "contract": "OLD", "reason": "not known" }]));
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 #[ignore = "needs a database"]
 async fn a1_the_audit_log_can_be_read_by_action_and_time(db: PgPool) {
