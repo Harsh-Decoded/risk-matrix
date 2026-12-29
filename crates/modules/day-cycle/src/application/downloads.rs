@@ -323,7 +323,7 @@ fn said_about(found: &FoundFile, verdicts: &[&Verdict]) -> Option<Said> {
     let mut about: Vec<_> = verdicts.iter().filter(|v| v.file_name == found.name && written <= v.at).collect();
     // to read a file takes time, so this is done only when the name does not tell which one is meant
     if about.iter().any(|v| v.hash != about[0].hash) {
-        let hash = folder::hash(&found.read().ok()?);
+        let hash = found.hash().ok()?;
         about.retain(|v| v.hash == hash);
     }
     about.into_iter().max_by_key(|v| v.at).map(|v| v.said)

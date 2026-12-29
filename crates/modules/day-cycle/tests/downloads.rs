@@ -92,3 +92,14 @@ async fn r24_a_file_counts_as_new_only_when_the_day_before_has_one_of_its_own(po
         assert_eq!(said(&pool, day, OF_MCX).await, [expected], "{day}");
     }
 }
+
+/// Else nobody would ask the site for a good one as long as it lies there.
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r24_a_file_that_cannot_be_unpacked_counts_as_refused(pool: PgPool) {
+    let files = Files::new();
+    let name = format!("{}.gz", nse("FO_contract", TUESDAY));
+    files.put(TUESDAY, &name, "cut off");
+    load(&pool, &files, TUESDAY).await;
+    assert_eq!(said(&pool, TUESDAY, &name).await, [Said::Refused]);
+}
