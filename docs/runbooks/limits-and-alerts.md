@@ -189,7 +189,7 @@ The last two stay for the rest of the day, because what happened cannot be undon
 - There is one alert while something holds. When it gets worse, the same alert becomes a breach, and it is written again.
 - It ends when its reason has been gone for 30 seconds. If the reason comes back, there is a new alert.
 - After a restart of core the open alerts go on. Those of the day before are ended when the new day starts.
-
+- No message leaves the system. Somebody has to look at the page Alerts or at the status page to hear of a breach.
 - The page Alerts lists them, first those that nobody has acknowledged, also when they have ended by themselves. A warning
   that somebody has acknowledged is there again when it becomes a breach. An acknowledgement cannot be taken back.
 - A trader sees the alerts of the own clients. An alert about a broker account, whose clients count as one, is for the desk
