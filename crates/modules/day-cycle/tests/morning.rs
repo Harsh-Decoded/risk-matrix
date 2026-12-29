@@ -3,18 +3,23 @@
 
 mod made_up;
 
-use day_cycle::{Automatic, Folders, Job, LoadError, Report, Wish, ask, close_days, load_day, open_from_own, runs};
+use day_cycle::{
+    Automatic, Folders, Job, LoadError, Report, RunResult, Wish, ask, close_days, load_day, open_from_own, runs,
+};
 use jiff::civil::{Date, date};
 use kernel::Segment::{NseCash, NseFo};
 use kernel::{Check, State, ist};
 use made_up::{Files, OPENING, nse};
-use positions::{Becomes, Comparison, Layout, OpenedBy, opened_by, read_opening, settlements};
+use positions::{
+    Becomes, Closing, Comparison, Layout, OpenedBy, opened_by, opening_left_out, read_opening, settlements,
+};
 use rust_decimal::{Decimal, dec};
 use sqlx::{PgConnection, PgPool};
 
 const MONDAY: Date = date(2026, 12, 28);
 const TUESDAY: Date = date(2026, 12, 29);
 const WEDNESDAY: Date = date(2026, 12, 30);
+const THURSDAY: Date = date(2026, 12, 31);
 
 /// Tuesday is closed. On it a future and an option on ACME ended, whose share closed at 110.
 async fn tuesday(db: &mut PgConnection) -> Files {
@@ -100,6 +105,18 @@ async fn opening(db: &mut PgConnection) -> Vec<(String, i64, Decimal)> {
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r11_on_its_last_day_an_option_ends_at_what_it_is_worth_when_exercised(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let _files = tuesday(&mut db).await;
+    let held = positions::closed_positions(&mut db, TUESDAY, None).await.unwrap();
+    let option = held.into_iter().map(|(_, p)| p).find(|p| p.quantity == -5).unwrap();
+    // the call at 100 was last traded at 9, and the exchange writes the price of the share as its settlement
+    assert_eq!(option.price, Some(dec!(10)));
+    assert_eq!(option.gains.unwrap().month, dec!(-10), "sold for 40, and worth 50 at the end");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn r20_the_shares_of_contracts_that_ended_are_named(pool: PgPool) {
     let mut db = pool.acquire().await.unwrap();
     let _files = tuesday(&mut db).await;
@@ -162,41 +179,132 @@ async fn r18_a_day_can_open_from_our_own_positions_until_the_file_comes(pool: Pg
     assert!(matches!(too_late, Err(LoadError::NotPossible(_))), "{too_late:?}");
 }
 
+/// The line of the status page about the opening positions, and what a step does.
+struct Page {
+    automatic: Automatic,
+    pool: PgPool,
+}
+
+impl Page {
+    fn new(files: &Files, pool: &PgPool) -> Self {
+        let settings = files.0.join("opening-file.txt");
+        std::fs::write(&settings, OPENING).unwrap();
+        let folders = Folders {
+            days: files.0.clone(),
+            downloads: files.0.join("downloads"),
+            margin_files: files.0.join("kept"),
+            opening: settings,
+        };
+        Self { automatic: Automatic::new(folders), pool: pool.clone() }
+    }
+
+    /// So many seconds after nine on Wednesday.
+    async fn at(&mut self, seconds: i64) -> Option<Check> {
+        let now = ist::at(WEDNESDAY, 9, 0) + jiff::SignedDuration::from_secs(seconds);
+        let checks = self.automatic.step(&mut self.pool.acquire().await.unwrap(), now).await.unwrap();
+        checks.into_iter().find(|c| c.name == "Opening positions")
+    }
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r18_an_opening_from_our_own_positions_that_is_out_of_date_is_named(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = tuesday(&mut db).await;
+    let mut page = Page::new(&files, &pool);
+    page.at(0).await;
+    ask(&mut db, WEDNESDAY, Wish::OpenFromOwn).await.unwrap();
+    let text = "30 Dec 2026 was opened from our own closing positions, because the broker's file is missing";
+    assert_eq!(page.at(20).await.unwrap().detail, text);
+
+    let lines = "C1,ACME,EQ,,,,15,1500,,\nC1,ACME,,29-12-2026,,,5,530,,\nC1,ACME,,29-12-2026,100,CE,,,5,40\n\
+                 C2,GOLD,,31-12-2026,,,1,14900000,,\n";
+    files.put(TUESDAY, "open_29122026.csv", lines);
+    page.at(40).await;
+    let old = page.at(60).await.unwrap();
+    let more =
+        "; for one client something of the day before has changed since: open the day from our own positions again";
+    assert_eq!(old.detail, format!("{text}{more}"));
+
+    ask(&mut db, WEDNESDAY, Wish::OpenFromOwn).await.unwrap();
+    assert_eq!(page.at(80).await.unwrap().detail, text);
+    assert_eq!(opening(&mut db).await[0], ("C1".into(), 15, dec!(1550)));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r18_what_was_missing_on_the_day_before_is_still_missing(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = tuesday(&mut db).await;
+    let lines = "C1,ACME,EQ,,,,10,1000,,\nC1,ACME,,29-12-2026,,,5,530,,\nC1,ACME,,29-12-2026,100,CE,,,5,40\n\
+                 C2,GOLD,,31-12-2026,,,1,14900000,,\nC2,NEWCO,,28-01-2027,,,500,50000,,\n";
+    files.put(TUESDAY, "open_29122026.csv", lines);
+    load(&mut db, &files, TUESDAY).await;
+    sqlx::query("INSERT INTO trades.source (name, segment, trading_day, problem) VALUES ('One', $2, $1::date, 'x')")
+        .bind(TUESDAY.to_string())
+        .bind(NseFo.code())
+        .execute(&mut *db)
+        .await
+        .unwrap();
+    close_days(&mut db, WEDNESDAY).await.unwrap();
+
+    let done = open_from_own(&mut db, WEDNESDAY).await.unwrap();
+    assert!(done.ends_with(", 3 left out, see left-out"), "{done}");
+    let left_out = opening_left_out(&mut db, WEDNESDAY).await.unwrap();
+    assert_eq!((left_out[0].client.as_str(), left_out[0].contract.contains("NEWCO")), ("C2", true), "{left_out:?}");
+    let of_everybody: Vec<_> = left_out[1..].iter().map(|l| (l.client.as_str(), l.reason.as_str())).collect();
+    let why = "the trades of One on 29 Dec 2026 could not be read";
+    assert_eq!(of_everybody, [("C1", why), ("C2", why)]);
+    assert_eq!(runs(&mut db, 1).await.unwrap()[0].result, RunResult::Look);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r18_our_own_positions_do_not_open_a_day_after_a_segment_that_was_never_loaded(pool: PgPool) {
+    let mut db = pool.acquire().await.unwrap();
+    let files = before_a_split(&mut db).await;
+    files.remove(WEDNESDAY, &nse("FO_contract", WEDNESDAY));
+    let lines = "C1,ACME,EQ,,,,20,1000,,\nC1,ACME,,28-01-2027,,,50,5300,,\n";
+    files.put(WEDNESDAY, "open_30122026.csv", lines);
+    load(&mut db, &files, WEDNESDAY).await;
+    files.whole_day(THURSDAY, WEDNESDAY);
+    load(&mut db, &files, THURSDAY).await;
+    let closings = close_days(&mut db, THURSDAY).await.unwrap();
+    let of = |day, segment| closings.iter().find(|c| (c.day, c.segment) == (day, segment)).map(|c| c.closing);
+    assert_eq!(of(WEDNESDAY, NseFo), Some(Closing::NeverLoaded));
+    assert!(matches!(of(WEDNESDAY, NseCash), Some(Closing::Done { .. })));
+    assert_eq!(of(MONDAY, NseFo), None, "nothing was loaded before it");
+
+    let calendar = reference::calendar(&mut db).await.unwrap();
+    let before = positions::before(&mut db, &calendar, THURSDAY).await.unwrap();
+    assert!(before.open.contains(&(NseFo, WEDNESDAY)), "{before:?}");
+    let refused = open_from_own(&mut db, THURSDAY).await.unwrap_err().to_string();
+    assert!(refused.contains("NSE F&O of 30 Dec 2026") && refused.contains("not closed"), "{refused}");
+}
+
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
 async fn r17_r18_the_status_page_says_who_opened_the_day_and_what_differs(pool: PgPool) {
     let mut db = pool.acquire().await.unwrap();
     let files = tuesday(&mut db).await;
-    let settings = files.0.join("opening-file.txt");
-    std::fs::write(&settings, OPENING).unwrap();
-    let mut automatic = Automatic::new(Folders {
-        days: files.0.clone(),
-        downloads: files.0.join("downloads"),
-        margin_files: files.0.join("kept"),
-        opening: settings,
-    });
-    let nine = ist::at(WEDNESDAY, 9, 0);
-    let line = |checks: Vec<Check>| checks.into_iter().find(|c| c.name == "Opening positions");
-    let mut step = async |seconds: i64| {
-        line(automatic.step(&mut db, nine + jiff::SignedDuration::from_secs(seconds)).await.unwrap())
-    };
-    assert_eq!(step(0).await, None, "nothing has opened Wednesday");
+    let mut page = Page::new(&files, &pool);
+    assert_eq!(page.at(0).await, None, "nothing has opened Wednesday");
 
-    ask(&mut pool.acquire().await.unwrap(), WEDNESDAY, Wish::OpenFromOwn).await.unwrap();
-    let own = step(5).await.unwrap();
+    ask(&mut db, WEDNESDAY, Wish::OpenFromOwn).await.unwrap();
+    let own = page.at(5).await.unwrap();
     assert_eq!(own.state, State::Warning);
     assert!(own.detail.contains("from our own closing positions"), "{}", own.detail);
 
     files.put(WEDNESDAY, "open_30122026.csv", "C1,ACME,EQ,,,,12,1050,,\nC2,GOLD,,31-12-2026,,,1,14900000,,\n");
-    step(10).await;
-    let different = step(25).await.unwrap();
+    page.at(10).await;
+    let different = page.at(25).await.unwrap();
     assert_eq!(different.state, State::Warning);
     let text = "1 of 2 positions in the broker's file of 30 Dec 2026 are not the same as ours: see compare-opening";
     assert_eq!(different.detail, text);
 
     files.put(WEDNESDAY, "open_30122026.csv", "C1,ACME,EQ,,,,10,1050,,\nC2,GOLD,,31-12-2026,,,1,14900000,,\n");
-    step(30).await;
-    let same = step(45).await.unwrap();
+    page.at(30).await;
+    let same = page.at(45).await.unwrap();
     assert_eq!((same.state, same.detail.contains("are also ours")), (State::Ok, true), "{}", same.detail);
 }
 

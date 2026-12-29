@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use jiff::civil::Date;
 use kernel::{Check, Segment, State, ist};
-use positions::{Closing, Comparison, OpenedBy};
+use positions::{Closing, Comparison};
 use reference::{Calendar, DayState, in_words};
 
 use crate::domain::report::{Outcome, Report};
@@ -16,6 +16,8 @@ const NEXT_YEAR_FROM: i8 = 15;
 
 /// How long lists in a line may get.
 const MOST: usize = 6;
+
+const OPENING: &str = "Opening positions";
 
 /// How a day stood after its last load that changed something.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,32 +83,53 @@ pub fn closings(now: Timestamp, all: &[(Date, Segment, Closing)]) -> Check {
     const NAME: &str = "Days to close";
     let today = ist::from_utc(now).date();
     let mut worst = State::Ok;
-    let mut waiting = Vec::new();
+    let mut waiting: Vec<(Date, Closing, Vec<&str>)> = Vec::new();
     for (day, segment, closing) in all.iter().filter(|(day, ..)| *day < today) {
-        let why = match closing {
-            Closing::WaitsForPrices => "waits for its closing prices",
-            Closing::WaitsForOpening => "had no opening positions",
-            Closing::Done { .. } | Closing::Unchanged => continue,
-        };
+        if matches!(closing, Closing::Done { .. } | Closing::Unchanged) {
+            continue;
+        }
         // the morning after is early enough
         let late = day.tomorrow().is_ok_and(|next| is_late(next, now));
         worst = worst.max(if late { State::Warning } else { State::Waiting });
-        waiting.push(format!("{} of {} {why}", segment.label(), in_words(*day)));
+        match waiting.iter_mut().find(|(of, same, _)| (of, same) == (day, closing)) {
+            Some((.., segments)) => segments.push(segment.label()),
+            None => waiting.push((*day, *closing, vec![segment.label()])),
+        }
     }
     if waiting.is_empty() {
         return Check::new(NAME, State::Ok, "every day that ended has its result");
     }
+    let one = |(day, closing, segments): (Date, Closing, Vec<&str>)| {
+        let why = match (closing, segments.len()) {
+            (Closing::WaitsForPrices, 1) => "waits for its closing prices",
+            (Closing::WaitsForPrices, _) => "wait for their closing prices",
+            (Closing::WaitsForOpening, _) => "had no opening positions",
+            (_, 1) => "was never loaded",
+            _ => "were never loaded",
+        };
+        format!("{} of {} {why}", segments.join(", "), in_words(day))
+    };
+    let waiting: Vec<String> = waiting.into_iter().map(one).collect();
     Check::new(NAME, worst, short(&waiting, "; "))
 }
 
-/// What opened a day, and whether our own count says the same. `waiting` are the segments whose day before is not closed.
-pub fn opening(day: Date, by: OpenedBy, seen: Option<&Comparison>, waiting: &[(Segment, Date)]) -> Check {
-    const NAME: &str = "Opening positions";
+/// Our own count opened the day. `clients` are those who would open with something else by now.
+pub fn own_opening(day: Date, clients: usize) -> Check {
     let day = in_words(day);
-    if by == OpenedBy::Own {
-        let detail = format!("{day} was opened from our own closing positions, because the broker's file is missing");
-        return Check::new(NAME, State::Warning, detail);
+    let mut detail = format!("{day} was opened from our own closing positions, because the broker's file is missing");
+    if clients > 0 {
+        let whom = if clients == 1 { "one client".to_string() } else { format!("{clients} clients") };
+        detail += &format!(
+            "; for {whom} something of the day before has changed since: open the day from our own positions again"
+        );
     }
+    Check::new(OPENING, State::Warning, detail)
+}
+
+/// Whether our own count says the same as the broker's file. `waiting` are the segments whose day before is not closed.
+pub fn brokers_opening(day: Date, seen: Option<&Comparison>, waiting: &[(Segment, Date)]) -> Check {
+    const NAME: &str = OPENING;
+    let day = in_words(day);
     let Some(seen) = seen else {
         return Check::new(NAME, State::Ok, format!("the broker's file of {day}; no day before it is closed yet"));
     };
@@ -228,18 +251,21 @@ mod tests {
 
     #[test]
     fn r18_a_day_that_was_opened_without_the_file_of_the_broker_warns() {
-        let own = opening(TUESDAY, OpenedBy::Own, None, &[]);
+        let own = own_opening(TUESDAY, 0);
         let text = "29 Dec 2026 was opened from our own closing positions, because the broker's file is missing";
         assert_eq!((own.state, &own.detail[..]), (State::Warning, text));
+        let more =
+            "; for one client something of the day before has changed since: open the day from our own positions again";
+        assert_eq!(own_opening(TUESDAY, 1).detail, format!("{text}{more}"));
     }
 
     #[test]
     fn r17_what_was_not_compared_is_named_beside_what_was() {
-        let nothing_closed = opening(TUESDAY, OpenedBy::Broker, None, &[]);
+        let nothing_closed = brokers_opening(TUESDAY, None, &[]);
         assert_eq!((nothing_closed.state, nothing_closed.detail.contains("no day before it")), (State::Ok, true));
 
         let same = Comparison { differences: vec![], compared: 7 };
-        let partly = opening(TUESDAY, OpenedBy::Broker, Some(&same), &[(Segment::Mcx, date(2026, 12, 28))]);
+        let partly = brokers_opening(TUESDAY, Some(&same), &[(Segment::Mcx, date(2026, 12, 28))]);
         let text = "the 7 positions in the broker's file of 29 Dec 2026 are also ours; not compared, because the day before \
                     is not closed: MCX";
         assert_eq!((partly.state, &partly.detail[..]), (State::Ok, text));
@@ -259,6 +285,18 @@ mod tests {
         assert_eq!(late.state, State::Warning);
         assert_eq!(late.detail, "MCX of 28 Dec 2026 waits for its closing prices");
         assert_eq!(closings(ist::at(TUESDAY, 9, 0), &all[..1]).state, State::Ok);
+    }
+
+    #[test]
+    fn r14_a_segment_that_was_never_loaded_is_named_and_those_of_one_day_together() {
+        let never = |segment| (TUESDAY, segment, Closing::NeverLoaded);
+        let all = [never(Segment::NseCash), never(Segment::NseFo), (TUESDAY, Segment::Mcx, Closing::WaitsForPrices)];
+        let check = closings(ist::at(date(2026, 12, 30), 9, 0), &all);
+        let text =
+            "NSE cash, NSE F&O of 29 Dec 2026 were never loaded; MCX of 29 Dec 2026 waits for its closing prices";
+        assert_eq!((check.state, &check.detail[..]), (State::Warning, text));
+        let one = closings(ist::at(date(2026, 12, 30), 9, 0), &all[..1]);
+        assert_eq!(one.detail, "NSE cash of 29 Dec 2026 was never loaded");
     }
 
     #[test]

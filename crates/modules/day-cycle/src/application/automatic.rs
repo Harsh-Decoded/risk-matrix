@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 use kernel::{Check, Segment, State, ist};
-use positions::{Closing, Layout};
+use positions::{Closing, Layout, OpenedBy};
 use reference::Calendar;
 use sqlx::PgConnection;
 
@@ -16,7 +16,7 @@ use crate::adapters::runs;
 use crate::application::clean_up::clean_up;
 use crate::application::closing::{SegmentClosing, close_days};
 use crate::application::load::{LoadError, Places, load_days};
-use crate::application::own_opening::open_from_own;
+use crate::application::own_opening::{open_from_own, out_of_date};
 use crate::domain::plan::{Settling, days_to_load, days_to_look_back, is_time_to_clean_up};
 use crate::domain::run::{Job, Run, RunResult, Wish};
 use crate::domain::{backup, outlook};
@@ -100,9 +100,9 @@ pub struct Automatic {
     closed_at: Option<Timestamp>,
     closings: Vec<SegmentClosing>,
     cleaned: Option<Date>,
-    /// What the status page says about the opening of a day, with the number of the opening. Working it out reads the
-    /// whole day before.
-    opening: Option<(Date, i64, Check)>,
+    /// What the status page says about the opening of a day, with the number of the opening and the version of the data.
+    /// Working it out reads the whole day before.
+    opening: Option<(Date, (i64, i64), Check)>,
     /// Of the last try of each job, for as long as it has not gone well since.
     problems: Vec<(Job, String)>,
 }
@@ -284,18 +284,24 @@ impl Automatic {
         calendar: &Calendar,
         days: &[Date],
     ) -> Result<Option<Check>, sqlx::Error> {
+        let data = reference::data_version(db).await?;
         for day in days.iter().rev() {
             let Some(load) = positions::opening_load(db, *day).await? else { continue };
-            if let Some((of, by, check)) = &self.opening
-                && (of, *by) == (day, load)
+            if let Some((of, made_from, check)) = &self.opening
+                && (of, *made_from) == (day, (load, data))
             {
                 return Ok(Some(check.clone()));
             }
             let Some(by) = positions::opened_by(db, *day).await? else { continue };
             let before = positions::before(db, calendar, *day).await?;
-            let seen = positions::compare_opening(db, *day, &before).await?;
-            let check = outlook::opening(*day, by, seen.as_ref(), &before.open);
-            self.opening = Some((*day, load, check.clone()));
+            let check = match by {
+                OpenedBy::Own => outlook::own_opening(*day, out_of_date(db, *day, &before).await?),
+                OpenedBy::Broker => {
+                    let seen = positions::compare_opening(db, *day, &before).await?;
+                    outlook::brokers_opening(*day, seen.as_ref(), &before.open)
+                }
+            };
+            self.opening = Some((*day, (load, data), check.clone()));
             return Ok(Some(check));
         }
         Ok(None)

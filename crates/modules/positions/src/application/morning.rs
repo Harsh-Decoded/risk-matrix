@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use jiff::ToSpan;
 use jiff::civil::Date;
 use kernel::Segment;
 use reference::{Calendar, Ratio};
@@ -10,24 +11,26 @@ use sqlx::PgConnection;
 use crate::adapters::{closings, database};
 use crate::domain::comparison::{CASH, Comparison, compare};
 use crate::domain::ending::{EndOfDay, Endings, Settlement};
-use crate::domain::expected::{Actions, Expected, expect};
+use crate::domain::expected::{Actions, Expected, expect, missing_trades};
 
 /// The segments with the trading day before a day. Each has its own, because their holidays differ.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Before {
     /// What was held at the end is known.
     pub closed: Vec<(Segment, Date)>,
-    /// Loaded, and not closed yet.
+    /// Not closed, so nobody knows what was held at the end. The day waits for its prices, or it was never loaded.
     pub open: Vec<(Segment, Date)>,
 }
 
+/// A segment that has had no contracts for a month is not in it: it is no longer used, or not yet.
 pub async fn before(db: &mut PgConnection, calendar: &Calendar, day: Date) -> Result<Before, sqlx::Error> {
     let mut out = Before::default();
+    let loaded = reference::days_with_contracts(db, (day.saturating_sub(1.month()), day)).await?;
     for segment in Segment::ALL {
         let last = calendar.previous_trading_day(segment, day);
         if closings::closed_segments(db, last).await?.contains(&segment) {
             out.closed.push((segment, last));
-        } else if reference::has_contracts(db, segment, last).await? {
+        } else if loaded.iter().any(|(of, loaded)| *of == segment && *loaded <= last) {
             out.open.push((segment, last));
         }
     }
@@ -82,7 +85,8 @@ pub async fn settlements(db: &mut PgConnection, day: Date) -> Result<Vec<Settlem
     Ok(Endings::new(&end).settlements(|segment| calendar.next_trading_day(segment, day)))
 }
 
-/// With what `day` should open by our own count. `None` when nothing before it is closed.
+/// With what `day` should open by our own count. `None` when nothing before it is closed. What was missing on the day
+/// before is missing still, and is among what nobody knows.
 pub async fn expected_opening(
     db: &mut PgConnection,
     day: Date,
@@ -102,8 +106,17 @@ pub async fn expected_opening(
             None => Some(of) == newest,
         }));
     }
+    let mut lacks = Vec::new();
+    if let Some(newest) = newest {
+        lacks.extend(database::opening_left_out(db, newest).await?);
+    }
+    for (segment, of) in &before.closed {
+        lacks.extend(missing_trades(&end, *of, &trades::gaps_of(db, *of, *segment).await?));
+    }
     let actions = actions(db, &end, &before.closed, day).await?;
-    Ok(Some(expect(&end, booked, &actions, |_| day)))
+    let mut expected = expect(&end, booked, &actions, |_| day);
+    expected.lacks(lacks);
+    Ok(Some(expected))
 }
 
 /// How the broker's file for `day` differs from our own count. `None` when one of the two is not there.

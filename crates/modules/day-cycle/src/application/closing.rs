@@ -27,7 +27,7 @@ pub struct SegmentClosing {
 }
 
 /// Closes what has ended and has its closing prices, and closes again what has changed since. `today` is the last day
-/// that is looked at. Days that were never loaded are not in the result.
+/// that is looked at.
 pub async fn close_days(db: &mut PgConnection, today: Date) -> Result<Vec<SegmentClosing>, LoadError> {
     if !lock::take(db).await? {
         return Err(LoadError::Busy);
@@ -52,12 +52,19 @@ async fn close(db: &mut PgConnection, today: Date) -> Result<Vec<SegmentClosing>
     }
     // an earlier day first, and the segments of one day together because they share what is read for it
     all.sort_by_key(|(day, ..)| *day);
+    let first = all.first().map_or(today, |(day, ..)| *day);
+    let loaded = reference::days_with_contracts(db, (first, today)).await?;
     let mut out = Vec::new();
     let mut snapshot = None;
     for (day, segment, is_old) in all {
-        if !reference::has_contracts(db, segment, day).await?
-            || (is_old && positions::closed_segments(db, day).await?.contains(&segment))
-        {
+        if !loaded.contains(&(segment, day)) {
+            // before its first day a segment is not used, and today can still be loaded
+            if day < today && loaded.iter().any(|(of, loaded)| *of == segment && *loaded < day) {
+                out.push(SegmentClosing { day, segment, closing: Closing::NeverLoaded });
+            }
+            continue;
+        }
+        if is_old && positions::closed_segments(db, day).await?.contains(&segment) {
             continue;
         }
         let closing = match positions::is_due(db, day, segment, data).await? {

@@ -21,9 +21,9 @@ pub use contract_changes::{
 };
 pub use contracts::{ContractsStored, index_symbols, store_contracts};
 pub use days::{
-    calendar, change_special_sessions, close_day, data_version, finish_day, has_contracts, newest_day,
-    raise_data_version, remove_special_session, save_special_session, special_sessions, states_of, store_holidays,
-    store_special_sessions,
+    calendar, change_special_sessions, close_day, data_version, days_with_contracts, finish_day, has_contracts,
+    newest_day, raise_data_version, remove_special_session, save_special_session, special_sessions, states_of,
+    store_holidays, store_special_sessions,
 };
 pub use funds::{change_ad_hoc_funds, funds_version, read_ad_hoc_funds, read_funds, set_ad_hoc_funds, store_funds};
 pub use names::{

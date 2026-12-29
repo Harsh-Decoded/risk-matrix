@@ -195,6 +195,22 @@ pub async fn has_contracts(db: &mut PgConnection, segment: Segment, date: Date) 
     .await
 }
 
+/// Which segments have the contracts of which days, from `first` to `last`.
+pub async fn days_with_contracts(
+    db: &mut PgConnection,
+    (first, last): (Date, Date),
+) -> Result<Vec<(Segment, Date)>, sqlx::Error> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT segment::text, date::text FROM reference.trading_day
+         WHERE date BETWEEN $1::date AND $2::date AND state IN ('ready', 'ready_with_gaps') ORDER BY date",
+    )
+    .bind(first.to_string())
+    .bind(last.to_string())
+    .fetch_all(db)
+    .await?;
+    rows.iter().map(|(segment, day)| Ok((codes::segment(segment)?, to_date(day)?))).collect()
+}
+
 /// The latest day up to `today` that is loaded for any segment.
 pub async fn newest_day(db: &mut PgConnection, today: Date) -> Result<Option<Date>, sqlx::Error> {
     let date: Option<String> = sqlx::query_scalar(

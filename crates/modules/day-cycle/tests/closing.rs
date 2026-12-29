@@ -150,6 +150,33 @@ async fn r12_a_correction_reaches_a_closed_day_on_the_third_trading_day_after_it
 
 #[sqlx::test(migrations = "../../../migrations")]
 #[ignore = "needs a database"]
+async fn r12_a_day_is_closed_again_when_a_trade_of_it_comes_late(pool: PgPool) {
+    let files = monday(&pool).await;
+    closes(&files, dec!(102));
+    load(&pool, &files, TUESDAY).await;
+    close(&pool, TUESDAY).await;
+    let late = "
+        INSERT INTO trades.source (name, segment, trading_day) VALUES ('One', 'NSECM', '2026-12-28');
+        INSERT INTO trades.source_file (id, source, trading_day, file_name, settings_hash, read_bytes, read_lines,
+                                        start_hash, end_hash) VALUES (1, 'One', '2026-12-28', 'one.txt', '', 9, 1, '', '');
+        INSERT INTO trades.trade (file_id, line, trading_day, contract_id, trade_id, side, quantity, price, standing,
+                                  change_number)
+            SELECT 1, 1, '2026-12-28', contract_id, 'T1', 'buy', 5, 101, 'counts', 1
+            FROM positions.opening_line WHERE client = 'C1'";
+    sqlx::raw_sql(late).execute(&pool).await.unwrap();
+    let again = close(&pool, TUESDAY).await;
+    assert!(matches!(of(&again, MONDAY, NseCash), Some(Closing::Done { .. })), "{again:?}");
+    let expected = Gains { day: dec!(20), trades: dec!(5), month: dec!(25) };
+    assert_eq!(gains(&pool, "C1", NseCash).await, Some(expected));
+
+    sqlx::raw_sql("UPDATE trades.trade SET price = 100, change_number = 2").execute(&pool).await.unwrap();
+    close(&pool, TUESDAY).await;
+    assert_eq!(gains(&pool, "C1", NseCash).await.unwrap().trades, dec!(10));
+    assert_eq!(of(&close(&pool, TUESDAY).await, MONDAY, NseCash), Some(Closing::Unchanged));
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
 async fn r12_a_day_is_closed_again_when_the_price_that_it_started_from_is_corrected(pool: PgPool) {
     let files = monday(&pool).await;
     files.whole_day(TUESDAY, MONDAY);
@@ -214,6 +241,20 @@ async fn r14_a_day_that_never_got_its_prices_is_still_named_weeks_later(pool: Pg
     load(&pool, &files, TUESDAY).await;
     assert!(matches!(of(&close(&pool, weeks_later).await, MONDAY, NseCash), Some(Closing::Done { .. })));
     assert_eq!(of(&close(&pool, weeks_later).await, MONDAY, NseCash), None, "an old day that is closed is left alone");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+#[ignore = "needs a database"]
+async fn r14_a_day_that_was_never_loaded_is_named(pool: PgPool) {
+    let files = monday(&pool).await;
+    let wednesday = date(2026, 12, 30);
+    let all = close(&pool, wednesday).await;
+    assert_eq!(of(&all, TUESDAY, NseFo), Some(Closing::NeverLoaded));
+    assert_eq!(of(&all, wednesday, NseFo), None, "it can still be loaded");
+    assert_eq!(of(&all, date(2026, 12, 24), NseFo), None, "the program was not used before Monday");
+    files.whole_day(wednesday, TUESDAY);
+    load(&pool, &files, wednesday).await;
+    assert_eq!(of(&close(&pool, wednesday).await, TUESDAY, Mcx), Some(Closing::NeverLoaded));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]

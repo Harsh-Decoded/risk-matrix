@@ -1,12 +1,13 @@
 //! What a day should open with by our own count: what was held at the close, less what ended, plus what was delivered,
 //! and all of it as company actions left it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::civil::Date;
 use kernel::Segment;
-use reference::{Contract, Identity, Now, Ratio};
+use reference::{ClientStatus, Contract, Identity, Now, Owners, Ratio, in_words};
 use rust_decimal::Decimal;
+use trades::Gaps;
 
 use crate::domain::ending::{Becomes, EndOfDay, Endings, Settlement};
 use crate::domain::matching::{LeftOut, Opened};
@@ -34,7 +35,7 @@ pub struct Expected {
     /// By client and contract.
     pub lines: Vec<ExpectedLine>,
     pub booked: Vec<Booked>,
-    /// Positions of which nobody can say what became of them.
+    /// Positions of which nobody can say what became of them, and clients of whom a position may be missing.
     pub unknown: Vec<LeftOut>,
 }
 
@@ -131,7 +132,39 @@ impl Actions {
     }
 }
 
+/// Whose positions at the end of `of` can be wrong because trades of that day are known to be missing.
+pub fn missing_trades(end: &EndOfDay, of: Date, gaps: &Gaps) -> Vec<LeftOut> {
+    let clients = &end.snapshot.clients;
+    let one =
+        |client: &str, reason: String| LeftOut { line: 0, client: client.into(), contract: String::new(), reason };
+    let owners = Owners::new(clients);
+    let waits = gaps.waiting.iter().map(|w| {
+        let owner = owners.of_trade(&w.trade_id, w.segment).map_or(&w.trade_id, |at| &clients[at].code);
+        one(owner, format!("a trade of {} waits for its contract", in_words(of)))
+    });
+    let mut out: Vec<LeftOut> = waits.collect();
+    if !gaps.sources.is_empty() {
+        // nobody knows whose trades these are
+        let known = clients.iter().filter(|c| c.status != ClientStatus::Closed).map(|c| c.code.as_str());
+        let everybody: BTreeSet<&str> = known.chain(end.positions.iter().map(|(_, p)| p.client.as_str())).collect();
+        let why = format!("the trades of {} on {} could not be read", gaps.sources.join(" and "), in_words(of));
+        out.extend(everybody.into_iter().map(|client| one(client, why.clone())));
+    }
+    out
+}
+
 impl Expected {
+    /// Notes what is missing, each thing once.
+    pub fn lacks(&mut self, all: Vec<LeftOut>) {
+        let key = |l: &LeftOut| (l.client.clone(), l.contract.clone(), l.reason.clone());
+        let mut seen: HashSet<_> = self.unknown.iter().map(key).collect();
+        for new in all {
+            if seen.insert(key(&new)) {
+                self.unknown.push(LeftOut { line: self.unknown.len() as u64 + 1, ..new });
+            }
+        }
+    }
+
     /// In the form of the broker's file, for a day that has none. `is_listed` says what trades on the day.
     pub fn into_opening(self, is_listed: impl Fn(i64) -> bool, name: impl Fn(i64) -> String) -> Opened {
         let mut left_out = self.unknown;
@@ -152,6 +185,7 @@ impl Expected {
 #[cfg(test)]
 pub mod tests {
     use rust_decimal::dec;
+    use trades::WaitingLine;
 
     use super::*;
     use crate::domain::ending::tests::*;
@@ -171,6 +205,27 @@ pub mod tests {
 
     fn booked(expected: &Expected) -> Vec<(&str, Decimal)> {
         expected.booked.iter().map(|b| (b.contract.as_str(), b.amount)).collect()
+    }
+
+    #[test]
+    fn r18_whoever_misses_a_trade_of_the_day_before_is_named_once() {
+        let mut day = end_of_day(vec![]);
+        day.positions = vec![held(&day, SHARE, 5, dec!(500))];
+        day.positions[0].1.client = "NEW".into();
+        let waits = |trade_id: &str| WaitingLine { segment: None, trade_id: trade_id.into() };
+        let gaps = Gaps { waiting: vec![waits("T2"), waits("T2"), waits("X9")], sources: vec![] };
+        let mut expected = Expected::default();
+        for _ in 0..2 {
+            expected.lacks(missing_trades(&day, DAY, &gaps));
+        }
+        let named = |of: &Expected| of.unknown.iter().map(|l| (l.line, l.client.clone())).collect::<Vec<_>>();
+        assert_eq!(named(&expected), [(1, "C2".to_string()), (2, "X9".to_string())]);
+        assert_eq!(expected.unknown[0].reason, "a trade of 29 Dec 2026 waits for its contract");
+
+        let gaps = Gaps { waiting: vec![], sources: vec!["One".into(), "Two".into()] };
+        let everybody = missing_trades(&day, DAY, &gaps);
+        assert_eq!(everybody.iter().map(|l| l.client.as_str()).collect::<Vec<_>>(), ["C1", "C2", "NEW"]);
+        assert_eq!(everybody[0].reason, "the trades of One and Two on 29 Dec 2026 could not be read");
     }
 
     #[test]

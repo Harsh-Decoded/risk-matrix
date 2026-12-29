@@ -23,6 +23,8 @@ pub enum Closing {
     Unchanged,
     WaitsForPrices,
     WaitsForOpening,
+    /// The day has ended without the contracts of the segment, although earlier days have them. It cannot be closed any more.
+    NeverLoaded,
 }
 
 /// Whether a segment has to be closed, before anybody reads a whole day for it. `Err` says why not. `data` is the version

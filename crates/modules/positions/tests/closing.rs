@@ -49,8 +49,9 @@ async fn a3_50_000_positions_are_closed_within_ten_seconds(pool: PgPool) {
         underlying: UnderlyingName::Other { kind: UnderlyingKind::Index, symbol: "INDEX".into() },
     };
     sqlx::query(
-        "INSERT INTO reference.client (code, name, status)
-         SELECT 'C' || to_char(n, 'FM000'), '', 'open' FROM generate_series(0, $1 - 1) n",
+        "INSERT INTO reference.client (code, name, status, pan)
+         SELECT 'C' || to_char(n, 'FM000'), '', 'open', 'AAAAA' || to_char(n, 'FM0000') || 'A'
+         FROM generate_series(0, $1 - 1) n",
     )
     .bind(CLIENTS)
     .execute(&mut *db)
