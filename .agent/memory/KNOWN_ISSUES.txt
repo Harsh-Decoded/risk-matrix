@@ -86,8 +86,9 @@ K-79 | What the backup cannot do: a damaged place in the file with changes that 
       while an older folder of copies cannot be read, no old copy is deleted; a receiver of changes that ends during the nightly
       copy or the weekly test starts again after it; a kept file older than 90 days that was lost here goes from the copies
       after about a week; after the clock of the server was ahead, a moment between then and the next copy cannot be had, only
-      the state before it or everything, and for up to an hour no nightly copy is made and no kept file is copied; when the
-      whole server is put back from an image of the machine, its changes may not join those in the folder | the last minutes
-      before a loss can be missing, and the folder of the copies grows | the restore says when the last job in the database
-      ended, and the status page names the folder: docs/runbooks/backup.md. After an image, move the newest folder of the
-      copies aside, which begins a new series | agent, if one of them happens
+      the state before it or everything, and for up to an hour no nightly copy is made and no kept file is copied; after a start
+      with a clock that is behind, a series that begins then, as after a restore, has names from before its time, and a restore
+      to a moment can take a copy from after it; when the whole server is put back from an image of the machine, its changes
+      may not join those in the folder | the last minutes before a loss can be missing, and the folder of the copies grows |
+      the restore says when the last job in the database ended, and the status page names the folder: docs/runbooks/backup.md.
+      After an image, move the newest folder of the copies aside, which begins a new series | agent, if one of them happens

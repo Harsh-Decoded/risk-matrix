@@ -174,11 +174,12 @@ Semantic Versioning. Groups: Added, Changed, Fixed, Removed, Security.
 - The backup goes on by itself after the clock of the server was wrong, after the share with the copies was away, and after the
   share was full. While the clock and the copies do not fit, the status page says so. Copies that were made in between take the
   place of no night, and kept files are copied every ten minutes.
-- `restore` to a moment stops when the clock of the server was ahead for a while before it, and gives the two commands that
-  work. It ended at the first change from then and said that all was well.
+- `restore` to a moment stops when the clock of the server was wrong after the last copy before it, says which times it has
+  seen, and leaves the choice to a person: the same command with `anyway`, or everything. It ended at the first change from a
+  clock that was ahead and said that all was well.
 - Days that were missed are loaded before today when their files are there, for three trading days. After a restore to an
   earlier day they could not be loaded any more. The status page says when today waits for one of them, and has a line for
-  every day that failed.
+  every day that failed or has a damaged contract file.
 
 ### Security
 - A certificate that names an address in the own network as the place of its issuer leads nowhere, and what lies at such an

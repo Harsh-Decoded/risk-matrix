@@ -70,9 +70,13 @@ docker compose up -d                                  # after an earlier day onl
 - The copies can have a gap, for example when the container `backup` stood still for days. The restore gives nothing older
   than what you asked for without saying so: it stops, names the last moment before the gap and the first one after it, and
   gives the command for both. It also stops when another database ran at that moment, one that somebody had started by mistake.
-- After the clock of the server was ahead for a while, a moment between then and the next copy cannot be found among the
-  changes. The restore says so and gives two commands: for the state before the clock was wrong, and for everything until the
-  last change. To see this, it reads all changes since the moment, which takes about a minute for every 5 GB of them.
+- When the clock of the server was wrong at some time after the last copy before your moment, the restore stops and says which
+  times it has seen: of the last change in the state that it found, of the first one after it, and an earlier one that came
+  later still. **If the clock was ahead at that first one**, everything from then until your moment is missing in this state,
+  and only the command without a time brings it back. **If the clock was right then and wrong later**, for example behind after
+  a start, nothing is missing: run the command that it gives, which has the word `anyway` at its end. The times of the last
+  jobs on the status page and `docker compose logs backup` help to tell. To see this, it reads all changes since the moment,
+  which takes about a minute for every 5 GB of them.
 - Only one restore runs at a time. It goes on when the connection to the server breaks: `docker ps` shows it, and `docker
   logs -f` with its name shows what it says.
 - If it was the wrong moment, run the command again with another time. The copies from before are still there.

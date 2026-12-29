@@ -7,9 +7,10 @@ DECISION:
 1. A day that was missed is made up for by itself when it is one of the last three trading days and has files in its folder.
    It was missed when one of its segments has neither its contracts nor those of a later day; a report of the evening before
    says nothing about that. The oldest comes first, and today after them, also when a person asks for today. A day that cannot
-   be loaded is tried a second time after a minute, and then holds up no later one. Later days wait while somebody is still
-   copying files of a missed one, and the status page says so. Files that come too late for the contracts still give the
-   closing prices of the day before.
+   be loaded, or one of whose contract files is refused, is tried a second time after a minute, and then holds up no later
+   one. The status page names the file. Files that somebody has corrected get two tries of their own. Later days wait while
+   somebody is still copying files of a missed one, and the status page says so. Files that come too late for the contracts
+   still give the closing prices of the day before.
 2. A restore that would end before the moment that was asked for changes nothing. This happens when the moment lies between two
    series of the same database, or after a series whose first full copy was not ready. It names the last moment before the gap
    and the first one after it, and gives the command for each. When another database ran at that moment, it lists the databases.
@@ -25,8 +26,10 @@ DECISION:
    After that the names get the present time. Without that the newest copies would count as the oldest for as long as the clock
    was ahead. A restore to a moment also asks the copy itself when it was made, and takes none that was made after the moment.
    PostgreSQL stops at the first change that is later than the moment, and a change made while the clock was ahead is one. So
-   the restore reads the changes after that place too. When one of them is from before the moment, it changes nothing, and
-   gives the commands for the state before the clock was wrong and for everything.
+   the restore looks whether the clock said an earlier time after that change: in the changes behind it, at the start of the
+   next series, or now. If so, it changes nothing and says which times it has seen. Whether the clock was ahead at that change,
+   and something is missing, or behind later on, and nothing is, the times alone do not tell. So a person decides, with the
+   same command and the word "anyway", or takes everything.
 7. A copy is deleted when there are seven newer ones and it is older than six and a half days, so copies that were made in
    between push no night out.
 8. Kept files are copied every ten minutes, not only after the nightly copy.
@@ -45,8 +48,9 @@ trades are read again, so an older day would come without them. Whoever restores
 
 CONSEQUENCES:
 After a longer standstill the first load of today comes some seconds later. A moment in a gap needs a second command. After a
-clock was wrong, the times inside the database stay wrong, so a moment soon after it cannot be had. A restore to a moment takes
-longer, about a minute for every 5 GB of changes since then.
+clock was ahead, the times inside the database stay wrong, so a moment within or soon after that cannot be had. After one that
+was behind, a moment from before it needs a second command. A restore to a moment takes longer, about a minute for every 5 GB
+of changes since then.
 
 REVISIT WHEN:
 Loads of three missed days take longer than the time before the market opens.

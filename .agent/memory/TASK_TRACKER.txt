@@ -94,5 +94,17 @@ P-7.6 | Downloads | done | agent | 2026-12-29 | 2026-12-29 |
 P-7.7 | Reports | done | agent | 2026-12-29 | 2026-12-29 | crates/modules/reports; decision 0075; pull request 34
 P-7.9 | Repair of what an independent review of the day cycle found | done | agent | 2026-12-29 | 2026-12-29 |
         decisions 0076 to 0079; migrations 0075, 0076; K-76 to K-79; pull requests 37 to 39 and the one with this line
+P-7.10 | Faults of the day cycle that the last look found, before live use | todo | - | 2026-12-29 | 2026-12-29 | - | all of
+        them were reproduced, none of them is new with P-7.9.
+        (a) serious: a session, or a holiday that is called off, that is entered after the contracts of the next trading day are
+        in, leaves that day without contracts in every segment, and nobody can repair it on the pages. load.rs reports the later
+        day as not ready and leaves its contract versions; it has to take them back first (undo_day, tell_later), as closing
+        does. When a list and the files of its session come together, load_when_new also has to stop after the list.
+        (b) serious: a refused file of an earlier day, such as corrected closing prices, stands only in the report of that day,
+        and "Days to close" says that every day has its result. Brief P-7, E2, wants the file and the reason on the status page.
+        (c) a load that a person asks for can go before a missed day: a wish for the next trading day right after a start, and
+        the command load-day. The command should name the days before it.
+        (d) in a segment that never had contracts, every earlier day counts as missed, so whoever writes into its folder without
+        a pause holds up today (earlier_days.rs, can_get_contracts).
 P-7.8 | Five trading days without a person | blocked | agent | 2026-12-29 | 2026-12-29 | - | needs the server and Q-1, Q-30
 P-8   | Switch-over | todo | - | 2026-12-28 | 2026-12-28 | - | needs its brief

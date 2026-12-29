@@ -290,7 +290,8 @@ Files in `shares/day-files` are yours: delete old folders when you like.
 
 The containers start with the server. Intake then makes up for the days that were missed, up to three trading days back: each
 one that has files in its folder is loaded, the oldest first, and then today. Nobody has to do anything when the files are
-there. One that cannot be loaded is tried twice, and then the later ones go on without it.
+there. One that cannot be loaded, or that has a damaged contract file, is tried twice, a minute apart, and then the later ones
+go on without it. The status page names it under `Load of a day` with the reason.
 
 **The files of the missed days have to come before those of today**, because contracts cannot be loaded for a day once those
 of a later one are. The program fetches only the files of today and of the next trading day, so put the others into their
