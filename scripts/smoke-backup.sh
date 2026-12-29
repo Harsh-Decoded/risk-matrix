@@ -80,6 +80,7 @@ step "r30 the first copy is made and tried at once"
 start backup
 expect 1 "$(runs backup)"
 expect 1 "$(runs restore_test)"
+expect t "SELECT summary ~ 'its [1-9][0-9]* lines were read' FROM day_cycle.run WHERE job = 'restore_test'"
 
 step "e5 a folder of the copies that cannot be written is a fault, and it goes on by itself when it can"
 chmod 555 "$work/backups"

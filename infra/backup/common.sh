@@ -93,7 +93,8 @@ replay() {
     local settings=(-c listen_addresses= -c "unix_socket_directories=$scratch" -c "hba_file=$scratch/hba.conf"
         -c "restore_command=bash $here/fetch-change.sh $1 %f %p" -c shared_buffers=64MB -c timezone=Asia/Kolkata)
     [ -z "$2" ] || settings+=(-c "recovery_target_time=$2" -c recovery_target_action=promote)
-    postgres -D "$scratch/data" "${settings[@]}" > "$said" 2>&1 &
+    # a file of its own, because the database goes on writing while others use $said
+    postgres -D "$scratch/data" "${settings[@]}" > "$scratch/log" 2>&1 &
     recovered=$!
     while kill -0 "$recovered" 2>/dev/null; do
         answer=$(in_scratch -c "SELECT pg_is_in_recovery()" 2>/dev/null)
@@ -102,8 +103,8 @@ replay() {
         wait $!
     done
     # the reason, and not the lines about the end that come after it
-    grep -E 'FATAL|PANIC' "$said" | tail -1 > "$said.reason"
-    [ ! -s "$said.reason" ] || cp "$said.reason" "$said"
+    grep -E 'FATAL|PANIC' "$scratch/log" | tail -1 > "$said"
+    [ -s "$said" ] || tail -1 "$scratch/log" > "$said"
     return 1
 }
 

@@ -255,10 +255,11 @@ catch_up() {
 # Reads every row of the restored copy, while the database checks every page. $entry is the newest row of the jobs and was
 # written after the copy was made, so finding it shows that the changes since are there too.
 read_restored() {
-    set -o pipefail
+    local lines
     [ "$(in_scratch -c "SELECT count(*) FROM day_cycle.run WHERE id = $entry")" = 1 ] ||
         { echo "what happened after the copy is missing"; return 1; }
-    pg_dump -h "$scratch" -U app_owner -d app --data-only | wc -l
+    # when this fails, the last line has to be the reason and no number
+    lines=$(pg_dump -h "$scratch" -U app_owner -d app --data-only | wc -l) && echo "$lines"
 }
 
 test_restore() {
