@@ -19,17 +19,20 @@ pub struct Site<L> {
     /// Why there is no login.
     problem: Option<String>,
     sign_ins: SignIns,
-    /// The login that these are counted for, and since when its file is as it is.
+    /// The login that these are counted for, and the time of its file when it was read first.
     counted: Option<(L, Timestamp)>,
     /// Where they are kept for the next start, and what is kept there.
     memory: PathBuf,
     kept: Option<Refusals>,
+    /// Whether the log says already that they cannot be kept.
+    is_logged: bool,
 }
 
 impl<L: Clone + PartialEq> Site<L> {
     pub fn new(name: &'static str, memory: PathBuf) -> Self {
         let kept = refusals::read(&memory);
-        Self { name, login: None, problem: None, sign_ins: SignIns::default(), counted: None, memory, kept }
+        let sign_ins = SignIns::default();
+        Self { name, login: None, problem: None, sign_ins, counted: None, memory, kept, is_logged: false }
     }
 
     /// Looks at the login again, because a person can change it at any time.
@@ -46,11 +49,13 @@ impl<L: Clone + PartialEq> Site<L> {
             Ok(login) => (login, None),
             Err(problem) => (None, Some(problem)),
         };
-        // a file that is empty or half written for a moment holds no other login
-        if let Some(login) = &login {
-            self.sign_ins = match (&self.counted, &self.kept) {
-                (Some((counted, _)), _) if counted == login => std::mem::take(&mut self.sign_ins),
-                (None, Some(kept)) if kept.login_since == since => kept.sign_ins.clone(),
+        // a file that is empty or half written for a moment holds no other login. The first time of one that is saved again
+        // stays, so that the next start sees that somebody has saved it, and tries it once
+        if let Some(login) = &login
+            && self.counted.as_ref().is_none_or(|(counted, _)| counted != login)
+        {
+            self.sign_ins = match &self.kept {
+                Some(kept) if self.counted.is_none() && kept.login_since == since => kept.sign_ins.clone(),
                 _ => SignIns::default(),
             };
             self.counted = Some((login.clone(), since));
@@ -58,7 +63,7 @@ impl<L: Clone + PartialEq> Site<L> {
         (self.login, self.problem) = (login, problem);
     }
 
-    /// Keeps refused sign-ins for the next start.
+    /// Keeps refused sign-ins for the next start. What cannot be written now is written at a later look.
     pub fn remember(&mut self) {
         let Some((_, since)) = self.counted else { return };
         let refused = Refusals { login_since: since, sign_ins: self.sign_ins.clone() };
@@ -66,10 +71,14 @@ impl<L: Clone + PartialEq> Site<L> {
         if refused == self.kept {
             return;
         }
-        if let Err(problem) = refusals::write(&self.memory, refused.as_ref()) {
-            tracing::warn!(event = "download.refusal_not_kept", site = self.name, %problem, "a new start would sign in again");
+        match refusals::write(&self.memory, refused.as_ref()) {
+            Ok(()) => (self.kept, self.is_logged) = (refused, false),
+            Err(problem) => {
+                if !std::mem::replace(&mut self.is_logged, true) {
+                    tracing::warn!(event = "download.refusal_not_kept", site = self.name, %problem, "a new start would sign in again");
+                }
+            }
         }
-        self.kept = refused;
     }
 
     /// The login, when it may be used now.
@@ -77,7 +86,8 @@ impl<L: Clone + PartialEq> Site<L> {
         self.login.clone().filter(|_| self.sign_ins.may_try(now))
     }
 
-    /// `with` is the login that the site has seen. A person can have written another one since.
+    /// `with` is the login that the site has seen. A person can have written another one since. A refusal is kept at once,
+    /// because the program can end while it waits for the other sites.
     pub fn note(&mut self, with: &L, signed_in: &Result<(), Fault>, now: Timestamp) {
         if self.counted.as_ref().is_none_or(|(counted, _)| counted != with) {
             return;
@@ -88,6 +98,7 @@ impl<L: Clone + PartialEq> Site<L> {
             // whether the login is right, nobody has said
             Err(_) => {}
         }
+        self.remember();
     }
 
     pub fn describe(&self) -> Option<(State, String)> {

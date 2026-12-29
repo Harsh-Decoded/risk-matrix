@@ -529,6 +529,56 @@ async fn r25_a_wrong_login_is_tried_once_until_somebody_changes_it() {
     assert!(!check.detail.contains("refused"), "{check:?}");
 }
 
+/// Somebody who saves the file again says that the login is right after all, also when nothing in it is new.
+#[tokio::test]
+async fn r25_a_login_that_was_saved_again_gets_one_try_at_the_next_start() {
+    let mut desk = Desk::new(Segment::NseFo).await;
+    let place = "www.connect2nse.com/extranet-api/login/2.0";
+    desk.write("nse", &nse_login_with("other"));
+    desk.at(MONDAY, 18, 0).await;
+    std::thread::sleep(Duration::from_millis(20));
+    desk.write("nse", &nse_login_with("other"));
+    desk.exchanges.heard();
+    // the running program sees the new time of the file
+    desk.at(MONDAY, 18, 1).await;
+    assert_eq!(desk.times(place), 0);
+    for (minute, expected) in [(2, 1), (3, 0)] {
+        desk.downloads = Desk::downloads(&desk.exchanges, &desk.folder);
+        desk.at(MONDAY, 18, minute).await;
+        assert_eq!(desk.times(place), expected, "start at 18:0{minute}");
+    }
+}
+
+#[tokio::test]
+async fn r25_a_refused_sign_in_is_remembered_also_when_the_program_ends_while_another_site_is_silent() {
+    let mut desk = Desk::new(Segment::NseFo).await;
+    let place = "www.connect2nse.com/extranet-api/login/2.0";
+    desk.exchanges.never_answers("nsearchives.nseindia.com");
+    desk.write("nse", &nse_login_with("other"));
+    for expected in [1, 0] {
+        let step = tokio::time::timeout(Duration::from_secs(2), desk.at(MONDAY, 18, 0)).await;
+        assert!(step.is_err(), "it waits for the other site");
+        assert_eq!(desk.times(place), expected);
+        desk.downloads = Desk::downloads(&desk.exchanges, &desk.folder);
+    }
+}
+
+#[tokio::test]
+async fn r25_a_refused_sign_in_that_cannot_be_written_down_is_written_down_later() {
+    let mut desk = Desk::new(Segment::NseFo).await;
+    let place = "www.connect2nse.com/extranet-api/login/2.0";
+    desk.write("nse", &nse_login_with("other"));
+    let in_the_way = desk.folder.0.join("downloads/.refused-nse.part");
+    std::fs::create_dir_all(&in_the_way).unwrap();
+    desk.at(MONDAY, 18, 0).await;
+    std::fs::remove_dir(&in_the_way).unwrap();
+    desk.at(MONDAY, 18, 1).await;
+    desk.exchanges.heard();
+    desk.downloads = Desk::downloads(&desk.exchanges, &desk.folder);
+    desk.at(MONDAY, 18, 2).await;
+    assert_eq!(desk.times(place), 0);
+}
+
 #[tokio::test]
 async fn r25_a_refused_sign_in_at_the_file_server_waits_ten_minutes() {
     // too many sessions, another number, and a server that only goes away
